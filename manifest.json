@@ -1,0 +1,32 @@
+{
+  "name": "sirius-scripts",
+  "version": "1.0.0",
+  "description": "Curated SiriusScan community NSE checks",
+  "scripts": {
+    "rsa-vuln-roca": {
+      "name": "rsa-vuln-roca",
+      "path": "nse/rsa-vuln-roca.nse",
+      "protocol": "*"
+    },
+    "smb2-security-mode": {
+      "name": "smb2-security-mode",
+      "path": "nse/smb2-security-mode.nse",
+      "protocol": "smb"
+    },
+    "sshv1": {
+      "name": "sshv1",
+      "path": "nse/sshv1.nse",
+      "protocol": "*"
+    },
+    "ssl-dh-params": {
+      "name": "ssl-dh-params",
+      "path": "nse/ssl-dh-params.nse",
+      "protocol": "*"
+    },
+    "ssl-poodle": {
+      "name": "ssl-poodle",
+      "path": "nse/ssl-poodle.nse",
+      "protocol": "*"
+    }
+  }
+}
