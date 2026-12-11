@@ -1,0 +1,18 @@
+sentinel-auto-host.internal
+ServerVersion: Apache/2.4.58 (Ubuntu)
+ServerMPM: event
+Server Built: 2024-04-04T14:28:15
+CurrentTime: Friday, 11-Dec-2026 02:20:00 UTC
+RestartTime: Thursday, 10-Dec-2026 12:00:00 UTC
+ParentServerConfigGeneration: 1
+ParentServerMPMGeneration: 0
+ServerUptimeSeconds: 51600
+ServerUptime: 14 hours 20 minutes
+Load1: 0.12
+Load5: 0.08
+Load15: 0.05
+Total Accesses: 1234
+Total kBytes: 5734
+BusyWorkers: 2
+IdleWorkers: 48
+Scoreboard: __WW______________________________________________................................................
