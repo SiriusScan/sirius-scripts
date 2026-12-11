@@ -182,7 +182,7 @@ ovs-agent-version,retained/nse/ovs-agent-version.nse,native observation,scribe/o
 p2p-conficker,retained/nse/p2p-conficker.nse,separate profile,,"Malware service identification for incident response. Evidence is specific to the infection protocol, not generic port reachability."
 path-mtu,retained/nse/path-mtu.nse,scope review,,"Constrain the supplementary scan phase, protocol exchanges and output to approved scope. Do not infer patch level from approximate evidence."
 pop3-ntlm-info,retained/nse/pop3-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
-port-states,retained/nse/port-states.nse,scan facts,,"Requires the full per-host state table. Community currently sends only open TCP and UDP endpoints, so closed and filtered ranges cannot be reconstructed."
+port-states,retained/nse/port-states.nse,native observation,scribe/port-states.lua,Groups explicitly measured Nmap ports by protocol and state in a host-only task. Count-only groups leave membership incomplete.
 profinet-cm-lookup,retained/nse/profinet-cm-lookup.nse,segment discovery,,"Use an authorized ICS segment, bounded read-only operations and the correct target protocol or device class."
 qscan,retained/nse/qscan.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
 rdp-ntlm-info,retained/nse/rdp-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."

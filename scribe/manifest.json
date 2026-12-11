@@ -807,6 +807,18 @@
         ]
       }
     },
+    "port-states": {
+      "id": "port-states",
+      "path": "scribe/port-states.lua",
+      "sha256": "075873f7b9218c0901b2dc82dd971d1bf395e3bb8ccd9e2713259a96578f5242",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Measured Host Port States",
+      "description": "Groups named Nmap measurements by protocol and state and reports whether all reported memberships were named. Runs once per host with zero requests.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host"
+    },
     "redis-info": {
       "id": "redis-info",
       "path": "scribe/redis-info.lua",

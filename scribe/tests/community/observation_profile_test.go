@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/SiriusScan/app-scanner/internal/scribe"
+	"github.com/SiriusScan/app-scanner/modules/nmap"
 	"github.com/SiriusScan/go-api/sirius"
 )
 
@@ -159,6 +161,48 @@ Checkpoint Transactions: 500</pre></html>`)
 	}
 	t.Logf("HTTP requests: %v", seen)
 	mu.Unlock()
+
+	t.Run("measured_host_states", func(t *testing.T) {
+		// Exercise the ordinary scanner phase using only a saved Nmap XML result.
+		const xml = `<nmaprun><host><address addr="192.0.2.77" addrtype="ipv4"/><ports>
+			<port protocol="tcp" portid="22"><state state="open"/></port>
+			<port protocol="tcp" portid="23"><state state="closed"/></port>
+			<port protocol="udp" portid="53"><state state="open"/></port>
+			<extraports state="closed" count="2"><extrareasons count="2" proto="tcp" ports="26-27"/></extraports>
+			<extraports state="filtered" count="2"><extrareasons count="2" proto="tcp" ports="24,28"/></extraports>
+		</ports></host></nmaprun>`
+		plan := admit(t, Template{EnabledScripts: []string{"scribe:port-states"}}, manager.scribeResolver())
+		if !slices.Equal(plan.scribeSelection, []string{"port-states"}) {
+			t.Fatal("host module not admitted")
+		}
+		previous := nmapScanWithConfig
+		nmapScanWithConfig = func(c nmap.ScanConfig) (sirius.Host, error) { return nmap.ParseScanOutput(c.Ctx, xml) }
+		t.Cleanup(func() { nmapScanWithConfig = previous })
+		ctx := context.Background()
+		kv := &fakeKVStore{data: map[string]string{"scan:a": encodeTestScan(t, activeTestScan("a", 1))}}
+		factory := NewScanToolFactory()
+		factory.SetOptions(plan.currentScanOptions)
+		t.Setenv("SIRIUS_API_KEY_FILE", "")
+		t.Setenv("SIRIUS_API_KEY", "test-key")
+		hostManager := &ScanManager{ctx: ctx, currentScanID: "a", apiBaseURL: "http://fixture.invalid", apiHTTPClient: inventoryFixtureClient(http.StatusOK, "{}"), scanUpdater: &ScanUpdater{kvStore: kv, keyed: true}, kvStore: kv, logger: logger, scribe: manager.scribe, admittedScanPlan: plan, toolFactory: factory}
+		logger.result = nil
+		if err := hostManager.runVulnerabilityPhase(ctx, "192.0.2.77", "22-24,26-28,53", nil, &inventoryReportTally{}); err != nil {
+			t.Fatal(err)
+		}
+		meta := logger.result
+		if meta["completed"] != 1 || meta["tasks"] != 1 || meta["targets"] != 1 || meta["records"] != 0 || meta["skipped"] != 0 || meta["failed"] != 0 || meta["cancelled"] != 0 {
+			t.Fatalf("host task summary: %v", meta)
+		}
+		outputs, _ := meta["host_observations"].(map[string]any)
+		data, _ := outputs["port-states"].(map[string]any)
+		assessment, _ := data["assessment"].(map[string]any)
+		got, _ := assessment["observations"].(map[string]any)
+		want := map[string]any{"tcp": map[string]any{"open": "22", "closed": "23,26-27", "filtered": "24,28"}, "udp": map[string]any{"open": "53"}}
+		if assessment["verdict"] != "unknown" || assessment["outcome"] != "observed" || got["membership_complete"] != true || !reflect.DeepEqual(got["states"], want) {
+			t.Fatalf("unexpected measured states: %+v", assessment)
+		}
+		t.Logf("admitted=[port-states] completed=1 states=%v", got["states"])
+	})
 
 	t.Run("sql_browser_UDP", func(t *testing.T) {
 		conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
