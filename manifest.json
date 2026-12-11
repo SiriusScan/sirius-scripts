@@ -18,6 +18,11 @@
       "path": "nse/afp-serverinfo.nse",
       "protocol": "*"
     },
+    "ajp-auth": {
+      "name": "ajp-auth",
+      "path": "nse/ajp-auth.nse",
+      "protocol": "*"
+    },
     "ajp-headers": {
       "name": "ajp-headers",
       "path": "nse/ajp-headers.nse",
@@ -36,6 +41,11 @@
     "amqp-info": {
       "name": "amqp-info",
       "path": "nse/amqp-info.nse",
+      "protocol": "*"
+    },
+    "auth-spoof": {
+      "name": "auth-spoof",
+      "path": "nse/auth-spoof.nse",
       "protocol": "*"
     },
     "bacnet-info": {
@@ -63,14 +73,54 @@
       "path": "nse/cccam-version.nse",
       "protocol": "*"
     },
+    "citrix-enum-apps": {
+      "name": "citrix-enum-apps",
+      "path": "nse/citrix-enum-apps.nse",
+      "protocol": "*"
+    },
+    "citrix-enum-apps-xml": {
+      "name": "citrix-enum-apps-xml",
+      "path": "nse/citrix-enum-apps-xml.nse",
+      "protocol": "*"
+    },
+    "citrix-enum-servers": {
+      "name": "citrix-enum-servers",
+      "path": "nse/citrix-enum-servers.nse",
+      "protocol": "*"
+    },
+    "citrix-enum-servers-xml": {
+      "name": "citrix-enum-servers-xml",
+      "path": "nse/citrix-enum-servers-xml.nse",
+      "protocol": "*"
+    },
+    "coap-resources": {
+      "name": "coap-resources",
+      "path": "nse/coap-resources.nse",
+      "protocol": "*"
+    },
     "couchdb-stats": {
       "name": "couchdb-stats",
       "path": "nse/couchdb-stats.nse",
       "protocol": "couchdb"
     },
+    "cups-info": {
+      "name": "cups-info",
+      "path": "nse/cups-info.nse",
+      "protocol": "*"
+    },
     "daytime": {
       "name": "daytime",
       "path": "nse/daytime.nse",
+      "protocol": "*"
+    },
+    "db2-das-info": {
+      "name": "db2-das-info",
+      "path": "nse/db2-das-info.nse",
+      "protocol": "*"
+    },
+    "dicom-ping": {
+      "name": "dicom-ping",
+      "path": "nse/dicom-ping.nse",
       "protocol": "*"
     },
     "dict-info": {
@@ -138,9 +188,24 @@
       "path": "nse/ganglia-info.nse",
       "protocol": "*"
     },
+    "giop-info": {
+      "name": "giop-info",
+      "path": "nse/giop-info.nse",
+      "protocol": "*"
+    },
     "gkrellm-info": {
       "name": "gkrellm-info",
       "path": "nse/gkrellm-info.nse",
+      "protocol": "*"
+    },
+    "hadoop-datanode-info": {
+      "name": "hadoop-datanode-info",
+      "path": "nse/hadoop-datanode-info.nse",
+      "protocol": "*"
+    },
+    "hadoop-tasktracker-info": {
+      "name": "hadoop-tasktracker-info",
+      "path": "nse/hadoop-tasktracker-info.nse",
       "protocol": "*"
     },
     "hddtemp-info": {
@@ -152,6 +217,26 @@
       "name": "hnap-info",
       "path": "nse/hnap-info.nse",
       "protocol": "*"
+    },
+    "http-apache-negotiation": {
+      "name": "http-apache-negotiation",
+      "path": "nse/http-apache-negotiation.nse",
+      "protocol": "http"
+    },
+    "http-apache-server-status": {
+      "name": "http-apache-server-status",
+      "path": "nse/http-apache-server-status.nse",
+      "protocol": "http"
+    },
+    "http-auth": {
+      "name": "http-auth",
+      "path": "nse/http-auth.nse",
+      "protocol": "http"
+    },
+    "http-bigip-cookie": {
+      "name": "http-bigip-cookie",
+      "path": "nse/http-bigip-cookie.nse",
+      "protocol": "http"
     },
     "http-cakephp-version": {
       "name": "http-cakephp-version",
@@ -166,6 +251,11 @@
     "http-cookie-flags": {
       "name": "http-cookie-flags",
       "path": "nse/http-cookie-flags.nse",
+      "protocol": "http"
+    },
+    "http-cors": {
+      "name": "http-cors",
+      "path": "nse/http-cors.nse",
       "protocol": "http"
     },
     "http-date": {
@@ -193,6 +283,16 @@
       "path": "nse/http-hp-ilo-info.nse",
       "protocol": "http"
     },
+    "http-internal-ip-disclosure": {
+      "name": "http-internal-ip-disclosure",
+      "path": "nse/http-internal-ip-disclosure.nse",
+      "protocol": "http"
+    },
+    "http-ls": {
+      "name": "http-ls",
+      "path": "nse/http-ls.nse",
+      "protocol": "http"
+    },
     "http-php-version": {
       "name": "http-php-version",
       "path": "nse/http-php-version.nse",
@@ -201,6 +301,11 @@
     "http-qnap-nas-info": {
       "name": "http-qnap-nas-info",
       "path": "nse/http-qnap-nas-info.nse",
+      "protocol": "http"
+    },
+    "http-robots.txt": {
+      "name": "http-robots.txt",
+      "path": "nse/http-robots.txt.nse",
       "protocol": "http"
     },
     "http-security-headers": {
@@ -213,14 +318,44 @@
       "path": "nse/http-server-header.nse",
       "protocol": "http"
     },
+    "http-svn-info": {
+      "name": "http-svn-info",
+      "path": "nse/http-svn-info.nse",
+      "protocol": "http"
+    },
     "http-title": {
       "name": "http-title",
       "path": "nse/http-title.nse",
       "protocol": "http"
     },
+    "http-trace": {
+      "name": "http-trace",
+      "path": "nse/http-trace.nse",
+      "protocol": "http"
+    },
     "http-trane-info": {
       "name": "http-trane-info",
       "path": "nse/http-trane-info.nse",
+      "protocol": "http"
+    },
+    "http-vuln-cve2014-2126": {
+      "name": "http-vuln-cve2014-2126",
+      "path": "nse/http-vuln-cve2014-2126.nse",
+      "protocol": "http"
+    },
+    "http-vuln-cve2014-2127": {
+      "name": "http-vuln-cve2014-2127",
+      "path": "nse/http-vuln-cve2014-2127.nse",
+      "protocol": "http"
+    },
+    "http-vuln-cve2014-2128": {
+      "name": "http-vuln-cve2014-2128",
+      "path": "nse/http-vuln-cve2014-2128.nse",
+      "protocol": "http"
+    },
+    "http-vuln-cve2014-2129": {
+      "name": "http-vuln-cve2014-2129",
+      "path": "nse/http-vuln-cve2014-2129.nse",
       "protocol": "http"
     },
     "https-redirect": {
@@ -253,9 +388,19 @@
       "path": "nse/ip-https-discover.nse",
       "protocol": "*"
     },
+    "ipmi-cipher-zero": {
+      "name": "ipmi-cipher-zero",
+      "path": "nse/ipmi-cipher-zero.nse",
+      "protocol": "*"
+    },
     "ipmi-version": {
       "name": "ipmi-version",
       "path": "nse/ipmi-version.nse",
+      "protocol": "*"
+    },
+    "ipv6-node-info": {
+      "name": "ipv6-node-info",
+      "path": "nse/ipv6-node-info.nse",
       "protocol": "*"
     },
     "irc-info": {
@@ -266,6 +411,11 @@
     "isns-info": {
       "name": "isns-info",
       "path": "nse/isns-info.nse",
+      "protocol": "*"
+    },
+    "jdwp-version": {
+      "name": "jdwp-version",
+      "path": "nse/jdwp-version.nse",
       "protocol": "*"
     },
     "knx-gateway-info": {
@@ -318,6 +468,21 @@
       "path": "nse/nat-pmp-info.nse",
       "protocol": "*"
     },
+    "nbd-info": {
+      "name": "nbd-info",
+      "path": "nse/nbd-info.nse",
+      "protocol": "*"
+    },
+    "nbns-interfaces": {
+      "name": "nbns-interfaces",
+      "path": "nse/nbns-interfaces.nse",
+      "protocol": "*"
+    },
+    "nbstat": {
+      "name": "nbstat",
+      "path": "nse/nbstat.nse",
+      "protocol": "*"
+    },
     "ncp-serverinfo": {
       "name": "ncp-serverinfo",
       "path": "nse/ncp-serverinfo.nse",
@@ -332,6 +497,11 @@
       "name": "netbus-version",
       "path": "nse/netbus-version.nse",
       "protocol": "*"
+    },
+    "nfs-showmount": {
+      "name": "nfs-showmount",
+      "path": "nse/nfs-showmount.nse",
+      "protocol": "nfs"
     },
     "ntp-info": {
       "name": "ntp-info",
@@ -448,6 +618,11 @@
       "path": "nse/smb-protocols.nse",
       "protocol": "smb"
     },
+    "smb-security-mode": {
+      "name": "smb-security-mode",
+      "path": "nse/smb-security-mode.nse",
+      "protocol": "smb"
+    },
     "smb-vuln-ms17-010": {
       "name": "smb-vuln-ms17-010",
       "path": "nse/smb-vuln-ms17-010.nse",
@@ -472,6 +647,16 @@
       "name": "smtp-commands",
       "path": "nse/smtp-commands.nse",
       "protocol": "smtp"
+    },
+    "smtp-strangeport": {
+      "name": "smtp-strangeport",
+      "path": "nse/smtp-strangeport.nse",
+      "protocol": "smtp"
+    },
+    "snmp-info": {
+      "name": "snmp-info",
+      "path": "nse/snmp-info.nse",
+      "protocol": "snmp"
     },
     "socks-auth-info": {
       "name": "socks-auth-info",
@@ -498,6 +683,11 @@
       "path": "nse/ssl-cert.nse",
       "protocol": "*"
     },
+    "ssl-cert-intaddr": {
+      "name": "ssl-cert-intaddr",
+      "path": "nse/ssl-cert-intaddr.nse",
+      "protocol": "*"
+    },
     "ssl-date": {
       "name": "ssl-date",
       "path": "nse/ssl-date.nse",
@@ -506,6 +696,11 @@
     "ssl-dh-params": {
       "name": "ssl-dh-params",
       "path": "nse/ssl-dh-params.nse",
+      "protocol": "*"
+    },
+    "ssl-enum-ciphers": {
+      "name": "ssl-enum-ciphers",
+      "path": "nse/ssl-enum-ciphers.nse",
       "protocol": "*"
     },
     "ssl-known-key": {
@@ -586,6 +781,26 @@
     "voldemort-info": {
       "name": "voldemort-info",
       "path": "nse/voldemort-info.nse",
+      "protocol": "*"
+    },
+    "vuze-dht-info": {
+      "name": "vuze-dht-info",
+      "path": "nse/vuze-dht-info.nse",
+      "protocol": "*"
+    },
+    "weblogic-t3-info": {
+      "name": "weblogic-t3-info",
+      "path": "nse/weblogic-t3-info.nse",
+      "protocol": "*"
+    },
+    "x11-access": {
+      "name": "x11-access",
+      "path": "nse/x11-access.nse",
+      "protocol": "*"
+    },
+    "xmlrpc-methods": {
+      "name": "xmlrpc-methods",
+      "path": "nse/xmlrpc-methods.nse",
       "protocol": "*"
     },
     "xmpp-info": {
