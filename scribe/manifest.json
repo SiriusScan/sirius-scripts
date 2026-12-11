@@ -556,7 +556,7 @@
     "tds-prelogin-build": {
       "id": "tds-prelogin-build",
       "path": "scribe/tds-prelogin-build.lua",
-      "sha256": "428152f4171dfd95279b6b3f20bc84b843a90046b3862d19aa54aa1a1746350f",
+      "sha256": "c99c6ffbe3d18661608b69dfc0f4ff6f3e82b1cbc543715d2b0823ddf2fceeac",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Microsoft SQL Server Upstream Lifecycle (TDS PRELOGIN)",
