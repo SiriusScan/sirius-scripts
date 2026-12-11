@@ -1107,6 +1107,121 @@
           "tcp"
         ]
       }
+    },
+    "dns-zone-integrity": {
+      "id": "dns-zone-integrity",
+      "path": "scribe/dns-zone-integrity.lua",
+      "sha256": "6ccc62729e1c8c9385c3ab893f39a6d12acc9b182d6c413bdd7500f117a0bfed",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "DNS Zone Integrity Policy",
+      "description": "Evaluates DNS zone transfer exposure (AXFR), DNSSEC parent DS to child DNSKEY authentication mismatches, and RFC 8976 ZONEMD digest verification failures without retaining zone record contents or record names.",
+      "severity": "high",
+      "capabilities": [
+        "dns.axfr_summary",
+        "dns.ds_check",
+        "dns.zonemd_verify"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc5936.html",
+        "https://www.rfc-editor.org/rfc/rfc4035.html",
+        "https://www.rfc-editor.org/rfc/rfc8976.html"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "zone": {
+          "type": "host"
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "axfr",
+            "ds_mismatch",
+            "zonemd"
+          ]
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_axfr": {
+          "type": "boolean"
+        },
+        "parent_ds": {
+          "type": "identifier"
+        },
+        "parent_ds_rollover": {
+          "type": "identifier"
+        },
+        "ds_validated": {
+          "type": "boolean"
+        },
+        "zonemd_authenticated": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp",
+          "udp"
+        ]
+      }
+    },
+    "dane-smtp-policy": {
+      "id": "dane-smtp-policy",
+      "path": "scribe/dane-smtp-policy.lua",
+      "sha256": "868720c1bab5ba291bd8c7f93c15100e2e1678f97ada049f9bbd6929762450b6",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "DANE SMTP TLSA Policy",
+      "description": "Evaluates whether DNSSEC-validated RFC 6698/7672 TLSA associations match the certificate chain presented during SMTP STARTTLS negotiation without retaining certificate payloads.",
+      "severity": "high",
+      "capabilities": [
+        "dns.dane_smtp_check"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc7672.html"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "mail_host": {
+          "type": "host"
+        },
+        "tlsa_record": {
+          "type": "identifier"
+        },
+        "tlsa_record_rollover": {
+          "type": "identifier"
+        },
+        "tlsa_dnssec_validated": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
