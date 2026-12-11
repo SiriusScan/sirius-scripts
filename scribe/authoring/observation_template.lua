@@ -882,6 +882,7 @@ local function validate_request_headers(headers, limits)
 end
 
 local function build_http_view(response, limits)
+  local origin = type(response.origin) == "table" and response.origin or {}
   local raw_headers = type(response.headers) == "table" and response.headers or {}
   local raw_body = type(response.body) == "string" and response.body or ""
   local body_bytes = #raw_body
@@ -897,7 +898,13 @@ local function build_http_view(response, limits)
   return {
     ok = true,
     status = response.status,
+    origin_scheme = origin.scheme == "http" and "http" or origin.scheme == "https" and "https" or nil,
+    origin_class = origin.host_class == "dns" and "dns" or origin.host_class == "ip" and "ip" or nil,
+    headers_complete = type(response.headers) == "table" and origin.headers_complete == true,
     body_bytes = body_bytes,
+    password_form_action = response.password_form_action == "http" and "http"
+      or response.password_form_action == "absent" and "absent" or nil,
+    body_available = type(response.body) == "string",
     body_truncated = body_truncated,
     body_slice = body_slice,
     certificate_name = function(field)
@@ -966,7 +973,7 @@ local function make_context(cfg, target, args, mode)
     return true
   end
 
-  local function do_http(cap_name, path, headers)
+  local function do_http(cap_name, path, headers, selected_origin)
     require_cap(cap_name)
     if target.protocol ~= "tcp" or not is_integer(target.port) or target.port < 1 then
       error(cap_name .. " requires an explicit TCP endpoint")
@@ -981,7 +988,9 @@ local function make_context(cfg, target, args, mode)
       }
     end
     local ok, response
-    if clean_headers then
+    if selected_origin then
+      ok, response = pcall(sirius.call, cap_name, path, selected_origin)
+    elseif clean_headers then
       ok, response = pcall(sirius.call, cap_name, path, clean_headers)
     else
       ok, response = pcall(sirius.call, cap_name, path)
@@ -1026,6 +1035,10 @@ local function make_context(cfg, target, args, mode)
     limits = limits_copy,
     http_get = function(path, headers)
       return do_http("http.get", path, headers)
+    end,
+    http_get_selected_origin = function(path, analysis)
+      local mode = analysis == "password-form" and "selected-origin-password-form" or "selected-origin"
+      return do_http("http.get", path, nil, mode)
     end,
     http_head = function(path, headers)
       return do_http("http.head", path, headers)
