@@ -3,6 +3,57 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
+    "service-exposure": {
+      "id": "service-exposure",
+      "path": "scribe/service-exposure.lua",
+      "sha256": "b064e89b72a28ccae830ecc335a6c8050e37bef8b1a32204bafbc72dc2ff3399",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Legacy Small-Service Exposure Policy",
+      "description": "Checks cleartext TCP or UDP endpoints for legacy echo (RFC 862) and bounded QOTD (RFC 865) exposure under operator policy.",
+      "capabilities": [
+        "tcp.exchange",
+        "udp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "echo",
+            "qotd"
+          ]
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "disallow_legacy_small_services": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp",
+          "udp"
+        ]
+      }
+    },
     "file-service-policy": {
       "id": "file-service-policy",
       "path": "scribe/file-service-policy.lua",
