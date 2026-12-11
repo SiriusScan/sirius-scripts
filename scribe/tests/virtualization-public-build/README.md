@@ -49,7 +49,7 @@ Recorded pre-auth and public-documentation gaps (narrowed to officially corrobor
 
 ## Verification
 
-- Standalone CLI loopback suite (35 cases):
+- Standalone CLI loopback suite (37 cases):
   ```sh
   python3 scribe/tests/virtualization-public-build/test_virtualization_public_build.py --scribe-cli /path/to/scribe-cli
   ```

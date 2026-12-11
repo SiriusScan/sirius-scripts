@@ -575,7 +575,7 @@
     "virtualization-public-build": {
       "id": "virtualization-public-build",
       "path": "scribe/virtualization-public-build.lua",
-      "sha256": "875c6f8ed5dadd50f339ca3295719c284fe281bef82a94c0f2a49da92d729bac",
+      "sha256": "c47e473befc9cd0fb6a1e5ee91c72b9c06a9b5ed68af15e86c2b68bee6949792",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "VMware ESXi Upstream Lifecycle (RetrieveServiceContent)",

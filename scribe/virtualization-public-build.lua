@@ -635,7 +635,7 @@ return {
     if entry.branch ~= branch_key or entry.version ~= version_3part then
       return make_result("inconclusive", "version_build_mismatch", base_obs)
     end
-    if patch4 ~= nil and patch4 ~= "0" and patch4 ~= entry.patch4 then
+    if patch4 ~= nil and patch4 ~= entry.patch4 then
       return make_result("inconclusive", "version_build_mismatch", base_obs)
     end
     if entry.api_update ~= nil then
