@@ -148,10 +148,13 @@ local HARD_LIMITS = {
   max_string_bytes = 512,
   max_list_items = 64,
   max_signals = 32,
-  max_findings = 32,
+  -- A category module may report one finding per unique supported condition.
+  -- 256 equals the native bridge's MaxFindings; the bridge's 1 MiB and
+  -- 10,000-node conversion limits remain the final atomic gate.
+  max_findings = 256,
   max_references = 16,
-  max_output_nodes = 512,
-  max_output_bytes = 16384,
+  max_output_nodes = 4096,
+  max_output_bytes = 131072,
   max_output_depth = 8,
 }
 
@@ -1212,7 +1215,9 @@ local function normalize_findings(raw_findings, verdict, limits, state)
     count = count + 1
   end
   if count > limits.max_findings then
-    error("findings exceed maximum " .. tostring(limits.max_findings) .. " entries")
+    -- Fail the whole result rather than publish a partial set that could be
+    -- read as complete.
+    error("findings exceed maximum " .. tostring(limits.max_findings) .. " entries (" .. tostring(count) .. " returned); result incomplete")
   end
   if verdict == "not_vulnerable" and count > 0 then
     error("verdict 'not_vulnerable' conflicts with findings")
