@@ -526,6 +526,47 @@
         ]
       }
     },
+    "http-runtime-release": {
+      "id": "http-runtime-release",
+      "path": "scribe/http-runtime-release.lua",
+      "sha256": "ae93fdffcf8e343c9c770f039c1d361b57f517f4e25114d96b7bbb337d722cc5",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP application runtime lifecycle",
+      "description": "Observes attributable PHP or Node.js runtime declarations on a selected application resource and evaluates upstream security support.",
+      "severity": "medium",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.php.net/eol.php",
+        "https://www.php.net/supported-versions.php",
+        "https://github.com/nodejs/Release/blob/main/schedule.json"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "services": [
+          "http",
+          "https",
+          "ssl/http"
+        ]
+      },
+      "policy_args": {
+        "path": {
+          "type": "path"
+        },
+        "runtime_role": {
+          "type": "enum",
+          "values": [
+            "php-application",
+            "nodejs-application"
+          ]
+        }
+      }
+    },
     "http-sitemap-generator": {
       "id": "http-sitemap-generator",
       "path": "scribe/http-sitemap-generator.lua",
