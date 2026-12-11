@@ -409,9 +409,14 @@
       "min_api_version": 1,
       "title": "NemesIIS (CVE-2026-142748) ASP.NET Carrier Probe",
       "description": "Active marker probe and passive classic ASP.NET triage for NemesIIS (CVE-2026-142748) on IIS endpoints.",
-      "cve": ["CVE-2026-142748"],
+      "cve": [
+        "CVE-2026-142748"
+      ],
       "severity": "critical",
-      "capabilities": ["http.get", "tcp.exchange"],
+      "capabilities": [
+        "http.get",
+        "tcp.exchange"
+      ],
       "enabled_by_default": true,
       "references": [
         "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748",
@@ -419,8 +424,17 @@
         "https://www.slcyber.io/research/nemesiis-writeup"
       ],
       "target_hints": {
-        "protocols": ["tcp"],
-        "ports": [80, 443, 8080, 8443, 8530, 8531]
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          80,
+          443,
+          8080,
+          8443,
+          8530,
+          8531
+        ]
       },
       "review": {
         "path": "confidence.stack.score",
@@ -1018,6 +1032,125 @@
         "protocols": [
           "tcp",
           "udp"
+        ]
+      }
+    },
+    "nginx-lighttpd-release": {
+      "id": "nginx-lighttpd-release",
+      "path": "scribe/nginx-lighttpd-release.lua",
+      "sha256": "4602af3d2bf44ceb7cd0fe92e1f066fbcf61ffa68c96425fea8a0add1dad8f08",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "NGINX Open Source and lighttpd Release Review",
+      "description": "Inspects an endpoint-scoped HTTP HEAD Server header for strict upstream NGINX Open Source (major.minor.patch) or lighttpd releases, rejecting distro/backport banners and non-OSS derivatives, and emits zero-risk SIRIUS-REVIEW-CVE-* records.",
+      "capabilities": [
+        "http.head"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://nginx.org/en/security_advisories.html",
+        "https://my.f5.com/manage/s/article/K000163931",
+        "https://www.lighttpd.net/security/"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "product": {
+          "type": "enum",
+          "values": [
+            "auto",
+            "nginx",
+            "lighttpd"
+          ]
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "php-release": {
+      "id": "php-release",
+      "path": "scribe/php-release.lua",
+      "sha256": "3f5d4b1a08130d49766bfb3b7a05c8cc04755832e5df02fdeaee5a345bf691f0",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "PHP Runtime Release Review",
+      "description": "Inspects an endpoint-scoped HTTP GET response for strict upstream PHP/<major>.<minor>.<patch> declarations in X-Powered-By or Server headers, rejecting distro/backport suffixes and incomplete versions, and emits zero-risk SIRIUS-REVIEW-CVE-* records.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.php.net/ChangeLog-8.php",
+        "https://github.com/php/php-src/security/advisories"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "redis-mongo-release": {
+      "id": "redis-mongo-release",
+      "path": "scribe/redis-mongo-release.lua",
+      "sha256": "ea879549e2f00a4d1f4bc0fcb8a858fb5fb598eda0658b41878794cd627291cb",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Redis and MongoDB Server Release Review",
+      "description": "Evaluates unauthenticated Redis INFO server redis_version releases over RESP tcp.exchange against upstream advisories while keeping MongoDB Server binary-wire buildInfo evidence-limited pending a Go mongodb.buildinfo capability.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://redis.io/docs/latest/operate/oss_and_stack/management/security/",
+        "https://www.cve.org/CVERecord?id=CVE-2018-11218",
+        "https://www.mongodb.com/docs/manual/reference/command/buildInfo/"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "product": {
+          "type": "enum",
+          "values": [
+            "redis",
+            "mongodb"
+          ]
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
         ]
       }
     }
