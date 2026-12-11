@@ -39,7 +39,7 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"http-apache-negotiation", "http-referer-checker", "flume-master-info", "http-auth-finder",
 		"http-devframework", "unusual-port", "smtp-strangeport", "http-errors", "http-comments-displayer",
 		"http-gitweb-projects-enum", "cups-info", "http-sitemap-generator", "ssl-cert-intaddr",
-		"http-svn-info", "ovs-agent-version", "couchdb-databases", "http-traceroute",
+		"http-svn-info", "ovs-agent-version", "couchdb-databases", "http-traceroute", "cups-queue-info",
 	}
 	expected := map[string]int{
 		"GET /master.jsp":             1,
@@ -57,6 +57,7 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"GET /status.jsp":             1,
 		"GET /flumemaster.jsp":        1,
 		"GET /printers/":              1,
+		"GET /jobs/":                  1,
 		"GET /sitemap.xml":            1,
 		"GET /_all_dbs":               1,
 	}
@@ -134,7 +135,7 @@ func TestPublishedObservationProfile(t *testing.T) {
 			w.Header().Set("Content-Type", "text/html")
 			fmt.Fprint(w, `<html><title>Hadoop SecondaryNameNode</title><pre>Checkpoint Period: 3600 seconds
 Checkpoint Transactions: 500</pre></html>`)
-		case "/printers/", "/dfshealth.jsp", "/jobtracker.jsp", "/clientaccesspolicy.xml", "/tasktracker.jsp", "/browseDirectory.jsp":
+		case "/jobs/", "/printers/", "/dfshealth.jsp", "/jobtracker.jsp", "/clientaccesspolicy.xml", "/tasktracker.jsp", "/browseDirectory.jsp":
 			http.NotFound(w, r)
 		case "/server-status":
 			w.Header().Set("Content-Type", "text/html")
