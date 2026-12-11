@@ -35,6 +35,7 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [http-gitweb-projects-enum](http-gitweb-projects-enum.lua) | Counts project rows on a corroborated Gitweb root index. A truncated page can supply a lower bound. Repository and owner details are omitted. |
 | [http-svn-info](http-svn-info.lua) | Recognizes the public Subversion root directory index on GET `/`. An explicit repository revision is reported as an exact decimal string. |
 | [ovs-agent-version](ovs-agent-version.lua) | Recognizes the Oracle Virtual Server Agent public documentation page on GET `/`. Its title and heading have a historical association with version 2.2. |
+| [bitcoinrpc-info](bitcoinrpc-info.lua) | Reads the active-chain height declared by the Bitcoin REST endpoint at `/rest/chaininfo.json`. Genesis has height zero. |
 | [couchdb-databases](couchdb-databases.lua) | Counts entries in the string array on GET `/_all_dbs`. The count can be a lower bound on a truncated response. Entry names are omitted. |
 | [http-traceroute](http-traceroute.lua) | Counts entries declared in complete `Via` fields on HEAD `/`. Multiple entries can describe the same intermediary. |
 | [cups-queue-info](cups-queue-info.lua) | Counts displayed active jobs on the first English CUPS `/jobs/` page. The CGI can return the same page for an empty queue and a denied query, so that page yields an inconclusive result. |

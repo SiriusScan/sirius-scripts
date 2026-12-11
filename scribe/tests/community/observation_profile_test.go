@@ -43,6 +43,7 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"http-gitweb-projects-enum", "cups-info", "http-sitemap-generator", "ssl-cert-intaddr",
 		"http-svn-info", "ovs-agent-version", "couchdb-databases", "http-traceroute", "cups-queue-info",
 		"http-wordpress-enum", "ssl-enum-ciphers", "http-drupal-enum", "http-grep", "xmlrpc-methods", "upnp-info", "mongodb-info",
+		"bitcoinrpc-info",
 	}
 	expected := map[string]int{
 		"GET /master.jsp":             1,
@@ -63,6 +64,7 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"GET /jobs/":                  1,
 		"GET /rootDesc.xml":           1,
 		"GET /sitemap.xml":            1,
+		"GET /rest/chaininfo.json":    1,
 		"GET /_all_dbs":               1,
 	}
 	catalog := scribe.NewCatalog(root, nil)
@@ -114,6 +116,9 @@ func TestPublishedObservationProfile(t *testing.T) {
 		case "/robots.txt":
 			w.Header().Set("Content-Type", "text/plain")
 			fmt.Fprintln(w, "User-agent: *\nDisallow: /fixture")
+		case "/rest/chaininfo.json":
+			w.Header().Set("Content-Type", "application/json")
+			http.ServeFile(w, r, filepath.Join(root, "scribe/tests/bitcoinrpc-info/bitcoin-core-v29-regtest-genesis.json"))
 		case "/_all_dbs":
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `["fixture-a","fixture-b"]`)

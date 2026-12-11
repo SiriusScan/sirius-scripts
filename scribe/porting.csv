@@ -5,7 +5,7 @@ ajp-auth,nse/ajp-auth.nse,protocol review,,Review AJP evidence and transport sup
 asn-query,retained/nse/asn-query.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 auth-owners,retained/nse/auth-owners.nse,separate profile,,"Operator, application, account or session enumeration belongs in a separate scoped profile."
 auth-spoof,nse/auth-spoof.nse,protocol review,,Review Ident evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
-bitcoinrpc-info,retained/nse/bitcoinrpc-info.nse,scope review,,Original uses JSON-RPC and may use credentials.
+bitcoinrpc-info,retained/nse/bitcoinrpc-info.nse,native observation,scribe/bitcoinrpc-info.lua,Reads the declared active-chain height from GET /rest/chaininfo.json when the endpoint serves a corroborated blockchain-info object.
 broadcast-ataoe-discover,retained/nse/broadcast-ataoe-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
 broadcast-bjnp-discover,retained/nse/broadcast-bjnp-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
 broadcast-db2-discover,retained/nse/broadcast-db2-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."

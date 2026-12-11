@@ -29,6 +29,24 @@
         "min": 1
       }
     },
+    "bitcoinrpc-info": {
+      "id": "bitcoinrpc-info",
+      "path": "scribe/bitcoinrpc-info.lua",
+      "sha256": "22b741d7584a9a609d87e83eb135923da79415d528fc48b60788fa5d9d0c20af",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Bitcoin REST Active-Chain Height",
+      "description": "Reads the declared active-chain height from GET /rest/chaininfo.json when the endpoint serves a corroborated blockchain-info object.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "couchdb-databases": {
       "id": "couchdb-databases",
       "path": "scribe/couchdb-databases.lua",
