@@ -3,6 +3,48 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
+    "file-service-policy": {
+      "id": "file-service-policy",
+      "path": "scribe/file-service-policy.lua",
+      "sha256": "e3e77fcf07644f4620e4e72c866a93e8d7efadc66e3cb26d84dee727ed204fb8",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "File Service Exposure Policy",
+      "description": "Checks a cleartext rsync daemon for unauthenticated module-list disclosure disallowed by policy, retaining module counts only.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_public_module_list": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "ftp-capabilities": {
       "id": "ftp-capabilities",
       "path": "scribe/ftp-capabilities.lua",
