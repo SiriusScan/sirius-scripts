@@ -3,6 +3,86 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
+    "ftp-greeting": {
+      "id": "ftp-greeting",
+      "path": "scribe/ftp-greeting.lua",
+      "sha256": "ab6b35a8aac1a052721351f63890e32ec7cea4f9b65f51263decbb759a29b91f",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "ProFTPD Greeting Banner Release Review",
+      "description": "Reads an FTP endpoint's pre-login 220 greeting banner and closes cleanly with QUIT, rejects downstream/distro backport banners, and evaluates strict upstream ProFTPD releases against CVE-2016-3125 as non-canonical patch-review records.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
+      "references": [
+        "https://nvd.nist.gov/vuln/detail/CVE-2016-3125"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "ssh-identification": {
+      "id": "ssh-identification",
+      "path": "scribe/ssh-identification.lua",
+      "sha256": "44ac96a97e2b842281e5f8285de8da1393133b0348c84e9803f8ee64a20cdb47",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "OpenSSH Identification Banner Release Review",
+      "description": "Reads an endpoint's SSH identification banner without authentication, rejects downstream/distro backport banners, and evaluates strict upstream OpenSSH releases against 18 Wave 3 advisory ranges as non-canonical patch-review records.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
+      "references": [
+        "https://www.openssh.com/txt/release-9.8",
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-6387",
+        "https://nvd.nist.gov/vuln/detail/CVE-2023-25136",
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-60000",
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-60001",
+        "https://nvd.nist.gov/vuln/detail/CVE-2025-26466",
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-123158",
+        "https://nvd.nist.gov/vuln/detail/CVE-2016-10708",
+        "https://nvd.nist.gov/vuln/detail/CVE-2018-15473",
+        "https://nvd.nist.gov/vuln/detail/CVE-2016-6210",
+        "https://nvd.nist.gov/vuln/detail/CVE-2016-1907",
+        "https://nvd.nist.gov/vuln/detail/CVE-2016-6515",
+        "https://nvd.nist.gov/vuln/detail/CVE-2015-5600",
+        "https://nvd.nist.gov/vuln/detail/CVE-2014-1692",
+        "https://nvd.nist.gov/vuln/detail/CVE-2010-5107",
+        "https://nvd.nist.gov/vuln/detail/CVE-2010-4478",
+        "https://nvd.nist.gov/vuln/detail/CVE-2002-0639",
+        "https://nvd.nist.gov/vuln/detail/CVE-2006-5051",
+        "https://nvd.nist.gov/vuln/detail/CVE-2008-5161"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "management-read-policy": {
       "id": "management-read-policy",
       "path": "scribe/management-read-policy.lua",
