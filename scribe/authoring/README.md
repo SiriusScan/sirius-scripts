@@ -72,6 +72,13 @@ field, or `unavailable` when the host omitted it. The latter two return
 `nil` as the value. Keep raw names out of module output. Body truncation
 includes both the host’s truncation flag and the per-module read limit.
 
+On a successful HTTP response, `response.tls_parameters()` returns the host's
+TLS wire version and cipher suite name for that connection. A missing or
+malformed pair, including a suite name longer than 128 bytes, yields two nil
+values. A hook can compare the pair with supported TLS constants before
+including it in output. A single handshake establishes only the selection
+made on that connection.
+
 Return `identity` with observed signals, `assessment` with an explicit verdict,
 outcome and confidence, and `reason` when evidence is inconclusive. Output
 contains the supplied identity separately, including a positive supplied score

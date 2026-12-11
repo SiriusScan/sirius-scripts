@@ -596,7 +596,7 @@ local function resolve_dispatch_mode(cfg, args)
   local mode = cfg.default_mode
   if args and args.dispatch_mode ~= nil then
     if type(args.dispatch_mode) ~= "string" or not VALID_DISPATCH_MODES[args.dispatch_mode] then
-      error("unsupported dispatch_mode: " .. tostring(args.dispatch_mode) .. " (expected 'disabled', 'permissive', or 'identity-filtered')")
+      error("unsupported dispatch_mode (expected 'disabled', 'permissive', or 'identity-filtered')")
     end
     mode = args.dispatch_mode
   end
@@ -900,6 +900,16 @@ local function build_http_view(response, limits)
     body_bytes = body_bytes,
     body_truncated = body_truncated,
     body_slice = body_slice,
+    tls_parameters = function()
+      local tls = response.tls
+      if type(tls) ~= "table" then return nil, nil end
+      local version, suite = tls.version, tls.cipher_suite
+      if type(version) ~= "number" or version % 1 ~= 0 or version < 0 or version > 65535
+          or type(suite) ~= "string" or #suite == 0 or #suite > 128 then
+        return nil, nil
+      end
+      return version, suite
+    end,
     certificate_name = function(field)
       if field ~= "subject" and field ~= "issuer" then return nil, "unavailable" end
       local tls = response.tls

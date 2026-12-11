@@ -342,6 +342,7 @@ def main() -> int:
                 and recs[0]["status"] == "error"
                 and recs[0]["verdict"] == "unknown"
                 and "unsupported dispatch_mode" in recs[0].get("error", "")
+                and "bogus" not in json.dumps(recs[0])
                 and http_srv.get_count() == 0,
                 "template fails clearly on unsupported dispatch_mode with 0 requests",
             )
@@ -679,12 +680,23 @@ local http = build_http_view({ status = 200, body = "abc" }, limits)
 local absent, absent_state = http.certificate_name("subject")
 assert(absent == nil and absent_state == "unavailable")
 assert(not http.body_truncated)
+local v, suite = http.tls_parameters()
+assert(v == nil and suite == nil)
+tls.version, tls.cipher_suite = 772, string.rep("a", 128)
+v, suite = view.tls_parameters()
+assert(v == 772 and suite == tls.cipher_suite)
+for _, invalid in ipairs({ {772, string.rep("a", 129)}, {772, ""}, {772, false},
+                           {"772", "TLS"}, {771.5, "TLS"}, {65536, "TLS"}, {-1, "TLS"} }) do
+  tls.version, tls.cipher_suite = invalid[1], invalid[2]
+  v, suite = view.tls_parameters()
+  assert(v == nil and suite == nil)
+end
 """
             view_fixture = write_fixture("http-view.lua", view_assertions + fact_spec)
             rc, recs, _ = run_scribe(scribe_cli, ["--script", str(view_fixture), "--dialect", "sirius",
                                                   *endpoint, "--protocol", "tcp"])
             check("http-host-metadata", rc == 0 and recs[0]["status"] == "completed",
-                  "preserve host truncation and expose only complete bounded certificate names")
+                  "preserve host truncation and bound certificate names and negotiated TLS parameters")
 
             # --- 5. Guardrail & clear-failure fixtures ---
             bad_post = write_fixture(
