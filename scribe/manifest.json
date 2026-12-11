@@ -227,6 +227,43 @@
         ]
       }
     },
+    "http-auth-policy": {
+      "id": "http-auth-policy",
+      "path": "scribe/http-auth-policy.lua",
+      "sha256": "70900bc8588da601ee1964ef15d2963b840cd45a711d7ac857ab9f0ca35ed9b5",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Origin Authentication Policy",
+      "description": "Evaluates origin authentication and static password-form transport on one credentialless HTTP response.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "path": {
+          "type": "path"
+        },
+        "disallow_digest_md5": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        }
+      }
+    },
     "http-auth": {
       "id": "http-auth",
       "path": "scribe/http-auth.lua",
