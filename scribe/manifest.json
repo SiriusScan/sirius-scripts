@@ -1107,6 +1107,78 @@
           "tcp"
         ]
       }
+    },
+    "splunk-release": {
+      "id": "splunk-release",
+      "path": "scribe/splunk-release.lua",
+      "sha256": "71d9493f93f9fed2ab75a4648b9b05e847a0161acc3b87e3d42c7ffbc8b3e143",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Splunk Enterprise Affected-Release Review",
+      "description": "Evaluates a single bounded unauthenticated HTTP GET against a corroborated Splunk Enterprise login or server-info endpoint across 18 audited catalog advisories and emits zero-risk SIRIUS-REVIEW records.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "enterprise-web-release": {
+      "id": "enterprise-web-release",
+      "path": "scribe/enterprise-web-release.lua",
+      "sha256": "bec5f6c764f66695b9dda976c13ec60cc0c65cc46d906ff8280b09f4ec7163a9",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Enterprise Web Affected-Release Review",
+      "description": "Evaluates a single bounded unauthenticated HTTP GET for corroborated Nagios XI, Oracle WebLogic Server, JetBrains TeamCity, Microsoft Exchange Server, or Webmin/Usermin releases across 18 audited catalog advisories and emits zero-risk SIRIUS-REVIEW records.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "product": {
+          "type": "enum",
+          "values": [
+            "nagios_xi",
+            "weblogic",
+            "teamcity",
+            "exchange",
+            "webmin"
+          ]
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
