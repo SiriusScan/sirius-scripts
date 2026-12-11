@@ -1412,6 +1412,30 @@
           "description": "Module dispatch mode."
         }
       }
+    },
+    "http-container-release": {
+      "id": "http-container-release",
+      "path": "scribe/http-container-release.lua",
+      "sha256": "74d79ada4e2634f09900c7f03db8a20aadd560c2ea25f2783a55501cb5631487",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Container Release",
+      "description": "Evaluates dated upstream Tomcat and Jetty lifecycle rules from one selected HTTP resource.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "path": {
+          "type": "path",
+          "description": "Origin-form resource path. Defaults to /."
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
