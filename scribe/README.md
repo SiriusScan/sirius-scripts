@@ -32,6 +32,9 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [http-sitemap-generator](http-sitemap-generator.lua) | Counts declared URL or child-sitemap entries in the first 16 KiB of `/sitemap.xml`. Counts from truncated documents are lower bounds. Listed URLs are never fetched. |
 | [ssl-cert-intaddr](ssl-cert-intaddr.lua) | Counts named leaf subject and issuer attributes whose entire value is an RFC1918 IPv4 literal. The draft scanner supplies the certificate on HTTPS. Stock CLI responses omit it and yield an inconclusive result. |
 | [http-gitweb-projects-enum](http-gitweb-projects-enum.lua) | Counts project rows on a corroborated Gitweb root index. A truncated page can supply a lower bound. Repository and owner details are omitted. |
+| [http-svn-info](http-svn-info.lua) | Recognizes the public Subversion root directory index on GET `/`. An explicit repository revision is reported as an exact decimal string. |
+| [ovs-agent-version](ovs-agent-version.lua) | Recognizes the Oracle Virtual Server Agent public documentation page on GET `/`. Its title and heading have a historical association with version 2.2. |
+| [couchdb-databases](couchdb-databases.lua) | Counts entries in the string array on GET `/_all_dbs`. The count can be a lower bound on a truncated response. Entry names are omitted. |
 
 The following modules compare existing endpoint facts and send zero requests.
 

@@ -39,12 +39,13 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"http-apache-negotiation", "http-referer-checker", "flume-master-info", "http-auth-finder",
 		"http-devframework", "unusual-port", "smtp-strangeport", "http-errors", "http-comments-displayer",
 		"http-gitweb-projects-enum", "cups-info", "http-sitemap-generator", "ssl-cert-intaddr",
+		"http-svn-info", "ovs-agent-version", "couchdb-databases",
 	}
 	expected := map[string]int{
 		"GET /master.jsp":             1,
 		"GET /dfshealth.jsp":          1,
 		"GET /jobtracker.jsp":         1,
-		"GET /":                       10,
+		"GET /":                       12,
 		"HEAD /":                      5,
 		"GET /robots.txt":             1,
 		"GET /server-status":          1,
@@ -57,6 +58,7 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"GET /flumemaster.jsp":        1,
 		"GET /printers/":              1,
 		"GET /sitemap.xml":            1,
+		"GET /_all_dbs":               1,
 	}
 	catalog := scribe.NewCatalog(root, nil)
 	if err := catalog.Refresh(context.Background()); err != nil {
@@ -108,6 +110,9 @@ func TestPublishedObservationProfile(t *testing.T) {
 		case "/robots.txt":
 			w.Header().Set("Content-Type", "text/plain")
 			fmt.Fprintln(w, "User-agent: *\nDisallow: /fixture")
+		case "/_all_dbs":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `["fixture-a","fixture-b"]`)
 		case "/sitemap.xml":
 			w.Header().Set("Content-Type", "application/xml")
 			fmt.Fprintf(w, `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>http://%s/child.xml</loc></sitemap></sitemapindex>`, r.Host)

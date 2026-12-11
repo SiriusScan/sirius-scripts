@@ -29,6 +29,24 @@
         "min": 1
       }
     },
+    "couchdb-databases": {
+      "id": "couchdb-databases",
+      "path": "scribe/couchdb-databases.lua",
+      "sha256": "652c2a861770c005c3509bc1c82928ff287e348e4e0a4d8f40cd2ab00ecc9892",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "CouchDB Database List Aggregate Observation",
+      "description": "Counts entries in a JSON string array returned by GET /_all_dbs. A truncated array can establish a lower bound. Database names are omitted.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "cups-info": {
       "id": "cups-info",
       "path": "scribe/cups-info.lua",
@@ -501,6 +519,24 @@
         ]
       }
     },
+    "http-svn-info": {
+      "id": "http-svn-info",
+      "path": "scribe/http-svn-info.lua",
+      "sha256": "fb17f492d95de353da102bac1a3a2d55b205f8523131ad3de1dfeb026a94c478",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Subversion Repository Root Index",
+      "description": "Reports directory kind and an explicit decimal revision when present on a corroborated Subversion root index. The HTML representation requires the Apache Subversion footer.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "http-webdav-scan": {
       "id": "http-webdav-scan",
       "path": "scribe/http-webdav-scan.lua",
@@ -511,6 +547,24 @@
       "description": "DAV compliance classes volunteered on HEAD /. Directory listings and write access are outside this observation.",
       "capabilities": [
         "http.head"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "ovs-agent-version": {
+      "id": "ovs-agent-version",
+      "path": "scribe/ovs-agent-version.lua",
+      "sha256": "91c16b8a34a82676f81a213bda4df8b3f65a07f5db66882c4a90794212a78f63",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Oracle Virtual Server Agent Public Documentation Observation",
+      "description": "Recognizes the Oracle Virtual Server Agent public pydoc title and heading on GET /. The signature has a historical 2.2 association. The installed version stays unknown.",
+      "capabilities": [
+        "http.get"
       ],
       "enabled_by_default": false,
       "target_hints": {
