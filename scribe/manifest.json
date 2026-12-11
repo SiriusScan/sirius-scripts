@@ -3,6 +3,32 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
+    "amqp-negotiation": {
+      "id": "amqp-negotiation",
+      "path": "scribe/amqp-negotiation.lua",
+      "sha256": "f29cc13021d5906828ed122124bdcd583f0016fb8beceb0173c1f81934d429fb",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "AMQP Transport Policy Observer",
+      "description": "Observe AMQP 0-9-1 Connection.Start on the selected broker and check whether plaintext TCP advertises SASL PLAIN under a named transport policy.",
+      "capabilities": [
+        "amqp.negotiate"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "require_transport_protection": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "cve-2026-142748": {
       "id": "cve-2026-142748",
       "path": "scribe/cve-2026-142748.lua",

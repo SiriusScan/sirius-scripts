@@ -51,3 +51,25 @@ From this checkout, run the fixture against an app-scanner checkout with the Scr
 ```sh
 python3 scribe/tests/community/verify_profile.py /path/to/app-scanner
 ```
+
+## AMQP transport policy
+
+Select `scribe:amqp-negotiation` on a profile for a known AMQP broker.
+The scan uses the endpoint's `amqp`, `amqps` or `ssl/amqp` service label and
+does one AMQP 0-9-1 `Connection.Start` exchange. TLS uses certificate
+verification. The module stops before `Connection.Start-Ok`, which carries the
+client's SASL response. Only a complete plaintext greeting with an exact
+`PLAIN` mechanism and a named policy requiring transport protection produces
+`SCRIBE-AMQP-NEGOTIATION-PLAIN`.
+
+```json
+{
+  "enabled_scripts": ["scribe:amqp-negotiation"],
+  "scribe_policy_args": {
+    "amqp-negotiation": {
+      "policy_id": "broker-transport",
+      "require_transport_protection": true
+    }
+  }
+}
+```
