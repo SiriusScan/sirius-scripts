@@ -525,24 +525,34 @@ func TestSSHAlgorithmsProductionModuleLoopback(t *testing.T) {
 
 		records, _ := runPort(port, "ssh", "", "")
 		if len(records) != 1 {
-			t.Fatalf("expected 1 prerequisite record, got %d: %#v", len(records), records)
+			t.Fatalf("expected 1 prerequisite review record, got %d: %#v", len(records), records)
 		}
 		rec := records[0]
-		if rec.VID != "CVE-2023-48795" || rec.CVEID != "CVE-2023-48795" {
-			t.Fatalf("VID=%q CVEID=%q", rec.VID, rec.CVEID)
+		if rec.VID != "SIRIUS-REVIEW-CVE-2023-48795" || rec.CVEID != "" {
+			t.Fatalf("VID=%q CVEID=%q (must be SIRIUS-REVIEW-CVE-2023-48795 with empty CVEID)", rec.VID, rec.CVEID)
 		}
-		// Must NOT claim verdict="vulnerable" (confidence 0.9) from a prerequisite alone!
-		if rec.Metadata["verdict"] != "unknown" || rec.Confidence != 0.5 {
-			t.Fatalf("prerequisite must stay verdict=unknown confidence=0.5, got verdict=%v confidence=%v", rec.Metadata["verdict"], rec.Confidence)
+		if rec.RiskScore != 0 || rec.CVSSScore != 0 || rec.Severity != "informational" || rec.Confidence != 0.3 {
+			t.Fatalf("prerequisite must be zero-risk informational review confidence 0.3, got risk=%v cvss=%v sev=%q conf=%v",
+				rec.RiskScore, rec.CVSSScore, rec.Severity, rec.Confidence)
+		}
+		if !slices.Equal(rec.Tags, []string{"scribe", "patch-review"}) {
+			t.Fatalf("tags = %v, want [scribe patch-review]", rec.Tags)
+		}
+		if rec.Metadata["review"] != true || rec.Metadata["verdict"] != "unknown" || rec.Metadata["related_cve"] != "CVE-2023-48795" || rec.Metadata["evidence_class"] != "prerequisite" {
+			t.Fatalf("metadata = %#v", rec.Metadata)
 		}
 		fmeta := findingMeta(t, rec)
-		if fmeta["evidence_class"] != "prerequisite" || fmeta["prerequisite_met"] != true || fmeta["impact_demonstrated"] != false || fmeta["strict_kex"] != false {
+		if fmeta["review"] != true || fmeta["related_cve"] != "CVE-2023-48795" || fmeta["catalog_condition_id"] != "CVE-2023-48795" ||
+			fmeta["evidence_class"] != "prerequisite" || fmeta["prerequisite_met"] != true || fmeta["impact_demonstrated"] != false || fmeta["strict_kex"] != false {
 			t.Fatalf("terrapin metadata = %#v", fmeta)
 		}
 	})
 
 	t.Run("terrapin-cbc-etm-negotiated-vs-advertised-only", func(t *testing.T) {
-		// Case A: CBC+EtM ONLY -> negotiated CBC+EtM without strict KEX -> emits CBC + CVE-2023-48795.
+		// Case A (mixed findings): CBC+EtM ONLY without strict KEX -> emits
+		// confirmed observed SCRIBE-SSH-ALGORITHMS-CBC (verdict=vulnerable,
+		// confidence=0.9) AND prerequisite-only SIRIUS-REVIEW-CVE-2023-48795
+		// (empty CVEID, risk=0, confidence=0.3, review=true, verdict=unknown).
 		kexCBCOnly := wireKexInit(
 			[]string{"curve25519-sha256"},
 			[]string{"ssh-ed25519"},
@@ -556,11 +566,32 @@ func TestSSHAlgorithmsProductionModuleLoopback(t *testing.T) {
 		})
 		recordsA, _ := runPort(portA, "ssh", "", "")
 		byVIDA := indexByVID(recordsA)
-		if len(byVIDA) != 2 || byVIDA["SCRIBE-SSH-ALGORITHMS-CBC"].VID == "" || byVIDA["CVE-2023-48795"].VID == "" {
-			t.Fatalf("CBC+EtM negotiated expected CBC + CVE-2023-48795, got %#v", byVIDA)
+		if len(byVIDA) != 2 || byVIDA["SCRIBE-SSH-ALGORITHMS-CBC"].VID == "" || byVIDA["SIRIUS-REVIEW-CVE-2023-48795"].VID == "" {
+			t.Fatalf("CBC+EtM negotiated expected SCRIBE-SSH-ALGORITHMS-CBC + SIRIUS-REVIEW-CVE-2023-48795, got %#v", byVIDA)
+		}
+		if _, canonical := byVIDA["CVE-2023-48795"]; canonical {
+			t.Fatal("must never emit canonical confirmed CVE-2023-48795 for prerequisite-only Terrapin")
+		}
+		cbcRec := byVIDA["SCRIBE-SSH-ALGORITHMS-CBC"]
+		if cbcRec.CVEID != "" || cbcRec.Confidence != 0.9 || cbcRec.RiskScore != 2.0 || cbcRec.Metadata["review"] != false || cbcRec.Metadata["related_cve"] != "" {
+			t.Fatalf("sibling CBC record = %+v", cbcRec)
+		}
+		terrapinRec := byVIDA["SIRIUS-REVIEW-CVE-2023-48795"]
+		if terrapinRec.CVEID != "" || terrapinRec.RiskScore != 0 || terrapinRec.CVSSScore != 0 || terrapinRec.Severity != "informational" || terrapinRec.Confidence != 0.3 {
+			t.Fatalf("mixed Terrapin record inherited wrong risk/confidence: %+v", terrapinRec)
+		}
+		if !slices.Equal(terrapinRec.Tags, []string{"scribe", "patch-review"}) {
+			t.Fatalf("mixed Terrapin tags = %v", terrapinRec.Tags)
+		}
+		if terrapinRec.Metadata["review"] != true || terrapinRec.Metadata["related_cve"] != "CVE-2023-48795" || terrapinRec.Metadata["evidence_class"] != "prerequisite" {
+			t.Fatalf("mixed Terrapin metadata = %#v", terrapinRec.Metadata)
+		}
+		terrapinMeta := findingMeta(t, terrapinRec)
+		if terrapinMeta["prerequisite_met"] != true || terrapinMeta["impact_demonstrated"] != false || terrapinMeta["strict_kex"] != false || terrapinMeta["catalog_condition_id"] != "CVE-2023-48795" {
+			t.Fatalf("mixed Terrapin finding_metadata = %#v", terrapinMeta)
 		}
 
-		// Case B: CTR + CBC + EtM (no ChaCha20) -> client negotiates aes128-ctr -> emits CBC only, NOT CVE-2023-48795!
+		// Case B: CTR + CBC + EtM (no ChaCha20) -> client negotiates aes128-ctr -> emits CBC only, NOT SIRIUS-REVIEW-CVE-2023-48795!
 		kexCTRAndCBC := wireKexInit(
 			[]string{"curve25519-sha256"},
 			[]string{"ssh-ed25519"},
@@ -575,7 +606,7 @@ func TestSSHAlgorithmsProductionModuleLoopback(t *testing.T) {
 		recordsB, _ := runPort(portB, "ssh", "", "")
 		byVIDB := indexByVID(recordsB)
 		if len(byVIDB) != 1 || byVIDB["SCRIBE-SSH-ALGORITHMS-CBC"].VID == "" {
-			t.Fatalf("CTR negotiated with CBC offered expected CBC only (not CVE-2023-48795), got %#v", byVIDB)
+			t.Fatalf("CTR negotiated with CBC offered expected CBC only (not SIRIUS-REVIEW-CVE-2023-48795), got %#v", byVIDB)
 		}
 	})
 

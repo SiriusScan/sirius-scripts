@@ -13,7 +13,7 @@
 | `SCRIBE-SSH-ALGORITHMS-SSH-DSS` | `ssh-dss` | `policy` | `ssh-dss` (or cert variant) in server `server_host_key_algorithms` under named policy (`policy_id`, `vantage_class`) |
 | `SCRIBE-SSH-ALGORITHMS-SSH-RSA-SHA1` | `ssh-rsa-sha1` | `policy` | `ssh-rsa` (or cert variant) signature algorithm in server `server_host_key_algorithms`; RSA keys offering only `rsa-sha2-256`/`rsa-sha2-512` do not match |
 | `SCRIBE-SSH-ALGORITHMS-SHORT-RSA` | `short-rsa` | `policy` | Verified exchanged RSA host public key modulus strictly under `min_rsa_bits` (default `2048`); key type recorded separately from signature algorithm |
-| `CVE-2023-48795` | `CVE-2023-48795` | `prerequisite` | Completed KEX using negotiated `chacha20-poly1305@openssh.com` or `CBC + EtM` without negotiated strict KEX (`strict_kex = false`). Sets `prerequisite_met = true`, `impact_demonstrated = false`, and leaves top-level `verdict = "unknown"` when no confirmed `observed`/`policy` finding is present |
+| `CVE-2023-48795` | `review-cve-2023-48795` -> `SIRIUS-REVIEW-CVE-2023-48795` | `prerequisite` | Completed KEX using negotiated `chacha20-poly1305@openssh.com` or `CBC + EtM` without negotiated strict KEX (`strict_kex = false`). Emits `id = "review-cve-2023-48795"`, `severity = "info"`, `review = true`, `related_cve = "CVE-2023-48795"`, `catalog_condition_id = "CVE-2023-48795"`, `prerequisite_met = true`, `impact_demonstrated = false`; maps via the shared per-finding review contract (`app-scanner#36` commit `bff41bb`) to zero-risk informational `SIRIUS-REVIEW-CVE-2023-48795` (`CVEID = ""`, `confidence = 0.3`, `tags = ["scribe", "patch-review"]`), even when emitted alongside a confirmed observed/policy sibling on a `vulnerable` run verdict |
 
 ## Explicit gaps
 

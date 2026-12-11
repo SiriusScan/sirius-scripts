@@ -17,7 +17,7 @@
 --   - SCRIBE-SSH-ALGORITHMS-SSH-DSS      (policy)
 --   - SCRIBE-SSH-ALGORITHMS-SSH-RSA-SHA1 (policy)
 --   - SCRIBE-SSH-ALGORITHMS-SHORT-RSA    (policy)
---   - CVE-2023-48795                     (prerequisite; never sets vulnerable alone)
+--   - CVE-2023-48795                     (prerequisite -> SIRIUS-REVIEW-CVE-2023-48795; review=true, zero risk, never canonical confirmed CVE)
 --
 -- Gap:
 --   - SCRIBE-SSH-ALGORITHMS-SSH1 requires confirmed SSHv1 negotiation. Dual-
@@ -1043,7 +1043,10 @@ return {
       end
 
       local meta = attach_common_ssh_fields({
+        review = true,
         evidence_class = "prerequisite",
+        related_cve = "CVE-2023-48795",
+        catalog_condition_id = "CVE-2023-48795",
         server_offer = affected_offer,
         direction = dir,
         selected_algorithm = selected_desc,
@@ -1053,9 +1056,9 @@ return {
         impact_demonstrated = false,
       }, false, host_key_bits)
       findings[#findings + 1] = {
-        id = "CVE-2023-48795",
-        title = "SSH Terrapin transport prerequisites present",
-        severity = "medium",
+        id = "review-cve-2023-48795",
+        title = "SSH Terrapin transport prerequisites present (CVE-2023-48795): needs review",
+        severity = "info",
         evidence = "Negotiated SSH transport used " .. tostring(selected_desc) .. " (direction " .. dir .. ") without strict KEX mitigation. This observes the CVE-2023-48795 prerequisite only and does not confirm prefix-truncation exploitability.",
         references = {
           "https://terrapin-attack.com/",

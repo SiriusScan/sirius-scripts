@@ -538,14 +538,11 @@
     "ssh-algorithms": {
       "id": "ssh-algorithms",
       "path": "scribe/ssh-algorithms.lua",
-      "sha256": "9e0ad5428cb6af29b7427739547f8c9d5214a621f19a6a2b7c5c651160db9323",
+      "sha256": "0c5b6329ea104f57756a018702f1e15bdc0bfab504f18479a43cc0d5e63377b1",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "SSH Transport Algorithm and Host-Key Observation",
       "description": "Initiates one bounded, zero-authentication SSHv2 transport handshake and evaluates the live server algorithm offer, strict KEX negotiation state, negotiated transport algorithms, and exchanged host public key size.",
-      "cve": [
-        "CVE-2023-48795"
-      ],
       "severity": "medium",
       "capabilities": [
         "ssh.handshake"
