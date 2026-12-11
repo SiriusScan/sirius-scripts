@@ -519,6 +519,64 @@
         ]
       }
     },
+    "smb-negotiate": {
+      "id": "smb-negotiate",
+      "path": "scribe/smb-negotiate.lua",
+      "sha256": "72995fc92daf999e86538903347eec4e8dd57d92389de415816f88b01cad1bb6",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "SMB2/3 Pre-Session Negotiate Observation",
+      "description": "Collects one ordinary pre-session SMB2/3 NEGOTIATE response on the explicitly selected plaintext TCP endpoint and evaluates the server's declared SMB2_NEGOTIATE_SIGNING_REQUIRED bit under policy.",
+      "severity": "medium",
+      "capabilities": [
+        "smb.negotiate"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing-overview",
+        "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          445
+        ],
+        "services": [
+          "microsoft-ds",
+          "smb",
+          "smbd",
+          "smb2",
+          "smb3",
+          "cifs"
+        ]
+      },
+      "policy_args": {
+        "require_signing": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      }
+    },
     "smtp-strangeport": {
       "id": "smtp-strangeport",
       "path": "scribe/smtp-strangeport.lua",
