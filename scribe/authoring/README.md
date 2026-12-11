@@ -1,0 +1,71 @@
+# Native Sirius observation modules
+
+Scribe loads each native module as a self-contained Lua descriptor. Keep the
+module-specific spec beside its fixtures, then compose the catalog file from
+that spec and the shared core. Regenerate the catalog file when either input
+changes. The unconfigured template defaults to disabled.
+
+```sh
+python3 scribe/authoring/compose.py --spec path/to/module.spec.lua \
+  --output scribe/module.lua --check-with /path/to/scribe-cli
+python3 scribe/authoring/verify_template.py --scribe-cli /path/to/scribe-cli
+```
+
+## Before sending
+
+A module declares its transport, identity hints, request budget and the
+capabilities it uses. The HTTP hooks use endpoint-bound GET and HEAD. The
+host provides TLS verification, connection pooling, deadlines and body limits.
+
+Choose `default_mode = "permissive"` for production observations so that an
+unknown service or a nonstandard port remains eligible. Declare transport as
+the static planner match. A static service or required-port restriction can
+exclude an endpoint before the module sees its arguments.
+
+| Runtime argument | Behavior |
+| --- | --- |
+| `dispatch_mode = "disabled"` | Skip before making a module request. |
+| `dispatch_mode = "permissive"` | Run on an eligible endpoint even if its identity is unknown. |
+| `dispatch_mode = "identity-filtered"` | Require matching declared service or product hints. Useful when the operator accepts the coverage tradeoff. |
+| `skip_conflicting_product_at = 0.9` | Optional. Skip if an identified product conflicts with this module’s declared product list and the supplied identity score reaches the cutoff. An absent, zero or weaker score leaves this filter inactive. |
+
+The cutoff must be greater than zero and at most one. Engines exposing
+`target.confidence` can apply it. On older engines the score is absent. An
+explicit strict identity filter still applies its own matching rules. Scribe
+supplies the identity score; the number does not measure the likelihood of a
+vulnerability. Closed endpoints, incompatible transports and a module's TLS
+requirements have separate guards. Scribe reports a rule skip with an unknown
+verdict; look in the module log for the decision code.
+
+## Observation hook
+
+Define `local MODULE_SPEC` with `id`, `name`, `transport`, `capabilities`,
+`dispatch`, `identity`, `limits` and `observe(ctx)`. A hook can validate its
+arguments before dispatch. Its optional pure `guard(target,args,mode)` returns
+an eligibility boolean, a reason code and a short explanation.
+
+Use `ctx.http_head(path)` for header checks where HEAD is representative and
+`ctx.http_get(path)` when the original needs a body or has method-specific
+semantics. Both expose status, a bounded body slice, truncation state and
+case-insensitive header access. Use `header_truncated(name)` when a complete
+field is required. Response slicing limits how much the hook examines. The
+host HTTP client's response-size limit governs bytes read from the network.
+
+Return `identity` with observed signals, `assessment` with an explicit verdict,
+outcome and confidence, and `reason` when evidence is inconclusive. Output
+contains the supplied identity separately, including a positive supplied score
+when available. For inventory, use the unknown vulnerability verdict even when
+the observation itself has high confidence. Keep request counts, measured
+fields and short evidence; omit credentials and raw response bodies.
+
+## Port acceptance
+
+Read the original at the blob recorded in the retention inventory. Document
+the observable condition and any original behavior omitted from the native
+port. Verify a positive, negative and inconclusive fixture with the real CLI.
+Include a soft 404 or login response wherever it can resemble a positive.
+Count requests on an ephemeral loopback server. Disabled and filtered cases
+must send zero module requests. Also exercise missing identity and a nonstandard
+port, test truncation or malformed protocol data, and record any remaining
+differences from the NSE original. Test on synthetic fixture data before
+making an equivalence claim.
