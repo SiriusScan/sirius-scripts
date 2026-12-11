@@ -1,4 +1,4 @@
--- Assess CLIENT_SSL in the selected listener's initial MySQL protocol 10 packet.
+-- Assess the selected listener using one protocol-specific pre-auth observation.
 -- The policy describes one endpoint. The greeting supplies all protocol evidence.
 local REFERENCE = "https://mariadb.com/docs/server/reference/clientserver-protocol/1-connecting/connection"
 
@@ -50,16 +50,67 @@ local function identifier(value)
   return type(value) == "string" and #value <= 253 and value:match("^[A-Za-z0-9][A-Za-z0-9._-]*$")
 end
 
+local TDS_REFERENCE = "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-tds/60f56408-0188-4cd5-8b90-25c6f2423868"
+
+local function assess_tds(policy)
+  local ok, reply = pcall(sirius.call, "tds.prelogin")
+  if not ok or type(reply) ~= "table" or reply.observation_complete ~= true
+    or reply.transport_encrypted ~= false or type(reply.major) ~= "number" or reply.major <= 0
+    or type(reply.build) ~= "number" or reply.build <= 0
+    or (reply.instance_validity ~= nil and reply.instance_validity ~= 0)
+    or reply.fedauth_required or reply.unknown_token_count then
+    return {}
+  end
+
+  -- MS-TDS 2.2.6.5.1: our standard ENCRYPT_OFF request leads to
+  -- login-packet-only encryption with OFF, or no encryption with NOT_SUP.
+  local code, mode = reply.encryption_code, reply.encryption_mode
+  local login_encryption = code == 0 and mode == "encrypt_off"
+  if not login_encryption and not (code == 2 and mode == "encrypt_not_sup") then
+    return {}
+  end
+  return {
+    findings = {{
+      id = "tds-clear",
+      title = "SQL Server permits an unencrypted application channel against policy",
+      severity = "low",
+      evidence = login_encryption
+        and "The TDS PRELOGIN selected ENCRYPT_OFF, which specifies encryption for the login packet only."
+        or "The TDS PRELOGIN selected ENCRYPT_NOT_SUP, which permits an unencrypted connection.",
+      metadata = {
+        protocol = "tds",
+        transport_mode = login_encryption and "login-packet-only" or "unencrypted",
+        tls_offered = login_encryption,
+        negotiation_complete = true,
+        transport_encrypted = false,
+        policy_id = policy.policy_id,
+        vantage_class = policy.vantage_class,
+        policy_match = true,
+        source_kind = "live-tds-prelogin",
+        encryption_code = code,
+        encryption_mode = mode,
+        request_bytes = reply.request_bytes,
+        packet_bytes = reply.packet_bytes,
+        packet_count = reply.packet_count,
+      },
+      references = { TDS_REFERENCE },
+    }},
+  }
+end
+
 return {
   api_version = 1,
   action = function(target, args)
     local vantage = args.vantage_class
-    if target.protocol ~= "tcp" or target.tls or type(args.endpoint_ip) ~= "string"
+    if target.protocol ~= "tcp" or type(args.endpoint_ip) ~= "string"
       or args.endpoint_ip == "" or target.ip ~= args.endpoint_ip or target.port ~= args.endpoint_port
       or args.require_tls ~= true or not identifier(args.policy_id)
       or (vantage ~= "internal" and vantage ~= "external" and vantage ~= "loopback") then
       return {}
     end
+
+    if args.database_protocol == "tds" then return assess_tds(args) end
+    if target.tls or (args.database_protocol ~= nil and args.database_protocol ~= "mysql") then return {} end
 
     local ok, reply = pcall(sirius.call, "tcp.exchange", "", { frame = "mysql_packet" })
     if not ok or type(reply) ~= "table" or reply.truncated then return {} end

@@ -23,12 +23,15 @@ def main():
 
     with tempfile.TemporaryDirectory() as temp:
         overlay = Path(temp) / "overlay.json"
-        destination = scanner / "internal/scan/database_transport_profile_test.go"
-        overlay.write_text(json.dumps({"Replace": {str(destination): str(tests / "profile_test.go")}}))
+        replacements = {
+            str(scanner / "internal/scan" / f"database_transport_{name}"): str(tests / name)
+            for name in ("profile_test.go", "tds_profile_test.go")
+        }
+        overlay.write_text(json.dumps({"Replace": replacements}))
         env = {**os.environ, "DATABASE_TRANSPORT_REPO": str(root), "DB_HOST": temp}
         subprocess.run(
             ["go", "test", "-mod=readonly", "-overlay", str(overlay), "-count=1",
-             "-run", "^TestDatabaseTransportProfile$", "-v", "./internal/scan"],
+             "-run", "^TestDatabaseTransport(Profile|TDSSavedProfile)$", "-v", "./internal/scan"],
             cwd=scanner, env=env, check=True,
         )
 
