@@ -522,11 +522,11 @@
     "smb-negotiate": {
       "id": "smb-negotiate",
       "path": "scribe/smb-negotiate.lua",
-      "sha256": "72995fc92daf999e86538903347eec4e8dd57d92389de415816f88b01cad1bb6",
+      "sha256": "f6cbe19c3e59ec031cab3565c0cfed60e6b005da2f8323eb4b1fb2ba083647be",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "SMB2/3 Pre-Session Negotiate Observation",
-      "description": "Collects one ordinary pre-session SMB2/3 NEGOTIATE response on the explicitly selected plaintext TCP endpoint and evaluates the server's declared SMB2_NEGOTIATE_SIGNING_REQUIRED bit under policy.",
+      "description": "Collects one ordinary pre-session SMB2/3 NEGOTIATE response on the explicitly selected plaintext TCP endpoint and independently evaluates signing requirement and encryption-capable dialect support under policy.",
       "severity": "medium",
       "capabilities": [
         "smb.negotiate"
@@ -534,6 +534,7 @@
       "enabled_by_default": false,
       "references": [
         "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing-overview",
+        "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security",
         "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/"
       ],
       "target_hints": {
@@ -556,7 +557,13 @@
         "require_signing": {
           "type": "boolean"
         },
+        "require_encryption": {
+          "type": "boolean"
+        },
         "policy_id": {
+          "type": "identifier"
+        },
+        "encryption_policy_id": {
           "type": "identifier"
         },
         "vantage_class": {

@@ -393,6 +393,152 @@ def main() -> int:
         assert res_forged["status"] == "error" and "unsupported argument" in res_forged.get("error", "") and srv.hits == 0
         passed += 1
 
+    # 13. Rank 59 (SCRIBE-SMB-NEGOTIATE-SMB-ENCRYPTION-UNSUPPORTED) independent encryption policy:
+    #     - Positive: pre-SMB3 (2.1 and 2.0.2) with signing required -> ONLY smb-encryption-unsupported
+    enc_policy = {
+        "require_encryption": True,
+        "encryption_policy_id": "corp-smb-encryption-v1",
+        "vantage_class": "internal",
+    }
+    wire_21_req = frame_netbios(build_negotiate_payload(DIALECT_210, SMB2_SIGNING_ENABLED | SMB2_SIGNING_REQUIRED))
+    with LoopbackServer(wire_21_req) as srv:
+        res = run_cli(args.scribe_cli, script, srv.port, args=enc_policy, service="microsoft-ds")
+        assert srv.hits == 1 and srv.extra_bytes == 0
+        assert res["status"] == "completed" and res["verdict"] == "vulnerable"
+        findings = res["output"]["findings"]
+        assert len(findings) == 1
+        f = findings[0]
+        assert f["id"] == "smb-encryption-unsupported" and f["severity"] == "medium"
+        fm = f["metadata"]
+        assert fm["evidence_class"] == "policy"
+        assert fm["dialect"] == "2.1" and fm["dialect_revision"] == "0x0210"
+        assert fm["signing_required"] is True and fm["encryption_capable"] is False
+        assert fm["observation_complete"] is True and fm["full_smb3_dialect_offer"] is True
+        assert fm["policy_id"] == "corp-smb-encryption-v1" and fm["vantage_class"] == "internal" and fm["policy_match"] is True
+        assert "ms_smb2_greatest_common_dialect_assumed" in fm["dialect_limits"]
+        assert "smb2_lacks_smb_encryption" in fm["dialect_limits"]
+        passed += 1
+
+    # 14. Rank 59 Positive: SMB 2.0.2 with shared policy_id fallback
+    enc_shared_policy = {"require_encryption": True, "policy_id": "corp-smb-shared-v1", "vantage_class": "loopback"}
+    with LoopbackServer(wire_202_req) as srv:
+        res = run_cli(args.scribe_cli, script, srv.port, args=enc_shared_policy)
+        assert srv.hits == 1 and res["verdict"] == "vulnerable"
+        f = res["output"]["findings"][0]
+        assert f["id"] == "smb-encryption-unsupported"
+        assert f["metadata"]["dialect"] == "2.0.2" and f["metadata"]["policy_id"] == "corp-smb-shared-v1"
+        passed += 1
+
+    # 15. Rank 59 Negative: SMB 3.1.1 (AES-256-GCM) and SMB 3.0.2 (SMB2_GLOBAL_CAP_ENCRYPTION) -> 0 findings, not_matched
+    for wire in (wire_311_req, wire_302_opt):
+        with LoopbackServer(wire) as srv:
+            res = run_cli(args.scribe_cli, script, srv.port, args=enc_policy)
+            assert srv.hits == 1 and res["status"] == "completed" and res["verdict"] == "unknown"
+            assert not res["output"].get("findings")
+            obs = res["output"]["data"]["assessment"]["observations"]
+            assert obs["encryption_capable"] is True and obs["conditions"]["smb_encryption_unsupported"] == "not_matched"
+            assert res["output"]["data"]["assessment"]["outcome"] == "not_matched"
+            passed += 1
+
+    # 16. Rank 59 Ambiguous / Evidence Limit: SMB 3.x WITHOUT encryption capability -> unknown, 0 findings (NO unsupported finding!)
+    wire_311_cipher_none = frame_netbios(
+        build_negotiate_payload(DIALECT_311, SMB2_SIGNING_ENABLED | SMB2_SIGNING_REQUIRED, contexts=[preauth_ctx(), enc_ctx(0x0000)])
+    )
+    wire_311_no_enc_ctx = frame_netbios(
+        build_negotiate_payload(DIALECT_311, SMB2_SIGNING_ENABLED | SMB2_SIGNING_REQUIRED, capabilities=SMB2_GLOBAL_CAP_ENCRYPTION, contexts=[preauth_ctx()])
+    )
+    wire_302_no_enc = frame_netbios(build_negotiate_payload(DIALECT_302, SMB2_SIGNING_ENABLED | SMB2_SIGNING_REQUIRED, capabilities=0))
+    for wire, want_limit in (
+        (wire_311_cipher_none, "smb311_encryption_cipher_none"),
+        (wire_311_no_enc_ctx, "smb311_encryption_context_absent"),
+        (wire_302_no_enc, "smb3_dialect_present_without_encryption_capability"),
+    ):
+        with LoopbackServer(wire) as srv:
+            res = run_cli(args.scribe_cli, script, srv.port, args=enc_policy)
+            assert srv.hits == 1 and res["status"] == "completed" and res["verdict"] == "unknown"
+            assert not res["output"].get("findings")
+            obs = res["output"]["data"]["assessment"]["observations"]
+            assert obs["observation_complete"] is True and obs["encryption_capable"] is False
+            assert obs["conditions"]["smb_encryption_unsupported"] == "unknown"
+            assert want_limit in obs["dialect_limits"]
+            assert res["output"]["data"]["reason"]["code"] == "smb3_encryption_capability_unconfirmed"
+            passed += 1
+
+    # 17. Missing encryption policy scope or require_encryption=false -> 0 findings
+    for bad_enc, want_code in (
+        ({"require_encryption": False, "encryption_policy_id": "corp-smb-encryption-v1", "vantage_class": "internal"}, "encryption_not_required_by_policy"),
+        ({"require_encryption": True, "vantage_class": "internal"}, "missing_policy_scope"),
+        ({"require_encryption": True, "encryption_policy_id": "corp-smb-encryption-v1"}, "missing_policy_scope"),
+        # Signing-only with encryption_policy_id (without policy_id) must NOT inherit encryption_policy_id
+        ({"require_signing": True, "encryption_policy_id": "corp-smb-encryption-v1", "vantage_class": "internal"}, "missing_policy_scope"),
+    ):
+        with LoopbackServer(wire_21_off) as srv:
+            res = run_cli(args.scribe_cli, script, srv.port, args=bad_enc)
+            assert srv.hits == 1 and res["verdict"] == "unknown" and not res["output"].get("findings")
+            assert res["output"]["data"]["reason"]["code"] == want_code
+            passed += 1
+
+    # 18. Cross-condition behavior on a single exchange (both signing + encryption policies active):
+    both_policies = {
+        "require_signing": True,
+        "policy_id": "corp-smb-signing-v1",
+        "require_encryption": True,
+        "encryption_policy_id": "corp-smb-encryption-v1",
+        "vantage_class": "internal",
+    }
+    # 18a. SMB 2.1 signing optional -> BOTH findings from 1 TCP exchange, with separate policy_ids
+    with LoopbackServer(wire_21_off) as srv:
+        res = run_cli(args.scribe_cli, script, srv.port, args=both_policies)
+        assert srv.hits == 1 and srv.extra_bytes == 0 and res["verdict"] == "vulnerable"
+        by_id = {f["id"]: f for f in res["output"]["findings"]}
+        assert set(by_id.keys()) == {"signing-optional", "smb-encryption-unsupported"}
+        assert by_id["signing-optional"]["metadata"]["policy_id"] == "corp-smb-signing-v1"
+        assert by_id["smb-encryption-unsupported"]["metadata"]["policy_id"] == "corp-smb-encryption-v1"
+        passed += 1
+
+    # 18b. SMB 2.1 signing required -> ONLY smb-encryption-unsupported
+    with LoopbackServer(wire_21_req) as srv:
+        res = run_cli(args.scribe_cli, script, srv.port, args=both_policies)
+        assert srv.hits == 1 and res["verdict"] == "vulnerable"
+        assert [f["id"] for f in res["output"]["findings"]] == ["smb-encryption-unsupported"]
+        assert res["output"]["data"]["assessment"]["observations"]["conditions"] == {
+            "signing_optional": "not_matched",
+            "smb_encryption_unsupported": "matched",
+        }
+        passed += 1
+
+    # 18c. SMB 3.1.1 (AES-128-GCM) signing optional -> ONLY signing-optional
+    with LoopbackServer(wire_311_opt) as srv:
+        res = run_cli(args.scribe_cli, script, srv.port, args=both_policies)
+        assert srv.hits == 1 and res["verdict"] == "vulnerable"
+        assert [f["id"] for f in res["output"]["findings"]] == ["signing-optional"]
+        assert res["output"]["data"]["assessment"]["observations"]["conditions"] == {
+            "signing_optional": "matched",
+            "smb_encryption_unsupported": "not_matched",
+        }
+        passed += 1
+
+    # 18d. SMB 3.1.1 (CipherId=0, ambiguous encryption) signing optional -> ONLY signing-optional (never unsupported encryption!)
+    wire_311_opt_no_enc = frame_netbios(
+        build_negotiate_payload(DIALECT_311, SMB2_SIGNING_ENABLED, contexts=[preauth_ctx(), enc_ctx(0x0000)])
+    )
+    with LoopbackServer(wire_311_opt_no_enc) as srv:
+        res = run_cli(args.scribe_cli, script, srv.port, args=both_policies)
+        assert srv.hits == 1 and res["verdict"] == "vulnerable"
+        assert [f["id"] for f in res["output"]["findings"]] == ["signing-optional"]
+        assert res["output"]["data"]["assessment"]["observations"]["conditions"] == {
+            "signing_optional": "matched",
+            "smb_encryption_unsupported": "unknown",
+        }
+        passed += 1
+
+    # 18e. SMB 3.1.1 (AES-256-GCM) signing required -> 0 findings, both satisfied
+    with LoopbackServer(wire_311_req) as srv:
+        res = run_cli(args.scribe_cli, script, srv.port, args=both_policies)
+        assert srv.hits == 1 and res["verdict"] == "unknown" and not res["output"].get("findings")
+        assert res["output"]["data"]["reason"]["code"] == "signing_and_encryption_policies_satisfied"
+        passed += 1
+
     print(f"PASS: {passed} smb-negotiate CLI loopback checks passed.")
     return 0
 

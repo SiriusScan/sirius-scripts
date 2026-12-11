@@ -1,36 +1,57 @@
 -- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
 -- Native Sirius Scribe module for smb-negotiate:
---   - SCRIBE-SMB-NEGOTIATE-SIGNING-OPTIONAL (observed, policy-scoped)
+--   - SCRIBE-SMB-NEGOTIATE-SIGNING-OPTIONAL          (observed, policy-scoped)
+--   - SCRIBE-SMB-NEGOTIATE-SMB-ENCRYPTION-UNSUPPORTED (policy)
 --
 -- Acquires one ordinary pre-session SMB2/3 NEGOTIATE response on only the
 -- explicitly selected plaintext TCP endpoint via the bounded Go "smb.negotiate"
--- capability and evaluates the server's declared SMB2_NEGOTIATE_SIGNING_REQUIRED
--- bit under the configured signing policy.
+-- capability using a full MS-SMB2 dialect offer (2.0.2, 2.1, 3.0, 3.0.2, 3.1.1)
+-- with SMB2_GLOBAL_CAP_ENCRYPTION and all four MS-SMB2 SMB 3.1.1 encryption
+-- ciphers, then independently evaluates:
+--   1. Signing requirement (SMB2_NEGOTIATE_SIGNING_REQUIRED bit) under an
+--      explicit signing policy (require_signing, policy_id, vantage_class).
+--   2. Encryption-capable dialect support under an explicit encryption policy
+--      (require_encryption, encryption_policy_id or policy_id, vantage_class).
 --
 -- Never performs login, SESSION_SETUP, share listing, TREE_CONNECT, relay,
--- downgrade, SMBv1 probing, exploitation, vulnerability reproduction, or
--- connections to additional targets. Never uses inventory, snapshots, or
--- caller-supplied evidence.
+-- forced downgrade, dialect enumeration, SMBv1 probing, exploitation,
+-- vulnerability reproduction, or connections to additional targets. Never uses
+-- inventory, snapshots, or caller-supplied evidence.
 --
--- Dialect-specific limits:
---   - SMBv1 is never probed; SMBv1-only endpoints yield unknown.
---   - Only the single server-selected SMB2/3 dialect is observed per exchange.
+-- MS-SMB2 dialect-selection rules & evidence limits:
+--   - Per MS-SMB2 Section 3.3.5.4, a compliant server MUST select the greatest
+--     common dialect between its implemented dialects and the client's offered
+--     Dialects array. Against a verified complete SMB2/3 offer (including 3.0,
+--     3.0.2, and 3.1.1), a complete pre-SMB3 selection (2.0.2 or 2.1) yields
+--     only pre-SMB3 dialects, which cannot perform SMB encryption.
+--   - A partial client offer (missing any SMB 3.x dialect or encryption offer)
+--     is inconclusive and never emits SCRIBE-SMB-NEGOTIATE-SMB-ENCRYPTION-UNSUPPORTED.
+--   - When an SMB 3.x dialect (3.0, 3.0.2, 3.1.1) is negotiated with
+--     encryption_capable=false (e.g. SMB 3.0/3.0.2 without
+--     SMB2_GLOBAL_CAP_ENCRYPTION, or SMB 3.1.1 with CipherId=0 / omitted
+--     SMB2_ENCRYPTION_CAPABILITIES), an SMB 3.x dialect IS present, so the
+--     "only pre-SMB3 dialects" predicate is NOT established; the encryption
+--     condition yields unknown with an explicit dialect_limits marker rather
+--     than emitting an unsupported finding.
 --   - Pre-session NEGOTIATE cannot observe SMB 3.x session-level or share-level
 --     encryption enforcement (RejectUnencryptedAccess / EncryptData).
---   - SMB 2.0.2 and 2.1 lack SMB encryption entirely.
+--   - SMBv1 is never probed; SMBv1-only endpoints yield unknown.
 --
 -- scribe: {"match":{"protocols":["tcp"]}}
 
 local MODULE_ID = "smb-negotiate"
 local MODULE_NAME = "SMB2/3 Pre-Session Negotiate Observation"
 local SMB_SIGNING_REF = "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing-overview"
+local SMB_SECURITY_REF = "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security"
 local MS_SMB2_REF = "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/"
 
 local ALLOWED_ARGS = {
   dispatch_mode = true,
   skip_conflicting_product_at = true,
   require_signing = true,
+  require_encryption = true,
   policy_id = true,
+  encryption_policy_id = true,
   vantage_class = true,
   endpoint_ip = true,
   endpoint_port = true,
@@ -65,6 +86,14 @@ local VALID_DIALECTS = {
   ["3.0.2"] = true,
   ["3.1.1"] = true,
 }
+
+local PRE_SMB3_DIALECTS = {
+  ["2.0.2"] = true,
+  ["2.1"] = true,
+}
+
+local REQUIRED_OFFERED_DIALECTS = { "2.0.2", "2.1", "3.0", "3.0.2", "3.1.1" }
+local REQUIRED_OFFERED_CIPHERS = { "AES-128-GCM", "AES-128-CCM", "AES-256-GCM", "AES-256-CCM" }
 
 local SMB_SERVICES = {
   ["microsoft-ds"] = true,
@@ -185,8 +214,14 @@ local function validate_args(args)
   if args.require_signing ~= nil and type(args.require_signing) ~= "boolean" then
     error("invalid args: require_signing must be a boolean")
   end
+  if args.require_encryption ~= nil and type(args.require_encryption) ~= "boolean" then
+    error("invalid args: require_encryption must be a boolean")
+  end
   if args.policy_id ~= nil and not is_valid_identifier(args.policy_id, 253) then
     error("invalid args: policy_id must be a valid identifier")
+  end
+  if args.encryption_policy_id ~= nil and not is_valid_identifier(args.encryption_policy_id, 253) then
+    error("invalid args: encryption_policy_id must be a valid identifier")
   end
   if args.vantage_class ~= nil and (type(args.vantage_class) ~= "string" or not VALID_VANTAGES[args.vantage_class]) then
     error("invalid args: vantage_class must be 'internal', 'external', or 'loopback'")
@@ -296,18 +331,51 @@ local function build_supplied_identity(target)
   return supplied
 end
 
-local function build_dialect_limits(dialect, encryption_capable)
+local function list_contains_all(list, required)
+  if type(list) ~= "table" then
+    return false, {}
+  end
+  local seen = {}
+  local clean = {}
+  for i = 1, #list do
+    local item = list[i]
+    if type(item) == "string" and item ~= "" and not seen[item] then
+      seen[item] = true
+      clean[#clean + 1] = sanitize_text(item, 32)
+    end
+  end
+  for i = 1, #required do
+    if not seen[required[i]] then
+      return false, clean
+    end
+  end
+  return true, clean
+end
+
+local function build_dialect_limits(dialect, encryption_capable, encryption_context_present, full_smb3_offer)
   local limits = {
     "smb1_not_probed",
     "single_negotiated_dialect_only",
     "pre_session_negotiate_only",
   }
-  if dialect == "2.0.2" or dialect == "2.1" then
+  if PRE_SMB3_DIALECTS[dialect] then
     limits[#limits + 1] = "smb2_lacks_smb_encryption"
+    limits[#limits + 1] = "ms_smb2_greatest_common_dialect_assumed"
   elseif encryption_capable then
     limits[#limits + 1] = "session_or_share_encryption_enforcement_unobserved"
   else
     limits[#limits + 1] = "smb3_encryption_not_negotiated"
+    limits[#limits + 1] = "smb3_dialect_present_without_encryption_capability"
+    if dialect == "3.1.1" then
+      if encryption_context_present then
+        limits[#limits + 1] = "smb311_encryption_cipher_none"
+      else
+        limits[#limits + 1] = "smb311_encryption_context_absent"
+      end
+    end
+  end
+  if not full_smb3_offer then
+    limits[#limits + 1] = "partial_client_offer"
   end
   return limits
 end
@@ -348,7 +416,10 @@ local function inconclusive(target, mode, io_state, code, detail, outcome, extra
       "single_negotiated_dialect_only",
       "pre_session_negotiate_only",
     },
-    conditions = { signing_optional = "unknown" },
+    conditions = {
+      signing_optional = "unknown",
+      smb_encryption_unsupported = "unknown",
+    },
   }
   if extra_obs then
     for k, v in pairs(extra_obs) do
@@ -521,10 +592,24 @@ return {
     end
 
     local dialect_revision = (type(obs.dialect_revision) == "string" and obs.dialect_revision ~= "") and sanitize_text(obs.dialect_revision, 16) or ""
-    local dialect_limits = build_dialect_limits(dialect, obs.encryption_capable)
+    local dialects_complete, offered_dialects = list_contains_all(obs.offered_dialects, REQUIRED_OFFERED_DIALECTS)
+    local ciphers_complete, offered_ciphers = list_contains_all(obs.offered_encryption_ciphers, REQUIRED_OFFERED_CIPHERS)
+    local full_smb3_offer = dialects_complete and ciphers_complete
+    local encryption_context_present = obs.encryption_context_present == true
+    local dialect_limits = build_dialect_limits(dialect, obs.encryption_capable, encryption_context_present, full_smb3_offer)
 
-    local policy_scope_present = args.policy_id ~= nil and args.vantage_class ~= nil
-    local policy_active = args.require_signing == true and policy_scope_present
+    local signing_policy_id = args.policy_id
+    local signing_policy_active = args.require_signing == true and signing_policy_id ~= nil and args.vantage_class ~= nil
+
+    local encryption_policy_id = args.encryption_policy_id or args.policy_id
+    local encryption_policy_active = args.require_encryption == true and encryption_policy_id ~= nil and args.vantage_class ~= nil
+
+    local any_policy_active = signing_policy_active or encryption_policy_active
+
+    local conditions = {
+      signing_optional = "unknown",
+      smb_encryption_unsupported = "unknown",
+    }
 
     local observations = {
       dialect = dialect,
@@ -532,12 +617,22 @@ return {
       signing_enabled = obs.signing_enabled,
       signing_required = obs.signing_required,
       encryption_capable = obs.encryption_capable,
+      encryption_context_present = encryption_context_present,
       observation_complete = true,
       negotiation_scope = "pre_session_smb2_3",
+      full_smb3_dialect_offer = full_smb3_offer,
       dialect_limits = dialect_limits,
-      policy_evaluated = policy_active,
-      conditions = { signing_optional = "unknown" },
+      policy_evaluated = any_policy_active,
+      signing_policy_evaluated = signing_policy_active,
+      encryption_policy_evaluated = encryption_policy_active,
+      conditions = conditions,
     }
+    if #offered_dialects > 0 then
+      observations.offered_dialects = offered_dialects
+    end
+    if #offered_ciphers > 0 then
+      observations.offered_encryption_ciphers = offered_ciphers
+    end
     if type(obs.preauth_integrity_hash) == "string" and obs.preauth_integrity_hash ~= "" then
       observations.preauth_integrity_hash = sanitize_text(obs.preauth_integrity_hash, 32)
     end
@@ -547,9 +642,16 @@ return {
     if type(obs.signing_algorithm) == "string" and obs.signing_algorithm ~= "" then
       observations.signing_algorithm = sanitize_text(obs.signing_algorithm, 32)
     end
-    if policy_active then
-      observations.policy_id = args.policy_id
+    if signing_policy_active then
+      observations.policy_id = signing_policy_id
       observations.vantage_class = args.vantage_class
+    end
+    if encryption_policy_active then
+      observations.encryption_policy_id = encryption_policy_id
+      observations.vantage_class = args.vantage_class
+      if observations.policy_id == nil then
+        observations.policy_id = encryption_policy_id
+      end
     end
 
     local signals = { "smb2_negotiate_response", "dialect_" .. dialect }
@@ -562,6 +664,10 @@ return {
     end
     if obs.encryption_capable then
       signals[#signals + 1] = "encryption_capable"
+    elseif PRE_SMB3_DIALECTS[dialect] then
+      signals[#signals + 1] = "pre_smb3_dialect"
+    else
+      signals[#signals + 1] = "smb3_encryption_not_negotiated"
     end
 
     local observed_identity = {
@@ -571,15 +677,107 @@ return {
       basis = "Observed complete pre-session SMB2/3 NEGOTIATE response selecting dialect " .. dialect .. ".",
     }
 
-    if not policy_active then
+    local findings = {}
+
+    if signing_policy_active then
+      if obs.signing_required then
+        conditions.signing_optional = "not_matched"
+        observations.signing_policy_match = false
+      else
+        conditions.signing_optional = "matched"
+        observations.signing_policy_match = true
+        local signing_meta = {
+          schema_version = 1,
+          evidence_class = "observed",
+          dialect = dialect,
+          dialect_revision = dialect_revision,
+          signing_enabled = obs.signing_enabled,
+          signing_required = false,
+          encryption_capable = obs.encryption_capable,
+          observation_complete = true,
+          policy_id = signing_policy_id,
+          vantage_class = args.vantage_class,
+          policy_match = true,
+          negotiation_scope = "pre_session_smb2_3",
+          dialect_limits = dialect_limits,
+        }
+        if observations.preauth_integrity_hash ~= nil then
+          signing_meta.preauth_integrity_hash = observations.preauth_integrity_hash
+        end
+        if observations.encryption_cipher ~= nil then
+          signing_meta.encryption_cipher = observations.encryption_cipher
+        end
+        if observations.signing_algorithm ~= nil then
+          signing_meta.signing_algorithm = observations.signing_algorithm
+        end
+        findings[#findings + 1] = {
+          id = "signing-optional",
+          title = "SMB signing optional",
+          severity = "medium",
+          evidence = "Complete pre-session SMB2/3 NEGOTIATE response (dialect " .. dialect .. ") did not set SMB2_NEGOTIATE_SIGNING_REQUIRED under policy " .. signing_policy_id .. ".",
+          references = { SMB_SIGNING_REF, MS_SMB2_REF },
+          metadata = signing_meta,
+        }
+      end
+    end
+
+    if encryption_policy_active then
+      if not full_smb3_offer then
+        conditions.smb_encryption_unsupported = "unknown"
+      elseif PRE_SMB3_DIALECTS[dialect] then
+        conditions.smb_encryption_unsupported = "matched"
+        observations.encryption_policy_match = true
+        local enc_meta = {
+          schema_version = 1,
+          evidence_class = "policy",
+          dialect = dialect,
+          dialect_revision = dialect_revision,
+          signing_enabled = obs.signing_enabled,
+          signing_required = obs.signing_required,
+          encryption_capable = false,
+          observation_complete = true,
+          policy_id = encryption_policy_id,
+          vantage_class = args.vantage_class,
+          policy_match = true,
+          negotiation_scope = "pre_session_smb2_3",
+          full_smb3_dialect_offer = true,
+          offered_dialects = offered_dialects,
+          dialect_limits = dialect_limits,
+        }
+        findings[#findings + 1] = {
+          id = "smb-encryption-unsupported",
+          title = "SMB service lacks an encryption-capable dialect under required-encryption policy",
+          severity = "medium",
+          evidence = "Complete pre-session SMB2/3 NEGOTIATE against a full SMB 2.0.2-3.1.1 dialect offer selected pre-SMB3 dialect " .. dialect .. " (no SMB encryption support) under policy " .. encryption_policy_id .. ".",
+          references = { SMB_SECURITY_REF, MS_SMB2_REF },
+          metadata = enc_meta,
+        }
+      elseif obs.encryption_capable then
+        conditions.smb_encryption_unsupported = "not_matched"
+        observations.encryption_policy_match = false
+      else
+        -- SMB 3.x dialect was selected without advertising encryption capability.
+        -- Because an SMB 3.x dialect IS present, this does not establish the
+        -- "only pre-SMB3 dialects" predicate; record unknown with explicit limits.
+        conditions.smb_encryption_unsupported = "unknown"
+      end
+    end
+
+    if not any_policy_active then
       local reason_code = "missing_policy"
-      local detail = "Observed SMB " .. dialect .. " NEGOTIATE response, but no active signing policy (require_signing, policy_id, vantage_class) was configured."
-      if args.require_signing == false then
+      local detail = "Observed SMB " .. dialect .. " NEGOTIATE response, but no active signing or encryption policy was configured."
+      if args.require_signing == true or args.require_encryption == true then
+        reason_code = "missing_policy_scope"
+        detail = "Configured SMB signing or encryption policy requires both a policy identifier and vantage_class."
+      elseif args.require_signing == false and args.require_encryption == false then
+        reason_code = "policies_not_required"
+        detail = "Configured policy has require_signing=false and require_encryption=false."
+      elseif args.require_signing == false then
         reason_code = "signing_not_required_by_policy"
         detail = "Configured policy has require_signing=false; signing-optional condition was not evaluated as a violation."
-      elseif args.require_signing == true then
-        reason_code = "missing_policy_scope"
-        detail = "require_signing=true requires both policy_id and vantage_class to evaluate SCRIBE-SMB-NEGOTIATE-SIGNING-OPTIONAL."
+      elseif args.require_encryption == false then
+        reason_code = "encryption_not_required_by_policy"
+        detail = "Configured policy has require_encryption=false; SMB encryption dialect requirement was not evaluated as a violation."
       end
       return build_envelope(
         target,
@@ -602,89 +800,101 @@ return {
       )
     end
 
-    if obs.signing_required then
-      observations.policy_match = false
-      observations.conditions.signing_optional = "not_matched"
-      local summary = "Complete pre-session SMB " .. dialect .. " NEGOTIATE response set SMB2_NEGOTIATE_SIGNING_REQUIRED under policy " .. args.policy_id .. "."
+    if #findings > 0 then
+      observations.policy_match = true
+      local reason_code
+      local summary
+      if conditions.signing_optional == "matched" and conditions.smb_encryption_unsupported == "matched" then
+        reason_code = "signing_and_encryption_policy_matched"
+        summary = "Complete pre-session SMB " .. dialect .. " NEGOTIATE response matched both signing-optional and unsupported-encryption-dialect policies."
+      elseif conditions.signing_optional == "matched" then
+        reason_code = "signing_optional_matched"
+        summary = findings[1].evidence
+      else
+        reason_code = "smb_encryption_unsupported_matched"
+        summary = findings[1].evidence
+      end
+      return build_envelope(
+        target,
+        mode,
+        observed_identity,
+        {
+          verdict = "vulnerable",
+          outcome = "matched",
+          confidence = "high",
+          summary = summary,
+          observations = observations,
+        },
+        {
+          status = "none",
+          code = reason_code,
+          detail = summary,
+        },
+        io_state,
+        findings
+      )
+    end
+
+    if encryption_policy_active and conditions.smb_encryption_unsupported == "unknown" then
+      local reason_code = (not full_smb3_offer) and "partial_client_offer" or "smb3_encryption_capability_unconfirmed"
+      local detail
+      if not full_smb3_offer then
+        detail = "Client NEGOTIATE offer did not include the full SMB 2.0.2-3.1.1 dialect and cipher set; encryption dialect support is inconclusive."
+      else
+        detail = "Server negotiated SMB " .. dialect .. " without advertising encryption capability; because an SMB 3.x dialect is present, the pre-SMB3-only predicate is not established."
+      end
       return build_envelope(
         target,
         mode,
         observed_identity,
         {
           verdict = "unknown",
-          outcome = "not_matched",
-          confidence = "high",
-          summary = summary,
+          outcome = "inconclusive",
+          confidence = "medium",
+          summary = detail,
           observations = observations,
         },
         {
           status = "unknown",
-          code = "signing_required_observed",
-          detail = summary,
+          code = reason_code,
+          detail = detail,
         },
         io_state,
         nil
       )
     end
 
-    observations.policy_match = true
-    observations.conditions.signing_optional = "matched"
-
-    local finding_meta = {
-      schema_version = 1,
-      evidence_class = "observed",
-      dialect = dialect,
-      dialect_revision = dialect_revision,
-      signing_enabled = obs.signing_enabled,
-      signing_required = false,
-      encryption_capable = obs.encryption_capable,
-      observation_complete = true,
-      policy_id = args.policy_id,
-      vantage_class = args.vantage_class,
-      policy_match = true,
-      negotiation_scope = "pre_session_smb2_3",
-      dialect_limits = dialect_limits,
-    }
-    if observations.preauth_integrity_hash ~= nil then
-      finding_meta.preauth_integrity_hash = observations.preauth_integrity_hash
+    observations.policy_match = false
+    local reason_code
+    local summary
+    if signing_policy_active and encryption_policy_active then
+      reason_code = "signing_and_encryption_policies_satisfied"
+      summary = "Complete pre-session SMB " .. dialect .. " NEGOTIATE response satisfied both configured signing and encryption-capable dialect policies."
+    elseif signing_policy_active then
+      reason_code = "signing_required_observed"
+      summary = "Complete pre-session SMB " .. dialect .. " NEGOTIATE response set SMB2_NEGOTIATE_SIGNING_REQUIRED under policy " .. signing_policy_id .. "."
+    else
+      reason_code = "encryption_capable_dialect_observed"
+      summary = "Complete pre-session SMB " .. dialect .. " NEGOTIATE response advertised encryption capability under policy " .. encryption_policy_id .. "."
     end
-    if observations.encryption_cipher ~= nil then
-      finding_meta.encryption_cipher = observations.encryption_cipher
-    end
-    if observations.signing_algorithm ~= nil then
-      finding_meta.signing_algorithm = observations.signing_algorithm
-    end
-
-    local evidence = "Complete pre-session SMB2/3 NEGOTIATE response (dialect " .. dialect .. ") did not set SMB2_NEGOTIATE_SIGNING_REQUIRED under policy " .. args.policy_id .. "."
-    local findings = {
-      {
-        id = "signing-optional",
-        title = "SMB signing optional",
-        severity = "medium",
-        evidence = evidence,
-        references = { SMB_SIGNING_REF, MS_SMB2_REF },
-        metadata = finding_meta,
-      },
-    }
-
     return build_envelope(
       target,
       mode,
       observed_identity,
       {
-        verdict = "vulnerable",
-        outcome = "matched",
+        verdict = "unknown",
+        outcome = "not_matched",
         confidence = "high",
-        summary = evidence,
+        summary = summary,
         observations = observations,
       },
       {
-        status = "none",
-        code = "signing_optional_matched",
-        detail = evidence,
+        status = "unknown",
+        code = reason_code,
+        detail = summary,
       },
       io_state,
-      findings
+      nil
     )
   end,
 }
