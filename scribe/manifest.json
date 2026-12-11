@@ -42,6 +42,29 @@
       "target_scope": "host",
       "host_input": "ip_asn"
     },
+    "auth-spoof": {
+      "id": "auth-spoof",
+      "path": "scribe/auth-spoof.lua",
+      "sha256": "34024e2ffdd30e5e08d3666bd1b7ecc4a418af5334461ce56b244df738af182e",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Ident Pre-query Reply",
+      "description": "Detects a syntactically valid unsolicited Ident reply on the selected plaintext TCP endpoint without sending application bytes.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "target_scope": "endpoint",
+      "endpoint_observation": "pre_query_reply_observed",
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          113
+        ]
+      }
+    },
     "bitcoinrpc-info": {
       "id": "bitcoinrpc-info",
       "path": "scribe/bitcoinrpc-info.lua",
@@ -293,6 +316,19 @@
           "tcp"
         ]
       }
+    },
+    "hostmap-crtsh": {
+      "id": "hostmap-crtsh",
+      "path": "scribe/hostmap-crtsh.lua",
+      "sha256": "35e8dd65542655357070c1829439b77daf07d654b1a6a3e784ebf77866926d81",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Saved crt.sh Subdomain Count",
+      "description": "Reports the distinct strict subdomain count from a saved crt.sh JSON response bound to the exact prepared hostname and scan subject.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "crtsh_snapshot"
     },
     "http-apache-negotiation": {
       "id": "http-apache-negotiation",
@@ -1103,6 +1139,19 @@
           "tcp"
         ]
       }
+    },
+    "whois-ip": {
+      "id": "whois-ip",
+      "path": "scribe/whois-ip.lua",
+      "sha256": "3c3cd4354930324ece1b07a59b9765cf7c503a07f80e1ba24981f1b9b0b898ee",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Offline RIR Allocation Attribution",
+      "description": "Reports the registry and snapshot date attributed to the literal target IP by an operator-configured local RIR delegated statistics snapshot.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "rir_allocation"
     },
     "xmlrpc-methods": {
       "id": "xmlrpc-methods",

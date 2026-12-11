@@ -408,6 +408,12 @@ Checkpoint Transactions: 500</pre></html>`)
 	t.Run("tor_consensus_checker", func(t *testing.T) {
 		runTorObservationProfile(t, root)
 	})
+	t.Run("RIR_allocation", func(t *testing.T) {
+		runRIRObservationProfile(t, root)
+	})
+	t.Run("saved_crtsh", func(t *testing.T) {
+		runCRTShObservationProfile(t, root)
+	})
 	t.Run("scan_observations", func(t *testing.T) {
 		runScanObservationProfile(t, root, manager.scribe)
 	})
@@ -445,6 +451,49 @@ Checkpoint Transactions: 500</pre></html>`)
 			}
 		})
 		runObservationProfile(t, manager, logger, []string{"ms-sql-info"}, conn.LocalAddr())
+	})
+	t.Run("Ident_receive_only", func(t *testing.T) {
+		const id = "auth-spoof"
+		module, ok := catalog.Lookup(id)
+		const signal = "pre_query_reply_observed"
+		if !ok || module.TargetScope != "endpoint" || module.EnabledByDefault ||
+			module.EndpointObservation != signal || !slices.Equal(module.Capabilities, []string{"tcp.exchange"}) {
+			t.Fatalf("unexpected Ident manifest entry: %+v", module.ManifestEntry)
+		}
+		defaults := admit(t, Template{EnabledScripts: []string{defaultsSelectionEntry}}, manager.scribeResolver())
+		if !defaults.includeDefaultModules || slices.Contains(defaults.scribeSelection, id) {
+			t.Fatalf("unexpected defaults selection: %v", defaults.scribeSelection)
+		}
+		for _, reply := range []struct{ name, line string }{
+			{"unsolicited_reply", "0 , 0 : USERID : UNIX : fixture-account\r\n"},
+			{"empty_reply", ""},
+		} {
+			t.Run(reply.name, func(t *testing.T) {
+				port := runTCPObservationProfile(t, manager, logger, []string{id}, map[string]int{"": 1},
+					func(conn *net.TCPConn) (string, error) {
+						if reply.line == "" {
+							// End the server's write stream while still checking for client bytes.
+							if err := conn.CloseWrite(); err != nil {
+								conn.Close()
+								return "", err
+							}
+						}
+						return sendGreeting(conn, reply.line)
+					})
+				outputs, _ := logger.result["endpoint_observations"].([]scribe.EndpointObservation)
+				if len(outputs) != 1 || outputs[0].Port != port || logger.result["endpoint_observations_truncated"] != nil {
+					t.Fatalf("Ident endpoint observations = %+v", outputs)
+				}
+				want := scribe.EndpointObservation{ModuleID: id, Port: port, Protocol: "tcp", Outcome: "inconclusive"}
+				if reply.line != "" {
+					want.Outcome = "observed"
+					want.Observations = map[string]bool{signal: true}
+				}
+				if !reflect.DeepEqual(outputs[0], want) {
+					t.Fatalf("Ident observation = %+v, want %+v", outputs[0], want)
+				}
+			})
+		}
 	})
 	const redisInfo = "*2\r\n$4\r\nINFO\r\n$6\r\nSERVER\r\n"
 	t.Run("plaintext_TCP", func(t *testing.T) {
@@ -528,7 +577,8 @@ func startObservationRuntime(t *testing.T, root string, startupEnv map[string]st
 	previousBase := nse.NSEBasePath
 	nse.NSEBasePath = root
 	t.Cleanup(func() { nse.NSEBasePath = previousBase })
-	for _, name := range []string{"SIRIUS_GEOIP_COUNTRY_DB", "SIRIUS_GEOIP_ASN_DB", "SIRIUS_TOR_CONSENSUS_FILE", "SIRIUS_NMAP_XML_FILE", "SIRIUS_NMAP_XML_SUBJECT"} {
+	for _, name := range []string{"SIRIUS_GEOIP_COUNTRY_DB", "SIRIUS_GEOIP_ASN_DB", "SIRIUS_TOR_CONSENSUS_FILE", "SIRIUS_NMAP_XML_FILE", "SIRIUS_NMAP_XML_SUBJECT",
+		"SIRIUS_RIR_DELEGATED_FILE", "SIRIUS_CRTSH_FILE", "SIRIUS_CRTSH_DOMAIN", "SIRIUS_CRTSH_SUBJECT"} {
 		t.Setenv(name, startupEnv[name])
 	}
 	runtime := newScribeRuntime(nil)
@@ -733,6 +783,138 @@ ci356fosgLiM1sVqCUkNdA==
 			want["assessment"].(map[string]any)["source"] = "operator_tor_consensus_snapshot"
 			if !reflect.DeepEqual(outputs, map[string]any{id: want}) {
 				t.Fatalf("Tor observations = %#v, want %#v", outputs, want)
+			}
+		})
+	}
+}
+
+func runRIRObservationProfile(t *testing.T, root string) {
+	t.Helper()
+	const id = "whois-ip"
+	const delegated = `2|arin|20261210|2|20261210|20261210|+0000
+arin|*|ipv4|*|1|summary
+arin|*|ipv6|*|1|summary
+arin|US|ipv4|192.0.2.0|256|20261210|allocated
+arin|US|ipv6|2001:db8:1::|48|20261210|allocated
+`
+	path := writeObservationFixture(t, "delegated-arin", delegated)
+	rejected := writeObservationFixture(t, "invalid-delegated", delegated+"invalid\n")
+	configured := startObservationRuntime(t, root, map[string]string{"SIRIUS_RIR_DELEGATED_FILE": path})
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	unconfigured := startObservationRuntime(t, root, nil)
+	invalid := startObservationRuntime(t, root, map[string]string{"SIRIUS_RIR_DELEGATED_FILE": rejected})
+	assertOfflineModule(t, configured, id, "host", "rir_allocation")
+	for _, fixture := range []struct {
+		name, ip string
+		runtime  *scribeRuntime
+		observed bool
+	}{
+		{"ipv4", "192.0.2.17", configured, true},
+		{"ipv6", "2001:db8:1::17", configured, true},
+		{"uncovered", "2001:db8:2::17", configured, false},
+		{"missing", "192.0.2.17", unconfigured, false},
+		{"rejected", "192.0.2.17", invalid, false},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			outputs := runStartupHostObservation(t, fixture.runtime, id, fixture.ip)
+			if !fixture.observed {
+				assertMeasuredHostObservation(t, outputs, id, nil)
+				return
+			}
+			want := observationFixtureData(int64(1), "observed", map[string]any{
+				"registry": "arin", "snapshot_date": "2026-12-10",
+			})
+			want["assessment"].(map[string]any)["source"] = "operator_rir_delegated_snapshot"
+			if !reflect.DeepEqual(outputs, map[string]any{id: want}) {
+				t.Fatalf("RIR observations = %#v, want %#v", outputs, want)
+			}
+		})
+	}
+}
+
+func runCRTShObservationProfile(t *testing.T, root string) {
+	t.Helper()
+	const id = "hostmap-crtsh"
+	const domain = "fixture.example"
+	const ip = "192.0.2.77"
+	const subject = "fixture-owner"
+	const child = "leaf." + domain
+	path := writeObservationFixture(t, "crtsh.json", `[{"name_value":"fixture.example\n*.leaf.fixture.example"},{"name_value":"Leaf.fixture.example.\noutside.example"}]`)
+	empty := writeObservationFixture(t, "empty-crtsh.json", "[]")
+	rejected := writeObservationFixture(t, "invalid-crtsh.json", `[{"name_value":"leaf.fixture.example"}`)
+	start := func(path, queryDomain, owner string) *scribeRuntime {
+		return startObservationRuntime(t, root, map[string]string{
+			"SIRIUS_CRTSH_FILE": path, "SIRIUS_CRTSH_DOMAIN": queryDomain, "SIRIUS_CRTSH_SUBJECT": owner,
+		})
+	}
+	global := start(path, domain, "")
+	scoped := start(path, domain, subject)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	assertOfflineModule(t, scoped, id, "host", "crtsh_snapshot")
+
+	dnsTarget := func(value string) Target { return Target{Type: DNSName, Value: value} }
+	for _, fixture := range []struct {
+		name, owner string
+		runtime     *scribeRuntime
+		targets     []Target
+		count       int
+	}{
+		{"matching_owner_and_domain", subject, scoped, []Target{dnsTarget("Fixture.Example.")}, 1},
+		{"matching_global", "", global, []Target{dnsTarget(domain)}, 1},
+		{"global_snapshot_for_scoped_run", subject, global, []Target{dnsTarget(domain)}, -1},
+		{"scoped_snapshot_for_global_run", "", scoped, []Target{dnsTarget(domain)}, -1},
+		{"different_owner", "Fixture-Owner", scoped, []Target{dnsTarget(domain)}, -1},
+		{"different_domain", subject, scoped, []Target{dnsTarget(child)}, -1},
+		{"conflicting_shared_address", subject, scoped, []Target{dnsTarget(child), dnsTarget(domain)}, -1},
+		{"untrusted_nmap_hostname", subject, scoped, []Target{{Type: SingleIP, Value: ip}}, -1},
+		{"empty_snapshot", subject, start(empty, domain, subject), []Target{dnsTarget(domain)}, 0},
+		{"missing_domain", subject, start(empty, "", subject), []Target{dnsTarget(domain)}, -1},
+		{"missing_file", subject, start("", "", ""), []Target{dnsTarget(domain)}, -1},
+		{"rejected_snapshot", subject, start(rejected, domain, subject), []Target{dnsTarget(domain)}, -1},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			ctx := context.Background()
+			logger := &observationFixtureLogger{}
+			manager := &ScanManager{ctx: ctx, logger: logger, scribe: fixture.runtime, subjectID: fixture.owner}
+			lookupCalls := 0
+			lookup := func(string) ([]net.IP, error) {
+				lookupCalls++
+				return []net.IP{net.ParseIP(ip)}, nil
+			}
+			before, err := manager.prepareScanTargetsWithLookup(fixture.targets, lookup)
+			if err != nil || !slices.Equal(before, []string{ip}) {
+				t.Fatalf("unselected worklist = %v, %v", before, err)
+			}
+			host := sirius.Host{IP: ip, Hostname: domain}
+			manager.runScribePhase(ctx, ip, host, nil, nil, nil)
+			if logger.scribeCalls != 0 {
+				t.Fatal("unselected module ran")
+			}
+			previousLookups := lookupCalls
+			manager.admittedScanPlan = admit(t, Template{EnabledScripts: []string{"scribe:" + id}}, manager.scribeResolver())
+			after, err := manager.prepareScanTargetsWithLookup(fixture.targets, lookup)
+			if err != nil || !slices.Equal(before, after) || lookupCalls != 2*previousLookups {
+				t.Fatalf("selected worklist = %v, %v, lookups before=%d after=%d", after, err, previousLookups, lookupCalls-previousLookups)
+			}
+			manager.forHostPorts("").runScribePhase(ctx, ip, host, nil, nil, nil)
+			meta := logger.result
+			if logger.scribeCalls != 1 || meta["completed"] != 1 || meta["tasks"] != 1 || meta["targets"] != 1 ||
+				meta["records"] != 0 || meta["failed"] != 0 || meta["skipped"] != 0 || meta["cancelled"] != 0 {
+				t.Fatalf("crt.sh task summary = %v", meta)
+			}
+			outputs, _ := meta["host_observations"].(map[string]any)
+			if fixture.count < 0 {
+				assertMeasuredHostObservation(t, outputs, id, nil)
+				return
+			}
+			want := observationFixtureData(int64(1), "observed", map[string]any{"subdomain_count": int64(fixture.count)})
+			want["assessment"].(map[string]any)["source"] = "operator_saved_crtsh_response"
+			if !reflect.DeepEqual(outputs, map[string]any{id: want}) {
+				t.Fatalf("crt.sh observations = %#v, want %#v", outputs, want)
 			}
 		})
 	}
@@ -967,7 +1149,7 @@ func runScanObservationProfile(t *testing.T, root string, runtime *scribeRuntime
 	}
 }
 
-func runTCPObservationProfile(t *testing.T, manager *ScanManager, logger *observationFixtureLogger, ids []string, expected map[string]int, exchange func(*net.TCPConn) (string, error)) {
+func runTCPObservationProfile(t *testing.T, manager *ScanManager, logger *observationFixtureLogger, ids []string, expected map[string]int, exchange func(*net.TCPConn) (string, error)) int {
 	t.Helper()
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -996,7 +1178,9 @@ func runTCPObservationProfile(t *testing.T, manager *ScanManager, logger *observ
 			t.Errorf("TCP requests = %q", requests)
 		}
 	})
-	runObservationProfile(t, manager, logger, ids, listener.Addr())
+	address := listener.Addr().(*net.TCPAddr)
+	runObservationProfile(t, manager, logger, ids, address)
+	return address.Port
 }
 
 func sendGreeting(conn *net.TCPConn, greeting string) (string, error) {
@@ -1004,8 +1188,10 @@ func sendGreeting(conn *net.TCPConn, greeting string) (string, error) {
 	if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		return "", err
 	}
-	if _, err := io.WriteString(conn, greeting); err != nil {
-		return "", err
+	if greeting != "" {
+		if _, err := io.WriteString(conn, greeting); err != nil {
+			return "", err
+		}
 	}
 	// Keep the write side open. The client should close after reading the greeting.
 	var b [1]byte

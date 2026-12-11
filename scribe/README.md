@@ -52,12 +52,15 @@ The plaintext TCP observations each open one connection to the selected endpoint
 
 | Module | Evidence and interpretation |
 | --- | --- |
+| [auth-spoof](auth-spoof.lua) | Reports a valid unsolicited Ident reply on an eligible plaintext endpoint. The client sends zero application bytes. An empty or unusable reply is inconclusive. |
 | [gopher-ls](gopher-ls.lua) | Sends the empty Gopher selector and counts selectable entries by type on a complete root menu of up to 16 KiB. |
 | [gpsd-info](gpsd-info.lua) | Reads the unsolicited JSON `VERSION` greeting and reports the advertised software release and protocol version. The client sends zero application bytes. |
 | [nbd-info](nbd-info.lua) | Reads the 18-byte NBD server greeting and reports the advertised newstyle variant and zero-padding flag. The client closes before negotiation. |
 | [redis-info](redis-info.lua) | Reads the numeric `redis_version` declaration from an INFO SERVER reply. Compatible servers can advertise a Redis compatibility version in this field. |
 | [rsync-list-modules](rsync-list-modules.lua) | Counts listing-shaped rows in the public rsync daemon menu. A welcome-message row can count when its formatting matches a listing row. |
 | [uptime-agent-info](uptime-agent-info.lua) | Sends the Uptime agent’s `ver` command and reads its public version line. |
+
+Select `scribe:auth-spoof` explicitly. Community publishes the endpoint port, protocol, module ID, and outcome in Scribe tool-execution metadata under `endpoint_observations`. A valid reply adds `observations.pre_query_reply_observed: true`. Inconclusive results omit the field. Metadata includes `endpoint_observations_truncated: true` if the scanner drops entries beyond the 128-per-host cap. The output contains no reply port pair, account name, or raw reply. See the [module notes](tests/auth-spoof/README.md).
 
 [ms-sql-info](ms-sql-info.lua) sends one unicast UDP request for the SQL Browser default instance. It reports the Browser-declared instance version. The [module notes](tests/ms-sql-info/README.md) describe supported response formats and the IPv4 subnet prefix option.
 
@@ -87,6 +90,10 @@ See the [module notes](tests/ip-geolocation-maxmind/README.md).
 
 [tor-consensus-checker](tor-consensus-checker.lua) reports whether the literal target IPv4 address is a primary relay address in a Tor v3 unflavored consensus. Set `SIRIUS_TOR_CONSENSUS_FILE` to a local snapshot whose exact bytes your Tor client authenticated, then start the scanner. A valid snapshot yields a boolean, including `false` for an absent IPv4 address, with source `operator_tor_consensus_snapshot`. Missing or rejected snapshots, times outside `valid-after <= now < valid-until`, and unsupported addresses yield inconclusive results. Restart the scanner to load a replacement. See the [module notes](tests/tor-consensus-checker/README.md).
 
+[whois-ip](whois-ip.lua) reports the registry and snapshot date for a literal IPv4 or IPv6 address uniquely covered by an allocated or assigned record in an operator-supplied RIR delegated statistics file. Set `SIRIUS_RIR_DELEGATED_FILE` before scanner startup. Missing or rejected snapshots and addresses without an eligible measurement yield an inconclusive result. The lookup is offline and omits IPs, prefixes and organizations. See the [module notes](tests/whois-ip/README.md).
+
+[hostmap-crtsh](hostmap-crtsh.lua) counts distinct strict subdomains in an operator's saved crt.sh JSON response. Before startup set `SIRIUS_CRTSH_FILE`, `SIRIUS_CRTSH_DOMAIN` to the exact DNS query domain, and `SIRIUS_CRTSH_SUBJECT` to the exact owner subject ID. An empty subject is global-only. Community supplies a count, including zero, only when the subject and the hostname recorded during target preparation match the snapshot. Missing, rejected, or mismatched inputs yield an inconclusive result. The lookup is offline and the payload omits names. Restart the scanner to load either replacement snapshot. See the [module notes](tests/hostmap-crtsh/README.md).
+
 The following opt-in scan modules publish once at Community network subscan completion under `scribe_observations` in network subscan metadata. They run offline with an `unknown` vulnerability verdict and zero findings.
 
 | Module | Evidence and interpretation |
@@ -110,7 +117,7 @@ The [native port ledger](porting.csv) covers the 251 NSE originals added in this
 
 ## Community profile verification
 
-From this checkout, run the fixture against a Community app-scanner checkout with host and scan Scribe observations and the startup loaders documented above. It admits explicit module selections and verifies requests against loopback HTTP, plaintext TCP, and SQL Browser UDP fixtures. Saved Nmap XML exercises host port membership, paired clocks, SMB2 uptime, SNMP engine boots, and traceroute hops. Synthetic DNS answers exercise target preparation. Scanner startup cases cover pinned synthetic Country and ASN databases, IPv4 membership and absence in a structurally valid Tor test snapshot, snapshots outside their validity window, and missing inputs.
+From this checkout, run the fixture against a Community app-scanner checkout with host and scan Scribe observations and the startup loaders documented above. It admits explicit module selections and verifies requests against loopback HTTP, plaintext TCP, and SQL Browser UDP fixtures. Saved Nmap XML exercises host port membership, paired clocks, SMB2 uptime, SNMP engine boots, and traceroute hops. Synthetic DNS answers exercise target preparation. Scanner startup cases cover pinned synthetic Country and ASN databases, IPv4 membership and absence in a structurally valid Tor test snapshot, snapshots outside their validity window, IPv4 and IPv6 RIR attribution, and missing or rejected inputs. The saved crt.sh cases verify hostname and subject binding, including global scans, mismatches, and an observed zero from an empty response. The Ident loopback checks that the client sends zero application bytes with both unsolicited and empty responses.
 
 The scan-scoped cases schedule two documentation IPs through the network worker with a mocked Nmap call. They check completion metadata for full, partial, and missing measurements and verify saved XML counts for duplicates, an empty report, and matching global or subject-scoped jobs. Jobs with different scopes receive no counts. These cases check that the observation payloads omit raw IPs, MACs, names, and paths, and that the runs create zero vulnerability records. Scan state and inventory submissions use fakes, and the local database socket is intentionally unused.
 
