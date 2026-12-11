@@ -571,6 +571,60 @@
           "tcp"
         ]
       }
+    },
+    "web-origin-policy": {
+      "id": "web-origin-policy",
+      "path": "scribe/web-origin-policy.lua",
+      "sha256": "da77f65db65f3637b47c4269d4d6ab8adc3901ff5929dadb3f7561605b7cf3d4",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Protected Resource CORS Policy",
+      "description": "Records null-origin with credentials and wildcard CORS declarations from one credential-free GET of an explicitly scoped private resource.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://fetch.spec.whatwg.org/"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "identifier"
+        },
+        "resource_class": {
+          "type": "enum",
+          "values": [
+            "private",
+            "public"
+          ]
+        },
+        "resource_host": {
+          "type": "host"
+        },
+        "resource_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "resource_scheme": {
+          "type": "enum",
+          "values": [
+            "http",
+            "https"
+          ]
+        },
+        "resource_path": {
+          "type": "path"
+        }
+      }
     }
   }
 }
