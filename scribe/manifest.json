@@ -661,6 +661,24 @@
         ]
       }
     },
+    "ssl-enum-ciphers": {
+      "id": "ssl-enum-ciphers",
+      "path": "scribe/ssl-enum-ciphers.lua",
+      "sha256": "37fff677317b922bc8b0da8612d0c85805dc4ef471b4e639573b526ba4c3176b",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Negotiated HTTPS TLS Parameters",
+      "description": "Reports the recognized TLS version and cipher suite negotiated for one HTTPS session on HEAD /. Missing or incompatible host metadata is inconclusive.",
+      "capabilities": [
+        "http.head"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "unusual-port": {
       "id": "unusual-port",
       "path": "scribe/unusual-port.lua",
