@@ -66,6 +66,8 @@ idempotent request when a reused connection breaks.
 
 For plaintext TCP modules declaring `tcp.exchange`, `ctx.gopher_root()` sends the two-byte empty selector and reads to EOF. `ctx.uptime_agent_version()` sends `ver` followed by LF and reads through the first LF. `ctx.rsync_module_list()` sends the protocol 29 greeting and a blank module line, then reads the public menu to EOF. `ctx.gpsd_greeting()` waits for the first LF-terminated line and sends zero application bytes. `ctx.nbd_greeting()` sends zero application bytes and reads exactly 18 bytes. `ctx.redis_server_info()` sends the RESP2 command `INFO SERVER` and reads through the double CRLF that ends a single nonempty INFO section in its bulk reply. These accessors take zero arguments, consume one request from the invocation budget and enforce the module’s read limit on the returned data. The host caps each read at 64 KiB.
 
+For UDP modules declaring `udp.exchange`, `ctx.sql_browser_default_instance()` sends one fixed SQL Browser request for `MSSQLSERVER` to the selected UDP endpoint. It reads up to 1,027 bytes and consumes one request from the budget. The native Lua host requires both capability arguments and results to contain valid UTF-8 strings.
+
 On hosts that return TLS metadata, `response.certificate_name("subject")` and
 `response.certificate_name("issuer")` expose the negotiated leaf certificate’s
 distinguished names for local classification. The second return value is

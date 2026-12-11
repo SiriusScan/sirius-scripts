@@ -157,7 +157,7 @@ mrinfo,retained/nse/mrinfo.nse,scope review,,"Constrain discovery to the approve
 ms-sql-config,retained/nse/ms-sql-config.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
 ms-sql-dac,retained/nse/ms-sql-dac.nse,protocol review,,Review SQL Server evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 ms-sql-hasdbaccess,retained/nse/ms-sql-hasdbaccess.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
-ms-sql-info,retained/nse/ms-sql-info.nse,protocol review,,Review SQL Server evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+ms-sql-info,retained/nse/ms-sql-info.nse,native observation,scribe/ms-sql-info.lua,Reads the SQL Browser version declaration for MSSQLSERVER from one fixed unicast UDP query. Installed patch level remains unknown.
 ms-sql-ntlm-info,retained/nse/ms-sql-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
 ms-sql-tables,retained/nse/ms-sql-tables.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
 msrpc-enum,retained/nse/msrpc-enum.nse,separate profile,,Queries endpoint-mapper information over SMB and can use Windows credentials.

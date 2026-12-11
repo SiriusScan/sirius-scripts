@@ -31,6 +31,7 @@ local READ_ONLY_CAPABILITIES = {
   ["http.get"] = "tcp",
   ["http.head"] = "tcp",
   ["tcp.exchange"] = "tcp",
+  ["udp.exchange"] = "udp",
 }
 
 local VALID_VERDICTS = {
@@ -1078,6 +1079,27 @@ local function make_context(cfg, target, args, mode)
     end,
     gpsd_greeting = function()
       return fixed_tcp_request("", "\n")
+    end,
+    sql_browser_default_instance = function(...)
+      require_cap("udp.exchange")
+      if select("#", ...) ~= 0 then
+        error("SQL Browser default-instance observation takes no arguments")
+      end
+      if target.protocol ~= "udp" or not is_integer(target.port) or target.port < 1 or target.tls == true then
+        error("SQL Browser observation requires an explicit plaintext UDP endpoint")
+      end
+      if not consume_budget() then
+        return { ok = false, error_code = "request_budget_exceeded" }
+      end
+      -- [MC-SQLR] 2.2.3 and 2.2.5: CLNT_UCAST_INST and a 3-byte reply header.
+      local ok, response = pcall(sirius.call, "udp.exchange", "\4MSSQLSERVER\0", math.min(limits.max_read_bytes, 1027))
+      if not ok or type(response) ~= "table" or type(response.data) ~= "string" then
+        io_state.requests_failed = io_state.requests_failed + 1
+        return { ok = false, error_code = "transport_error" }
+      end
+      io_state.requests_succeeded = io_state.requests_succeeded + 1
+      io_state.bytes_received = io_state.bytes_received + #response.data
+      return { ok = true, data = response.data }
     end,
     nbd_greeting = function()
       return fixed_tcp_request("", 18)

@@ -155,6 +155,40 @@ Checkpoint Transactions: 500</pre></html>`)
 	t.Logf("HTTP requests: %v", seen)
 	mu.Unlock()
 
+	t.Run("sql_browser_UDP", func(t *testing.T) {
+		conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		const record = "ServerName;Fixture;InstanceName;MSSQLSERVER;IsClustered;No;Version;9.00.1399.06;tcp;57137;;"
+		reply := append([]byte{5, byte(len(record)), 0}, record...)
+		done := make(chan int, 1)
+		go func() {
+			var packet [256]byte
+			requests := 0
+			for {
+				n, peer, err := conn.ReadFromUDP(packet[:])
+				if err != nil {
+					done <- requests
+					return
+				}
+				requests++
+				if string(packet[:n]) != "\x04MSSQLSERVER\x00" {
+					t.Errorf("unexpected SQL Browser request %x", packet[:n])
+				}
+				if _, err := conn.WriteToUDP(reply, peer); err != nil {
+					t.Error(err)
+				}
+			}
+		}()
+		t.Cleanup(func() {
+			conn.Close()
+			if n := <-done; n != 1 {
+				t.Errorf("SQL Browser received %d datagrams, want 1", n)
+			}
+		})
+		runObservationProfile(t, manager, logger, []string{"ms-sql-info"}, conn.LocalAddr())
+	})
 	const redisInfo = "*2\r\n$4\r\nINFO\r\n$6\r\nSERVER\r\n"
 	t.Run("plaintext_TCP", func(t *testing.T) {
 		runTCPObservationProfile(t, manager, logger, []string{"gopher-ls", "uptime-agent-info", "rsync-list-modules", "redis-info"},
@@ -293,7 +327,11 @@ func runObservationProfile(t *testing.T, manager *ScanManager, logger *observati
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager.runScribePhase(context.Background(), ip, sirius.Host{}, nil, []int{port}, nil)
+	var host sirius.Host
+	if addr.Network() == "udp" {
+		host.Ports = []sirius.Port{{Number: port, Protocol: "udp", State: "open"}}
+	}
+	manager.runScribePhase(context.Background(), ip, host, nil, []int{port}, nil)
 	t.Logf("admitted=%v summary=%v", plan.scribeSelection, logger.result)
 	if logger.result["completed"] != len(ids) || logger.result["failed"] != 0 || logger.result["skipped"] != 0 ||
 		logger.result["cancelled"] != 0 || logger.result["records"] != 0 {

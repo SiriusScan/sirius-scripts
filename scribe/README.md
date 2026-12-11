@@ -56,6 +56,8 @@ The plaintext TCP observations each open one connection to the selected endpoint
 | [rsync-list-modules](rsync-list-modules.lua) | Counts listing-shaped rows in the public rsync daemon menu. A welcome-message row can count when its formatting matches a listing row. |
 | [uptime-agent-info](uptime-agent-info.lua) | Sends the Uptime agent’s `ver` command and reads its public version line. |
 
+[ms-sql-info](ms-sql-info.lua) sends one unicast UDP request for the SQL Browser default instance. It reports the Browser-declared instance version. The [module notes](tests/ms-sql-info/README.md) describe supported response formats and the IPv4 subnet prefix option.
+
 The following modules compare existing endpoint facts and send zero requests.
 
 | Module | Evidence and interpretation |
@@ -69,7 +71,7 @@ The [native port ledger](porting.csv) covers the 251 NSE originals added in this
 
 ## Community profile verification
 
-From this checkout, run the fixture against an app-scanner checkout with the Scribe phase. It admits explicit module selections and runs them against unlabeled loopback endpoints serving HTTP and the plaintext TCP responses. The fixture checks the HTTP requests, the exact TCP commands, and vulnerability record counts. Its local database socket is intentionally unused. This exercises the scan phase independently of profile storage, deployment, or a live network scan.
+From this checkout, run the fixture against an app-scanner checkout with the Scribe phase. It admits explicit module selections and runs them against unlabeled loopback endpoints serving HTTP, plaintext TCP and a SQL Browser UDP reply. The fixture checks the HTTP requests, the exact TCP commands, and vulnerability record counts. Its local database socket is intentionally unused. This exercises the scan phase independently of profile storage, deployment, or a live network scan.
 
 ```sh
 python3 scribe/tests/community/verify_profile.py /path/to/app-scanner
