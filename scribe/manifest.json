@@ -3,6 +3,28 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
+    "redis-hello": {
+      "id": "redis-hello",
+      "path": "scribe/redis-hello.lua",
+      "sha256": "4e682faa6711a9699fb893e2b60c1ef60c6984ee287b0d1bbed0215b66afc011",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Declared Redis Upstream Security Lifecycle",
+      "description": "Checks whether an exact Redis HELLO declaration names a Redis Open Source release outside upstream security support.",
+      "severity": "info",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          6379
+        ]
+      }
+    },
     "cve-2026-142748": {
       "id": "cve-2026-142748",
       "path": "scribe/cve-2026-142748.lua",
