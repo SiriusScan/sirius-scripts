@@ -16,6 +16,10 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [hadoop-jobtracker-info](hadoop-jobtracker-info.lua) | Corroborates a legacy JobTracker status page. Reports its version and aggregate section indicators without reading job history. |
 | [hadoop-namenode-info](hadoop-namenode-info.lua) | Reads the legacy NameNode health page. Records version and aggregate storage and node counts without following links to peers. |
 | [hbase-master-info](hbase-master-info.lua) | Identifies the HBase Master role from the legacy `/master.jsp` page and reports validated HBase and Hadoop versions. |
+| [hbase-region-info](hbase-region-info.lua) | Reads `/rs-status` for the RegionServer role, software versions and aggregate metrics. Region names and peer addresses are omitted. |
+| [hadoop-secondary-namenode-info](hadoop-secondary-namenode-info.lua) | Reads `/status.jsp` for the secondary NameNode role, build information and checkpoint statistics. Directory lists contribute counts only. |
+| [http-methods](http-methods.lua) | Records standard methods advertised in `Allow` on a HEAD or GET of `/`. An absent field leaves the method policy unknown. |
+| [http-internal-ip-disclosure](http-internal-ip-disclosure.lua) | Classifies the address scope declared in an ordinary redirect from `/`. Only scope and comparison metadata are returned. The module sends HEAD by default and accepts GET. |
 
 When invoking a module with Scribe, set `dispatch_mode` to `identity-filtered` to require matching service or product hints, or to `disabled` to skip before sending. Each module's [fixtures and authoring spec](tests/) document its evidence and limits.
 

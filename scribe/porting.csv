@@ -76,11 +76,11 @@ gpsd-info,retained/nse/gpsd-info.nse,protocol review,,Review GPSD evidence and t
 hadoop-datanode-info,nse/hadoop-datanode-info.nse,native observation,scribe/hadoop-datanode-info.lua,"Legacy DataNode page, with schema and summary counts."
 hadoop-jobtracker-info,retained/nse/hadoop-jobtracker-info.nse,native observation,scribe/hadoop-jobtracker-info.lua,"Legacy JobTracker status page, omitting job and peer lists."
 hadoop-namenode-info,retained/nse/hadoop-namenode-info.nse,native observation,scribe/hadoop-namenode-info.lua,"Legacy NameNode health summary, omitting peer addresses."
-hadoop-secondary-namenode-info,retained/nse/hadoop-secondary-namenode-info.nse,candidate,,Recognize the secondary role and checkpoint status on the legacy status page.
+hadoop-secondary-namenode-info,retained/nse/hadoop-secondary-namenode-info.nse,native observation,scribe/hadoop-secondary-namenode-info.lua,Secondary role and checkpoint statistics from /status.jsp. Directory paths and peer addresses are omitted.
 hadoop-tasktracker-info,nse/hadoop-tasktracker-info.nse,native observation,scribe/hadoop-tasktracker-info.lua,"Legacy TaskTracker version and section indicators, omitting job contents."
 hartip-info,retained/nse/hartip-info.nse,protocol review,,Review HART-IP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 hbase-master-info,retained/nse/hbase-master-info.nse,native observation,scribe/hbase-master-info.lua,Legacy Master role and public versions on /master.jsp.
-hbase-region-info,retained/nse/hbase-region-info.nse,candidate,,Identify the RegionServer role from its status page and distinguish it from the Master role.
+hbase-region-info,retained/nse/hbase-region-info.nse,native observation,scribe/hbase-region-info.lua,RegionServer role and aggregate metrics from /rs-status. Region names and peer addresses are omitted.
 hostmap-bfk,retained/nse/hostmap-bfk.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 hostmap-crtsh,retained/nse/hostmap-crtsh.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 hostmap-robtex,retained/nse/hostmap-robtex.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
@@ -100,11 +100,11 @@ http-errors,retained/nse/http-errors.nse,scope review,,Original crawls pages to 
 http-gitweb-projects-enum,retained/nse/http-gitweb-projects-enum.nse,scope review,,"Original lists repositories, owners and descriptions. Determine whether an index-presence observation is sufficient."
 http-google-malware,retained/nse/http-google-malware.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 http-grep,retained/nse/http-grep.nse,scope review,,Original performs operator-defined text search across crawled pages.
-http-internal-ip-disclosure,nse/http-internal-ip-disclosure.nse,candidate,,Inspect address scope in a redirect from an ordinary HTTP request. Original request-framing behavior differs.
+http-internal-ip-disclosure,nse/http-internal-ip-disclosure.nse,native observation,scribe/http-internal-ip-disclosure.lua,Address scope in an ordinary HEAD or GET redirect. Omits the original missing-Host trigger and fallback path.
 http-ls,nse/http-ls.nse,native observation,scribe/http-ls.lua,Directory index schema and counts on one supplied path.
 http-malware-host,retained/nse/http-malware-host.nse,scope review,,Review freshness and specificity of the original compromise indicator before claiming coverage.
 http-mcmp,retained/nse/http-mcmp.nse,scope review,,Original uses protocol-specific management verbs. GET and HEAD do not test those verbs.
-http-methods,retained/nse/http-methods.nse,candidate,,Observe advertised methods. An Allow field does not prove that a method succeeds.
+http-methods,retained/nse/http-methods.nse,native observation,scribe/http-methods.lua,Allow metadata from one HEAD or GET. Methods are never exercised or inferred from response codes.
 http-ntlm-info,retained/nse/http-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
 http-open-proxy,retained/nse/http-open-proxy.nse,scope review,,Forwarding requires evidence beyond an ordinary response from one endpoint.
 http-open-redirect,retained/nse/http-open-redirect.nse,scope review,,An ordinary redirect cannot establish caller control of the destination.

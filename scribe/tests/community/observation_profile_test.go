@@ -34,19 +34,23 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"http-auth", "http-apache-server-status", "http-robots-txt", "http-bigip-cookie",
 		"http-cross-domain-policy", "hadoop-datanode-info", "hadoop-tasktracker-info",
 		"http-cors", "http-ls", "hadoop-jobtracker-info", "hadoop-namenode-info",
-		"hbase-master-info",
+		"hbase-master-info", "hbase-region-info", "hadoop-secondary-namenode-info",
+		"http-methods", "http-internal-ip-disclosure",
 	}
 	expected := map[string]int{
-		"/master.jsp":             1,
-		"/dfshealth.jsp":          1,
-		"/jobtracker.jsp":         1,
-		"/":                       4,
-		"/robots.txt":             1,
-		"/server-status":          1,
-		"/crossdomain.xml":        1,
-		"/clientaccesspolicy.xml": 1,
-		"/tasktracker.jsp":        1,
-		"/browseDirectory.jsp":    1,
+		"GET /master.jsp":             1,
+		"GET /dfshealth.jsp":          1,
+		"GET /jobtracker.jsp":         1,
+		"GET /":                       4,
+		"HEAD /":                      2,
+		"GET /robots.txt":             1,
+		"GET /server-status":          1,
+		"GET /crossdomain.xml":        1,
+		"GET /clientaccesspolicy.xml": 1,
+		"GET /tasktracker.jsp":        1,
+		"GET /browseDirectory.jsp":    1,
+		"GET /rs-status":              1,
+		"GET /status.jsp":             1,
 	}
 	catalog := scribe.NewCatalog(root, nil)
 	if err := catalog.Refresh(context.Background()); err != nil {
@@ -76,13 +80,21 @@ func TestPublishedObservationProfile(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
-		seen[r.URL.Path]++
+		seen[r.Method+" "+r.RequestURI]++
 		mu.Unlock()
-		if r.Method != "GET" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
-			t.Errorf("unexpected request method or credential headers")
+		for _, name := range []string{"Authorization", "Proxy-Authorization", "Cookie"} {
+			if len(r.Header.Values(name)) > 0 {
+				t.Errorf("unexpected %s header", name)
+			}
 		}
 		switch r.URL.Path {
 		case "/":
+			if r.Method == http.MethodHead {
+				w.Header().Set("Allow", "GET, HEAD")
+				w.Header().Set("Location", "/landing")
+				w.WriteHeader(http.StatusFound)
+				return
+			}
 			w.Header().Set("WWW-Authenticate", "Basic realm=\"fixture\"")
 			w.WriteHeader(401)
 		case "/robots.txt":
@@ -95,6 +107,13 @@ func TestPublishedObservationProfile(t *testing.T) {
 			w.Header().Set("Content-Type", "text/html")
 			fmt.Fprint(w, `<html><title>HBase Master</title><h1>HBase Master</h1><h2>Master Attributes</h2>
 				<table><tr><td>HBase Version</td><td>2.4.17</td></tr></table></html>`)
+		case "/rs-status":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<html><title>HBase RegionServer</title><h1>RegionServer</h1><h2>Online Regions</h2></html>`)
+		case "/status.jsp":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<html><title>Hadoop SecondaryNameNode</title><pre>Checkpoint Period: 3600 seconds
+Checkpoint Transactions: 500</pre></html>`)
 		case "/dfshealth.jsp", "/jobtracker.jsp", "/clientaccesspolicy.xml", "/tasktracker.jsp", "/browseDirectory.jsp":
 			http.NotFound(w, r)
 		case "/server-status":
@@ -117,7 +136,8 @@ func TestPublishedObservationProfile(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	t.Logf("admitted=%v summary=%v requests=%v", plan.scribeSelection, logger.result, seen)
-	if logger.result["completed"] != len(ids) || logger.result["failed"] != 0 || logger.result["records"] != 0 || !maps.Equal(seen, expected) {
+	if logger.result["completed"] != len(ids) || logger.result["failed"] != 0 || logger.result["skipped"] != 0 ||
+		logger.result["cancelled"] != 0 || logger.result["records"] != 0 || !maps.Equal(seen, expected) {
 		t.Fatal("unexpected phase result")
 	}
 }
