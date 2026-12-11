@@ -43,14 +43,14 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"http-gitweb-projects-enum", "cups-info", "http-sitemap-generator", "ssl-cert-intaddr",
 		"http-svn-info", "ovs-agent-version", "couchdb-databases", "http-traceroute", "cups-queue-info",
 		"http-wordpress-enum", "ssl-enum-ciphers", "http-drupal-enum", "http-grep", "xmlrpc-methods", "upnp-info", "mongodb-info",
-		"bitcoinrpc-info",
+		"bitcoinrpc-info", "http-mcmp",
 	}
 	expected := map[string]int{
 		"GET /master.jsp":             1,
 		"GET /dfshealth.jsp":          1,
 		"GET /jobtracker.jsp":         1,
 		"GET /":                       17,
-		"HEAD /":                      7,
+		"HEAD /":                      8,
 		"GET /robots.txt":             1,
 		"GET /server-status":          1,
 		"GET /crossdomain.xml":        1,

@@ -103,7 +103,7 @@ http-grep,retained/nse/http-grep.nse,native observation,scribe/http-grep.lua,Cou
 http-internal-ip-disclosure,nse/http-internal-ip-disclosure.nse,native observation,scribe/http-internal-ip-disclosure.lua,Address scope in an ordinary HEAD or GET redirect. Omits the original missing-Host trigger and fallback path.
 http-ls,nse/http-ls.nse,native observation,scribe/http-ls.lua,Directory index schema and counts on one supplied path.
 http-malware-host,retained/nse/http-malware-host.nse,scope review,,Review freshness and specificity of the original compromise indicator before claiming coverage.
-http-mcmp,retained/nse/http-mcmp.nse,scope review,,Original uses protocol-specific management verbs. GET and HEAD do not test those verbs.
+http-mcmp,retained/nse/http-mcmp.nse,native observation,scribe/http-mcmp.lua,Reads the mod_cluster version explicitly advertised in the Server header on HEAD /. MCMP management availability remains unknown.
 http-methods,retained/nse/http-methods.nse,native observation,scribe/http-methods.lua,Allow metadata from one HEAD or GET. Methods are never exercised or inferred from response codes.
 http-ntlm-info,retained/nse/http-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
 http-open-proxy,retained/nse/http-open-proxy.nse,scope review,,Forwarding requires evidence beyond an ordinary response from one endpoint.

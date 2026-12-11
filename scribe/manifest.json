@@ -554,6 +554,24 @@
         ]
       }
     },
+    "http-mcmp": {
+      "id": "http-mcmp",
+      "path": "scribe/http-mcmp.lua",
+      "sha256": "6718a9080af5db4b889feb20791cb1cfc50e5c350360e7468b3948c0c3f243cf",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP mod_cluster Advertised Version Observer",
+      "description": "Reads the mod_cluster version explicitly advertised in the Server header on HEAD /. MCMP management availability remains unknown.",
+      "capabilities": [
+        "http.head"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "http-methods": {
       "id": "http-methods",
       "path": "scribe/http-methods.lua",
