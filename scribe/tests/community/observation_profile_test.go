@@ -436,6 +436,87 @@ Checkpoint Transactions: 500</pre></html>`)
 			})
 		}
 	})
+	t.Run("saved_udp_legacy_discovery", func(t *testing.T) {
+		const pcAnywhereID, pcDuoID, sybaseID = "broadcast-pc-anywhere", "broadcast-pc-duo", "broadcast-sybase-asa-discover"
+		assertOfflineModule(t, manager.scribe, pcAnywhereID, "host", "pcanywhere_discovery")
+		assertOfflineModule(t, manager.scribe, pcDuoID, "host", "pc_duo_discovery")
+		assertOfflineModule(t, manager.scribe, sybaseID, "host", "sybase_discovery")
+		const report = `<nmaprun><host><address addr="%s" addrtype="ipv4"/><ports>
+			<port protocol="tcp" portid="443"><state state="open"/></port>%s
+			</ports></host></nmaprun>`
+		pcAnywherePort := func(serviceAttrs string) string {
+			return fmt.Sprintf(`<port protocol="udp" portid="5632"><state state="open"/><service %s/></port>`, serviceAttrs)
+		}
+		pcDuoHostPort := func(serviceAttrs string) string {
+			return fmt.Sprintf(`<port protocol="udp" portid="1505"><state state="open"/><service %s/></port>`, serviceAttrs)
+		}
+		pcDuoGWPort := func(serviceAttrs string) string {
+			return fmt.Sprintf(`<port protocol="udp" portid="2303"><state state="open"/><service %s/></port>`, serviceAttrs)
+		}
+		sybasePort := func(serviceAttrs string) string {
+			return fmt.Sprintf(`<port protocol="udp" portid="2638"><state state="open"/><service %s/></port>`, serviceAttrs)
+		}
+		allPorts := pcAnywherePort(`name="pc-anywhere" product="Symantec pcAnywhere" method="probed" conf="10" extrainfo="Servername: FIXTURE-PC"`) +
+			pcDuoHostPort(`name="pc-duo" product="Vector PC-Duo" method="probed" conf="10" extrainfo="Servername: FIXTURE-HOST"`) +
+			pcDuoGWPort(`name="pc-duo-gw" product="Vector PC-Duo Gateway Server" method="probed" conf="10" extrainfo="Servername: FIXTURE-GW"`) +
+			sybasePort(`name="sybaseanywhere" product="Sybase SQL Anywhere" method="probed" conf="10" extrainfo="Instance name: FIXTURE-ASA"`)
+		gwOnlyPorts := pcDuoGWPort(`name="pc-duo-gw" product="Vector PC-Duo Gateway Server" method="probed" conf="10" extrainfo="Servername: FIXTURE-GW"`) +
+			sybasePort(`name="sybaseanywhere" product="Sybase SQL Anywhere" method="probed" conf="10" extrainfo="Instance name: FIXTURE-ASA"`)
+		tablePorts := pcAnywherePort(`name="pc-anywhere" method="table" conf="3"`) +
+			pcDuoHostPort(`name="pc-duo" method="table" conf="3"`) +
+			pcDuoGWPort(`name="pc-duo-gw" method="table" conf="3"`) +
+			sybasePort(`name="sybaseanywhere" method="table" conf="3"`)
+		for _, fixture := range []struct {
+			name, ip, ports, phaseError string
+			modules, nse                []string
+			observations                map[string]map[string]any
+		}{
+			{
+				name: "all_responders", ip: hostIP, ports: allPorts, modules: []string{pcAnywhereID, pcDuoID, sybaseID}, nse: []string{"http-date"},
+				observations: map[string]map[string]any{
+					pcAnywhereID: {"pcanywhere_responder": true},
+					pcDuoID:      {"pc_duo_host_responder": true, "pc_duo_gateway_responder": true},
+					sybaseID:     {"sql_anywhere_responder": true},
+				},
+			},
+			{
+				name: "gateway_only_with_unselected", ip: hostIP, ports: gwOnlyPorts, modules: []string{pcDuoID},
+				observations: map[string]map[string]any{
+					pcDuoID: {"pc_duo_gateway_responder": true},
+				},
+			},
+			{name: "missing", ip: hostIP, modules: []string{pcAnywhereID, pcDuoID, sybaseID}},
+			{name: "table_only", ip: hostIP, ports: tablePorts, modules: []string{pcAnywhereID, pcDuoID, sybaseID}},
+			{
+				name: "wrong_host", ip: "192.0.2.78", ports: allPorts, modules: []string{pcAnywhereID, pcDuoID, sybaseID},
+				phaseError: `Nmap report address "192.0.2.78" differs from scheduled target "192.0.2.77"`,
+			},
+		} {
+			t.Run(fixture.name, func(t *testing.T) {
+				xml := fmt.Sprintf(report, fixture.ip, fixture.ports)
+				got := runHostWithError(t, xml, "443", fixture.modules, fixture.nse, nil, fixture.phaseError)
+				want := make(map[string]any)
+				for _, id := range fixture.modules {
+					if fields := fixture.observations[id]; fields != nil {
+						data := observationFixtureData(int64(1), "observed", fields)
+						data["assessment"].(map[string]any)["source"] = "nmap_service_detection"
+						want[id] = data
+					} else {
+						want[id] = observationFixtureData(int64(1), "inconclusive", map[string]any{})
+					}
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("host observations = %#v, want %#v", got, want)
+				}
+				rendered := fmt.Sprint(got)
+				for _, secret := range []string{"FIXTURE-PC", "FIXTURE-HOST", "FIXTURE-GW", "FIXTURE-ASA"} {
+					if strings.Contains(rendered, secret) {
+						t.Fatalf("fixture secret %q escaped into host observations: %s", secret, rendered)
+					}
+				}
+			})
+		}
+	})
 	t.Run("trace_hops", func(t *testing.T) {
 		const id = "targets-traceroute"
 		const xml = `<nmaprun><host><address addr="192.0.2.77" addrtype="ipv4"/>
@@ -635,7 +716,7 @@ Checkpoint Transactions: 500</pre></html>`)
 				want := scribe.EndpointObservation{ModuleID: id, Port: port, Protocol: "tcp", Outcome: "inconclusive"}
 				if reply.line != "" {
 					want.Outcome = "observed"
-					want.Observations = map[string]bool{signal: true}
+					want.Observations = map[string]any{signal: true}
 				}
 				if !reflect.DeepEqual(outputs[0], want) {
 					t.Fatalf("Ident observation = %+v, want %+v", outputs[0], want)

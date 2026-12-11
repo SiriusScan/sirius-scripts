@@ -1363,6 +1363,132 @@
           "udp"
         ]
       }
+    },
+    "broadcast-pc-anywhere": {
+      "id": "broadcast-pc-anywhere",
+      "path": "scribe/broadcast-pc-anywhere.lua",
+      "sha256": "9504ed68fc199ed8381eb8b731bf5439030d1bf7192fea0505cfd8956e63f560",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Measured pcAnywhere Responder",
+      "description": "Reports whether probe-derived Symantec pcAnywhere UDP service evidence is present in saved Nmap XML for the scheduled host while omitting server names.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "pcanywhere_discovery"
+    },
+    "broadcast-pc-duo": {
+      "id": "broadcast-pc-duo",
+      "path": "scribe/broadcast-pc-duo.lua",
+      "sha256": "9f4ac60e895ec80a448c2e7d28e1371408fde3f65aa4193fd35df1b5ff52250d",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Measured PC-Duo Responder",
+      "description": "Reports whether probe-derived Vector PC-Duo host or gateway UDP service evidence is present in saved Nmap XML for the scheduled host while omitting server names.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "pc_duo_discovery"
+    },
+    "broadcast-sybase-asa-discover": {
+      "id": "broadcast-sybase-asa-discover",
+      "path": "scribe/broadcast-sybase-asa-discover.lua",
+      "sha256": "5b2d3ee49f5072043e42fce4a72b477bb0d96d19ed3c97491ce331c9460a901d",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Measured Sybase SQL Anywhere Responder",
+      "description": "Reports whether probe-derived Sybase SQL Anywhere UDP service evidence is present in saved Nmap XML for the scheduled host while omitting instance names and advertised ports.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "sybase_discovery"
+    },
+    "ldap-search": {
+      "id": "ldap-search",
+      "path": "scribe/ldap-search.lua",
+      "sha256": "d1a1c41d161027920229169fd279b477695b2de56a6d2967fd4b638678300cab",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "LDAP naming contexts count",
+      "description": "Counts the naming contexts returned by the selected LDAP Root DSE.",
+      "capabilities": [
+        "ldap.rootdse"
+      ],
+      "endpoint_observation": "naming_contexts_count",
+      "endpoint_observation_type": "integer",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      }
+    },
+    "dns-srv-enum": {
+      "id": "dns-srv-enum",
+      "path": "scribe/dns-srv-enum.lua",
+      "sha256": "41dad6e69ddfa46e78f45d58546d1d4ccc05da18ae9979b981b6d73c6bf10887",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "DNS SRV record count",
+      "description": "Counts the SRV records returned by the selected authoritative DNS endpoint.",
+      "capabilities": [
+        "dns.query"
+      ],
+      "endpoint_observation": "srv_record_count",
+      "endpoint_observation_type": "integer",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "udp",
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "service": {
+          "type": "enum",
+          "values": [
+            "gc-tcp",
+            "autodiscover-tcp",
+            "kerberos-tcp",
+            "kerberos-udp",
+            "kpasswd-tcp",
+            "kpasswd-udp",
+            "ldap-tcp",
+            "sip-tcp",
+            "sip-udp",
+            "xmpp-server-tcp",
+            "xmpp-client-tcp"
+          ]
+        },
+        "domain": {
+          "type": "host"
+        },
+        "resolver_transport": {
+          "type": "enum",
+          "values": [
+            "udp",
+            "tcp"
+          ]
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      }
     }
   }
 }

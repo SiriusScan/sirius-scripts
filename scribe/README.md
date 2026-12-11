@@ -63,6 +63,13 @@ The plaintext TCP observations each open one connection to the selected endpoint
 
 Select `scribe:auth-spoof` explicitly. Community publishes the endpoint port, protocol, module ID, and outcome in Scribe tool-execution metadata under `endpoint_observations`. A valid reply adds `observations.pre_query_reply_observed: true`. Inconclusive results omit the field. Metadata includes `endpoint_observations_truncated: true` if the scanner drops entries beyond the 128-per-host cap. The output contains no reply port pair, account name, or raw reply. See the [module notes](tests/auth-spoof/README.md).
 
+The following opt-in endpoint observations require explicit policy arguments, use the scanner's typed cleartext LDAP or DNS capabilities, and publish bounded nonnegative integer counts under `endpoint_observations` with zero findings.
+
+| Module | Evidence and interpretation |
+| --- | --- |
+| [dns-srv-enum](dns-srv-enum.lua) | Sends one non-recursive (`RD=0`) `IN SRV` query over cleartext UDP or TCP (`dns.query`) for an explicitly allowed `service` token, `domain`, `resolver_transport`, `endpoint_ip`, and `endpoint_port`, publishing `observations.srv_record_count` (`0..64`) from a complete authoritative reply while omitting queried names and SRV targets. See the [module notes](tests/dns-srv-enum/README.md). |
+| [ldap-search](ldap-search.lua) | Sends one anonymous base-object Root DSE search over cleartext TCP (`ldap.rootdse`) for the matching `endpoint_ip` and `endpoint_port` policy arguments, publishing `observations.naming_contexts_count` (`>= 0`) from a complete Root DSE reply while omitting distinguished names and diagnostic text. See the [module notes](tests/ldap-search/README.md). |
+
 The unicast UDP observations send fixed payloads to the selected plaintext UDP endpoint and omit raw advertised locations and instance identifiers.
 
 | Module | Evidence and interpretation |
@@ -84,13 +91,16 @@ The following opt-in modules run once per host with zero network capabilities. T
 | [resolveall](resolveall.lua) | Counts other distinct IP addresses of the same family from the first supplied hostname associated with the host during normal Community target preparation. A sole address in that family reports zero. IP-only targets without a hostname measurement are inconclusive. |
 | [broadcast-xdmcp-discover](broadcast-xdmcp-discover.lua) | Reports an explicit willing or unwilling response from a probed XDMCP service on UDP port 177 in existing Nmap XML. The SDK input is `xdmcp_willingness.willing`. |
 | [broadcast-db2-discover](broadcast-db2-discover.lua) | Reports the release recorded by Nmap service detection for a DB2 DAS response on UDP port 523. The SDK input is `db2_discovery.release`. |
+| [broadcast-pc-anywhere](broadcast-pc-anywhere.lua) | Reports whether probed Symantec pcAnywhere service evidence is present on UDP port 5632 in existing Nmap XML while omitting server names. The SDK input is `pcanywhere_discovery.pcanywhere_responder`. |
+| [broadcast-pc-duo](broadcast-pc-duo.lua) | Reports whether probed Vector PC-Duo host (`1505/udp`) or gateway (`2303/udp`) service evidence is present in existing Nmap XML while omitting server names. The SDK input fields are `pc_duo_discovery.pc_duo_host_responder` and `pc_duo_discovery.pc_duo_gateway_responder`. |
+| [broadcast-sybase-asa-discover](broadcast-sybase-asa-discover.lua) | Reports whether probed Sybase SQL Anywhere service evidence is present on UDP port 2638 in existing Nmap XML while omitting instance names and advertised ports. The SDK input is `sybase_discovery.sql_anywhere_responder`. |
 | [dns-check-zone](dns-check-zone.lua) | Reports apex SOA refresh, retry, and expire timers, legacy advisory checks, and the response timestamp when available from a saved capture. |
 | [snmp-info](snmp-info.lua) | Reports the structured SNMPv3 `snmpEngineBoots` value from an eligible UDP port in existing Nmap XML. Zero is a valid value. The SDK accepts `snmp_engine_boots` input and the scanner parser supports saved XML. The normal Community Nmap invocation has no UDP scan option. Selecting the NSE script separately leaves this live observation without a UDP measurement. |
 | [targets-traceroute](targets-traceroute.lua) | Counts distinct responding intermediate IP addresses, excluding the destination and its aliases. The trace is complete when every hop through the destination replies. A direct trace reports zero intermediate addresses. The SDK accepts `trace_hops` input and the scanner parser supports saved XML. The normal Community Nmap invocation has no traceroute option, so live runs lack this measurement. |
 
-Stock Community does not perform UDP service detection. The XDMCP and DB2
-observations require pre-existing measurements or supplied Nmap XML. Each
-result describes one server. The modules perform no segment discovery.
+Stock Community does not perform UDP service detection. The XDMCP, DB2, pcAnywhere,
+PC-DUO, and SQL Anywhere observations require pre-existing measurements or supplied
+Nmap XML. Each result describes one server. The modules perform no segment discovery.
 
 The opt-in [ip-geolocation-maxmind](ip-geolocation-maxmind.lua) host module reads
 country attribution for the literal target IP from an operator-supplied
