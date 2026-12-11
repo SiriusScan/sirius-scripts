@@ -1,0 +1,2796 @@
+-- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
+-- scribe: {"match":{"protocols":["tcp"]}}
+
+-- === BEGIN SCRIBE OBSERVATION CORE ===
+local ObservationCore = {}
+
+local ENDPOINT_TRANSPORTS = {
+  tcp = true,
+  udp = true,
+}
+
+local VALID_DISPATCH_MODES = {
+  disabled = true,
+  permissive = true,
+  ["identity-filtered"] = true,
+}
+
+local VALID_TLS_POLICIES = {
+  any = true,
+  required = true,
+  forbidden = true,
+}
+
+local READ_ONLY_CAPABILITIES = {
+  ["http.get"] = "tcp",
+  ["http.head"] = "tcp",
+}
+
+local VALID_VERDICTS = {
+  unknown = true,
+  vulnerable = true,
+  not_vulnerable = true,
+}
+
+local VALID_CONFIDENCE = {
+  none = true,
+  low = true,
+  medium = true,
+  high = true,
+}
+
+local VALID_OUTCOMES = {
+  observed = true,
+  matched = true,
+  not_matched = true,
+  inconclusive = true,
+  unavailable = true,
+}
+
+local VALID_SEVERITIES = {
+  unknown = true,
+  info = true,
+  low = true,
+  medium = true,
+  high = true,
+  critical = true,
+}
+
+local ALLOWED_STATES = {
+  [""] = "allow",
+  open = "allow",
+  unfiltered = "allow",
+  ["open|filtered"] = "allow",
+  closed = "endpoint_closed",
+  filtered = "endpoint_filtered",
+  ["closed|filtered"] = "endpoint_closed_or_filtered",
+}
+
+local FORBIDDEN_REQUEST_HEADERS = {
+  authorization = true,
+  ["proxy-authorization"] = true,
+  cookie = true,
+  ["x-api-key"] = true,
+  ["api-key"] = true,
+  ["x-auth-token"] = true,
+  ["x-access-token"] = true,
+  ["x-session-token"] = true,
+  host = true,
+  ["content-length"] = true,
+  ["transfer-encoding"] = true,
+  connection = true,
+  trailer = true,
+  upgrade = true,
+  ["proxy-connection"] = true,
+}
+
+local FORBIDDEN_OUTPUT_KEYS = {
+  raw_body = true,
+  raw_headers = true,
+  raw_response = true,
+  raw_payload = true,
+  raw_banner = true,
+  raw_reply = true,
+  headers = true,
+  response_headers = true,
+  request_headers = true,
+  body = true,
+  response_body = true,
+  authorization = true,
+  proxy_authorization = true,
+  cookie = true,
+  cookies = true,
+  set_cookie = true,
+  password = true,
+  passwd = true,
+  secret = true,
+  secrets = true,
+  api_key = true,
+  apikey = true,
+  access_token = true,
+  refresh_token = true,
+  auth_token = true,
+  session_id = true,
+  session_token = true,
+  private_key = true,
+  credential = true,
+  credentials = true,
+}
+
+local DEFAULT_LIMITS = {
+  max_requests = 2,
+  max_path_bytes = 256,
+  max_request_headers = 8,
+  max_request_header_bytes = 1024,
+  max_read_bytes = 4096,
+  max_string_bytes = 256,
+  max_list_items = 24,
+  max_signals = 16,
+  max_findings = 8,
+  max_references = 8,
+  max_output_nodes = 200,
+  max_output_bytes = 8192,
+  max_output_depth = 6,
+}
+
+local HARD_LIMITS = {
+  max_requests = 4,
+  max_path_bytes = 1024,
+  max_request_headers = 16,
+  max_request_header_bytes = 2048,
+  max_read_bytes = 16384,
+  max_string_bytes = 512,
+  max_list_items = 64,
+  max_signals = 32,
+  max_findings = 32,
+  max_references = 16,
+  max_output_nodes = 512,
+  max_output_bytes = 16384,
+  max_output_depth = 8,
+}
+
+local function is_integer(value)
+  return type(value) == "number" and math.type(value) == "integer"
+end
+
+local function is_finite_number(value)
+  return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+local function trim(text)
+  return text:match("^%s*(.-)%s*$") or ""
+end
+
+local function non_empty_string(value)
+  if type(value) ~= "string" then
+    return nil
+  end
+  local cleaned = trim(value)
+  if cleaned == "" then
+    return nil
+  end
+  return cleaned
+end
+
+local function trim_utf8_tail(s)
+  local n = #s
+  if n == 0 or utf8.len(s) then
+    return s
+  end
+  local cut = n
+  local steps = 0
+  while cut > 0 and steps < 4 do
+    local b = s:byte(cut)
+    if b < 128 or b >= 192 then
+      local candidate = s:sub(1, cut - 1)
+      if utf8.len(candidate) then
+        return candidate
+      end
+      break
+    end
+    cut = cut - 1
+    steps = steps + 1
+  end
+  return s
+end
+
+local function truncate_utf8(s, max_bytes)
+  if #s <= max_bytes then
+    return s
+  end
+  if max_bytes <= 3 then
+    return s:sub(1, max_bytes)
+  end
+  local limit = max_bytes - 3
+  local cut = limit
+  while cut > 0 do
+    local b = s:byte(cut)
+    if b < 128 or b >= 192 then
+      break
+    end
+    cut = cut - 1
+  end
+  local prefix = s:sub(1, cut)
+  if not utf8.len(prefix) and cut > 0 then
+    prefix = s:sub(1, cut - 1)
+  end
+  return prefix .. "..."
+end
+
+local function redact_pattern_ci(text, pattern, replacement)
+  local out = {}
+  local pos = 1
+  local lower = text:lower()
+  local guard_iter = 0
+  while pos <= #text and guard_iter < 64 do
+    guard_iter = guard_iter + 1
+    local s_idx, e_idx = lower:find(pattern, pos)
+    if not s_idx then
+      out[#out + 1] = text:sub(pos)
+      break
+    end
+    if s_idx > pos then
+      out[#out + 1] = text:sub(pos, s_idx - 1)
+    end
+    out[#out + 1] = replacement
+    if e_idx < s_idx then
+      pos = s_idx + 1
+    else
+      pos = e_idx + 1
+    end
+  end
+  if guard_iter >= 64 and pos <= #text then
+    out[#out + 1] = text:sub(pos)
+  end
+  return table.concat(out)
+end
+
+local function redact_inline_credentials(text)
+  local s = text
+  s = redact_pattern_ci(s, "%-%-%-%-%-begin[^%-]*private key%-%-%-%-%-.-%-%-%-%-%-end[^%-]*private key%-%-%-%-%-", "[REDACTED]")
+  s = redact_pattern_ci(s, "%-%-%-%-%-begin[^%-]*private key%-%-%-%-%-.*", "[REDACTED]")
+  s = redact_pattern_ci(s, "authorization%s*:%s*[^;,%c]+", "authorization: [REDACTED]")
+  s = redact_pattern_ci(s, "proxy%-authorization%s*:%s*[^;,%c]+", "proxy-authorization: [REDACTED]")
+  s = redact_pattern_ci(s, "set%-cookie%s*:%s*[^%c]+", "set-cookie: [REDACTED]")
+  s = redact_pattern_ci(s, "cookie%s*:%s*[^%c]+", "cookie: [REDACTED]")
+  s = redact_pattern_ci(s, "x%-api%-key%s*:%s*[^;,%c]+", "x-api-key: [REDACTED]")
+  s = redact_pattern_ci(s, "x%-auth%-token%s*:%s*[^;,%c]+", "x-auth-token: [REDACTED]")
+  s = redact_pattern_ci(s, "bearer%s+[a-z0-9%._~%+/=-]+", "Bearer [REDACTED]")
+  s = redact_pattern_ci(s, "basic%s+[a-z0-9%+/=-]+", "Basic [REDACTED]")
+  s = redact_pattern_ci(s, "password%s*=%s*[^%s;&,]+", "password=[REDACTED]")
+  s = redact_pattern_ci(s, "passwd%s*=%s*[^%s;&,]+", "passwd=[REDACTED]")
+  s = redact_pattern_ci(s, "secret%s*=%s*[^%s;&,]+", "secret=[REDACTED]")
+  s = redact_pattern_ci(s, "api_key%s*=%s*[^%s;&,]+", "api_key=[REDACTED]")
+  s = redact_pattern_ci(s, "apikey%s*=%s*[^%s;&,]+", "apikey=[REDACTED]")
+  s = redact_pattern_ci(s, "access_token%s*=%s*[^%s;&,]+", "access_token=[REDACTED]")
+  s = redact_pattern_ci(s, "refresh_token%s*=%s*[^%s;&,]+", "refresh_token=[REDACTED]")
+  s = redact_pattern_ci(s, "token%s*=%s*[^%s;&,]+", "token=[REDACTED]")
+  return s
+end
+
+local function sanitize_text(raw, max_bytes)
+  local cap = max_bytes or DEFAULT_LIMITS.max_string_bytes
+  if not is_integer(cap) or cap < 1 then
+    cap = DEFAULT_LIMITS.max_string_bytes
+  elseif cap > HARD_LIMITS.max_string_bytes then
+    cap = HARD_LIMITS.max_string_bytes
+  end
+  if type(raw) ~= "string" then
+    raw = tostring(raw or "")
+  end
+  local scan_cap = math.max(cap * 4, 2048)
+  local clipped = raw
+  if #clipped > scan_cap then
+    clipped = trim_utf8_tail(clipped:sub(1, scan_cap))
+  end
+  local cleaned
+  if utf8.len(clipped) then
+    cleaned = clipped:gsub("[\r\n\t]+", " ")
+    cleaned = cleaned:gsub("[\0-\31\127]", " ")
+    cleaned = cleaned:gsub("  +", " ")
+    cleaned = trim(cleaned)
+  else
+    local buf = {}
+    for i = 1, #clipped do
+      local b = clipped:byte(i)
+      if b >= 32 and b <= 126 then
+        buf[#buf + 1] = string.char(b)
+      elseif b == 9 or b == 10 or b == 13 then
+        buf[#buf + 1] = " "
+      end
+    end
+    cleaned = trim(table.concat(buf):gsub("  +", " "))
+  end
+  cleaned = redact_inline_credentials(cleaned)
+  return truncate_utf8(cleaned, cap)
+end
+
+local function header_tokens(values)
+  local tokens = {}
+  if type(values) ~= "table" then
+    return tokens
+  end
+  for _, raw in ipairs(values) do
+    if type(raw) == "string" then
+      for token in raw:gmatch("[^,]+") do
+        local cleaned = trim(token)
+        if cleaned ~= "" then
+          tokens[#tokens + 1] = cleaned
+          if #tokens >= 64 then
+            return tokens
+          end
+        end
+      end
+    end
+  end
+  return tokens
+end
+
+local function normalize_string_set(list, field_name)
+  local set = {}
+  local ordered = {}
+  if list == nil then
+    return set, ordered
+  end
+  if type(list) ~= "table" then
+    error(field_name .. " must be an array of strings")
+  end
+  local count = 0
+  for k, v in pairs(list) do
+    if not is_integer(k) or k < 1 then
+      error(field_name .. " must be a contiguous array")
+    end
+    count = count + 1
+  end
+  if count > 64 then
+    error(field_name .. " exceeds maximum 64 entries")
+  end
+  for i = 1, count do
+    local v = list[i]
+    if type(v) ~= "string" then
+      error(field_name .. " entries must be strings")
+    end
+    local lowered = trim(v):lower()
+    if lowered == "" then
+      error(field_name .. " entries must be nonempty")
+    end
+    if not set[lowered] then
+      set[lowered] = true
+      ordered[#ordered + 1] = lowered
+    end
+  end
+  return set, ordered
+end
+
+local function validate_spec(spec)
+  if type(spec) ~= "table" then
+    error("observation spec must be a table")
+  end
+  if type(spec.id) ~= "string" or #spec.id < 1 or #spec.id > 96 or not spec.id:match("^[a-z0-9][a-z0-9%-_%.]*$") then
+    error("observation spec.id must be a lowercase slug (1..96 chars)")
+  end
+  if type(spec.name) ~= "string" or trim(spec.name) == "" or #spec.name > 120 then
+    error("observation spec.name must be a nonempty string (1..120 chars)")
+  end
+  if spec.transport ~= "any" and not ENDPOINT_TRANSPORTS[spec.transport] then
+    error("unsupported transport: " .. tostring(spec.transport) .. " (expected 'tcp', 'udp' or 'any')")
+  end
+  if type(spec.observe) ~= "function" then
+    error("observation spec.observe must be a function")
+  end
+  if spec.validate_args ~= nil and type(spec.validate_args) ~= "function" then
+    error("observation spec.validate_args must be a function")
+  end
+  if spec.guard ~= nil and type(spec.guard) ~= "function" then
+    error("observation spec.guard must be a function")
+  end
+
+  local tls_policy = spec.tls_policy
+  if tls_policy == nil then
+    tls_policy = spec.transport == "udp" and "forbidden" or "any"
+  end
+  if type(tls_policy) ~= "string" or not VALID_TLS_POLICIES[tls_policy] then
+    error("unsupported tls_policy: " .. tostring(tls_policy) .. " (expected 'any', 'required', or 'forbidden')")
+  end
+  if spec.transport == "udp" and tls_policy ~= "forbidden" then
+    error("unsupported tls_policy '" .. tls_policy .. "' for udp transport (must be 'forbidden')")
+  end
+
+  local cap_set = {}
+  local cap_list = {}
+  if spec.capabilities ~= nil then
+    if type(spec.capabilities) ~= "table" then
+      error("observation spec.capabilities must be an array of read-only capability names")
+    end
+    local count = 0
+    for k, _ in pairs(spec.capabilities) do
+      if not is_integer(k) or k < 1 then
+        error("observation spec.capabilities must be a contiguous array")
+      end
+      count = count + 1
+    end
+    for i = 1, count do
+      local cap = spec.capabilities[i]
+      if type(cap) ~= "string" or not READ_ONLY_CAPABILITIES[cap] then
+        error("unsupported or non-read-only capability: " .. tostring(cap))
+      end
+      if READ_ONLY_CAPABILITIES[cap] ~= spec.transport then
+        error("capability '" .. cap .. "' is incompatible with transport '" .. spec.transport .. "'")
+      end
+      if not cap_set[cap] then
+        cap_set[cap] = true
+        cap_list[#cap_list + 1] = cap
+      end
+    end
+  end
+
+  local dispatch_cfg = spec.dispatch or {}
+  if type(dispatch_cfg) ~= "table" then
+    error("observation spec.dispatch must be a table")
+  end
+  local default_mode = dispatch_cfg.default_mode
+  if default_mode == nil then
+    default_mode = "permissive"
+  end
+  if type(default_mode) ~= "string" or not VALID_DISPATCH_MODES[default_mode] then
+    error("unsupported default dispatch mode: " .. tostring(default_mode))
+  end
+  local allowed_modes = {}
+  if dispatch_cfg.allowed_modes == nil then
+    allowed_modes.disabled = true
+    allowed_modes.permissive = true
+    allowed_modes["identity-filtered"] = true
+  else
+    if type(dispatch_cfg.allowed_modes) ~= "table" then
+      error("observation spec.dispatch.allowed_modes must be an array of mode names")
+    end
+    local count = 0
+    for k, _ in pairs(dispatch_cfg.allowed_modes) do
+      if not is_integer(k) or k < 1 then
+        error("observation spec.dispatch.allowed_modes must be a contiguous array")
+      end
+      count = count + 1
+    end
+    if count == 0 then
+      error("observation spec.dispatch.allowed_modes must not be empty")
+    end
+    for i = 1, count do
+      local m = dispatch_cfg.allowed_modes[i]
+      if type(m) ~= "string" or not VALID_DISPATCH_MODES[m] then
+        error("unsupported mode in dispatch.allowed_modes: " .. tostring(m))
+      end
+      allowed_modes[m] = true
+    end
+  end
+  if not allowed_modes[default_mode] then
+    error("dispatch.default_mode '" .. default_mode .. "' is not permitted by dispatch.allowed_modes")
+  end
+
+  local identity_cfg = spec.identity or {}
+  if type(identity_cfg) ~= "table" then
+    error("observation spec.identity must be a table")
+  end
+  local service_set, service_list = normalize_string_set(identity_cfg.services, "identity.services")
+  local product_set, product_list = normalize_string_set(identity_cfg.products, "identity.products")
+  if identity_cfg.require_service ~= nil and type(identity_cfg.require_service) ~= "boolean" then
+    error("identity.require_service must be a boolean")
+  end
+  if identity_cfg.require_product ~= nil and type(identity_cfg.require_product) ~= "boolean" then
+    error("identity.require_product must be a boolean")
+  end
+  if identity_cfg.advisory_ports ~= nil then
+    if type(identity_cfg.advisory_ports) ~= "table" then
+      error("identity.advisory_ports must be an array of port numbers")
+    end
+    local pcount = 0
+    for k, _ in pairs(identity_cfg.advisory_ports) do
+      if not is_integer(k) or k < 1 then
+        error("identity.advisory_ports must be a contiguous array")
+      end
+      pcount = pcount + 1
+    end
+    for i = 1, pcount do
+      local p = identity_cfg.advisory_ports[i]
+      if not is_integer(p) or p < 1 or p > 65535 then
+        error("identity.advisory_ports entries must be integers in 1..65535")
+      end
+    end
+  end
+
+  local limits = {}
+  for k, v in pairs(DEFAULT_LIMITS) do
+    limits[k] = v
+  end
+  if spec.transport == "any" then limits.max_requests = 0 end
+  if spec.limits ~= nil then
+    if type(spec.limits) ~= "table" then
+      error("observation spec.limits must be a table")
+    end
+    for k, v in pairs(spec.limits) do
+      local ceiling = HARD_LIMITS[k]
+      if ceiling == nil then
+        error("unknown observation limit: " .. tostring(k))
+      end
+      local minimum = 1
+      if k == "max_requests" and #cap_list == 0 then
+        minimum = 0
+        if spec.transport == "any" then ceiling = 0 end
+      end
+      if not is_integer(v) or v < minimum or v > ceiling then
+        error("limit '" .. k .. "' must be an integer in " .. minimum .. ".." .. ceiling)
+      end
+      limits[k] = v
+    end
+  end
+
+  return {
+    id = spec.id,
+    name = trim(spec.name),
+    transport = spec.transport,
+    tls_policy = tls_policy,
+    capabilities = cap_set,
+    capability_list = cap_list,
+    default_mode = default_mode,
+    allowed_modes = allowed_modes,
+    identity = {
+      services = service_set,
+      service_list = service_list,
+      products = product_set,
+      product_list = product_list,
+      require_service = identity_cfg.require_service == true,
+      require_product = identity_cfg.require_product == true,
+    },
+    limits = limits,
+    validate_args = spec.validate_args,
+    guard = spec.guard,
+    observe = spec.observe,
+  }
+end
+
+local function is_valid_host(host)
+  if type(host) ~= "string" then
+    return false
+  end
+  local trimmed = trim(host)
+  if trimmed == "" or trimmed ~= host then
+    return false
+  end
+  if host:find("[/%?#@\\%[%]%%]") then
+    return false
+  end
+  for i = 1, #host do
+    local b = host:byte(i)
+    if b <= 32 or b == 127 then
+      return false
+    end
+  end
+  return true
+end
+
+local function is_valid_optional_ip(ip)
+  if ip == nil or ip == "" then
+    return true
+  end
+  if type(ip) ~= "string" then
+    return false
+  end
+  for i = 1, #ip do
+    local b = ip:byte(i)
+    if b <= 32 or b == 127 then
+      return false
+    end
+  end
+  return true
+end
+
+local function resolve_dispatch_mode(cfg, args)
+  if args ~= nil and type(args) ~= "table" then
+    error("script args must be a table")
+  end
+  local mode = cfg.default_mode
+  if args and args.dispatch_mode ~= nil then
+    if type(args.dispatch_mode) ~= "string" or not VALID_DISPATCH_MODES[args.dispatch_mode] then
+      error("unsupported dispatch_mode: " .. tostring(args.dispatch_mode) .. " (expected 'disabled', 'permissive', or 'identity-filtered')")
+    end
+    mode = args.dispatch_mode
+  end
+  if not cfg.allowed_modes[mode] then
+    error("dispatch_mode '" .. mode .. "' is not supported by module '" .. cfg.id .. "'")
+  end
+  if mode == "identity-filtered" then
+    local has_services = #cfg.identity.service_list > 0
+    local has_products = #cfg.identity.product_list > 0
+    if not has_services and not has_products then
+      error("dispatch_mode 'identity-filtered' requires declared identity.services or identity.products")
+    end
+    if cfg.identity.require_service and not has_services then
+      error("identity.require_service requires non-empty identity.services")
+    end
+    if cfg.identity.require_product and not has_products then
+      error("identity.require_product requires non-empty identity.products")
+    end
+  end
+  return mode
+end
+
+local function evaluate_dispatch(cfg, target, args)
+  local mode = resolve_dispatch_mode(cfg, args)
+  if cfg.validate_args then
+    local ok_args, err_msg = cfg.validate_args(args or {})
+    if ok_args == false then
+      error("invalid args: " .. tostring(err_msg or "validation failed"))
+    end
+  end
+
+  if mode == "disabled" then
+    return {
+      allow = false,
+      mode = mode,
+      code = "dispatch_disabled",
+      detail = "Module dispatch mode is explicitly disabled.",
+    }
+  end
+
+  if type(target) ~= "table" then
+    return {
+      allow = false,
+      mode = mode,
+      code = "invalid_target",
+      detail = "Target descriptor must be a table.",
+    }
+  end
+  if not is_valid_host(target.host) then
+    return {
+      allow = false,
+      mode = mode,
+      code = "invalid_host",
+      detail = "Target host is missing or malformed.",
+    }
+  end
+  if not is_valid_optional_ip(target.ip) then
+    return {
+      allow = false,
+      mode = mode,
+      code = "invalid_ip",
+      detail = "Target IP is malformed.",
+    }
+  end
+
+  local raw_state = type(target.state) == "string" and trim(target.state):lower() or ""
+  local state_action = ALLOWED_STATES[raw_state]
+  if not state_action then
+    return {
+      allow = false,
+      mode = mode,
+      code = "invalid_endpoint_state",
+      detail = "Unrecognized endpoint state.",
+    }
+  end
+  if state_action ~= "allow" then
+    return {
+      allow = false,
+      mode = mode,
+      code = state_action,
+      detail = "Endpoint state '" .. raw_state .. "' is not runnable.",
+    }
+  end
+
+  if not is_integer(target.port) or target.port < 1 or target.port > 65535 then
+    return {
+      allow = false,
+      mode = mode,
+      code = "invalid_port",
+      detail = "Transport observation requires an explicit port in 1..65535.",
+    }
+  end
+
+  local proto = type(target.protocol) == "string" and trim(target.protocol):lower() or ""
+  if proto == "" then
+    return {
+      allow = false,
+      mode = mode,
+      code = "protocol_missing",
+      detail = "Endpoint transport protocol is missing.",
+    }
+  end
+  if not ENDPOINT_TRANSPORTS[proto] or (cfg.transport ~= "any" and proto ~= cfg.transport) then
+    return {
+      allow = false,
+      mode = mode,
+      code = "protocol_mismatch",
+      detail = "Endpoint protocol '" .. proto .. "' does not match module transport '" .. cfg.transport .. "'.",
+    }
+  end
+
+  local tls_enabled = target.tls == true
+  if proto == "udp" and tls_enabled then
+    return {
+      allow = false,
+      mode = mode,
+      code = "tls_unsupported_for_udp",
+      detail = "UDP observations do not support TLS targets.",
+    }
+  end
+  if cfg.tls_policy == "required" and not tls_enabled then
+    return {
+      allow = false,
+      mode = mode,
+      code = "tls_required",
+      detail = "Module requires a TLS-enabled endpoint.",
+    }
+  end
+  if cfg.tls_policy == "forbidden" and tls_enabled then
+    return {
+      allow = false,
+      mode = mode,
+      code = "tls_forbidden",
+      detail = "Module requires a plaintext (non-TLS) endpoint.",
+    }
+  end
+
+  -- Opt-in negative filtering. Missing or weak product evidence keeps the probe eligible.
+  local cutoff = args and args.skip_conflicting_product_at
+  if cutoff ~= nil then
+    if not is_finite_number(cutoff) or cutoff <= 0 or cutoff > 1 then
+      error("skip_conflicting_product_at must be a number greater than zero and at most one")
+    end
+    local product = type(target.product) == "string" and trim(target.product):lower() or ""
+    if #cfg.identity.product_list > 0 and (target.confidence or 0) >= cutoff
+      and product ~= "" and product ~= "unknown" and not cfg.identity.products[product] then
+      return { allow = false, mode = mode, code = "conflicting_product",
+        detail = "Supplied product conflicts with this module at the configured identity confidence." }
+    end
+  end
+
+  if mode == "identity-filtered" then
+    local service = type(target.service) == "string" and trim(target.service):lower() or ""
+    local product = type(target.product) == "string" and trim(target.product):lower() or ""
+    local known_service = service ~= "" and service ~= "unknown"
+    local known_product = product ~= "" and product ~= "unknown"
+
+    local has_services = #cfg.identity.service_list > 0
+    local has_products = #cfg.identity.product_list > 0
+    local service_matched = known_service and has_services and cfg.identity.services[service] == true
+    local product_matched = known_product and has_products and cfg.identity.products[product] == true
+
+    if has_services and known_service and not service_matched then
+      return {
+        allow = false,
+        mode = mode,
+        code = "identity_mismatch",
+        detail = "Supplied service does not match the declared identity filter.",
+      }
+    end
+    if has_products and known_product and not product_matched then
+      return {
+        allow = false,
+        mode = mode,
+        code = "identity_mismatch",
+        detail = "Supplied product does not match the declared identity filter.",
+      }
+    end
+    if cfg.identity.require_service and not service_matched then
+      return {
+        allow = false,
+        mode = mode,
+        code = "identity_missing",
+        detail = "Identity-filtered dispatch requires a matching supplied service.",
+      }
+    end
+    if cfg.identity.require_product and not product_matched then
+      return {
+        allow = false,
+        mode = mode,
+        code = "identity_missing",
+        detail = "Identity-filtered dispatch requires a matching supplied product.",
+      }
+    end
+    if not service_matched and not product_matched then
+      return {
+        allow = false,
+        mode = mode,
+        code = "identity_missing",
+        detail = "Identity-filtered dispatch requires matching supplied service or product facts.",
+      }
+    end
+  end
+
+  if cfg.guard then
+    local g_allow, g_code, g_detail = cfg.guard(target, args or {}, mode)
+    if type(g_allow) ~= "boolean" then
+      error("guard hook must return a boolean")
+    end
+    if not g_allow then
+      return {
+        allow = false,
+        mode = mode,
+        code = sanitize_text(non_empty_string(g_code) or "guard_rejected", 64),
+        detail = sanitize_text(non_empty_string(g_detail) or "Module guard declined target.", 160),
+      }
+    end
+  end
+
+  return {
+    allow = true,
+    mode = mode,
+    code = "allowed",
+    detail = "Target satisfied endpoint and dispatch guards.",
+  }
+end
+
+local function validate_origin_path(path, max_path_bytes)
+  if type(path) ~= "string" or path == "" then
+    error("HTTP path must be a nonempty origin-form string")
+  end
+  if #path > max_path_bytes then
+    error("HTTP path exceeds limit of " .. tostring(max_path_bytes) .. " bytes")
+  end
+  if path:sub(1, 1) ~= "/" or path:sub(1, 2) == "//" or path:find("[#\\]") then
+    error("HTTP path must be an origin-form path without authority or fragment")
+  end
+  for i = 1, #path do
+    local b = path:byte(i)
+    if b <= 32 or b == 127 then
+      error("HTTP path contains whitespace or control characters")
+    end
+  end
+end
+
+local function validate_request_headers(headers, limits)
+  if headers == nil then
+    return nil
+  end
+  if type(headers) ~= "table" then
+    error("HTTP request headers must be a map of strings")
+  end
+  local clean = {}
+  local seen = {}
+  local count = 0
+  local total_bytes = 0
+  for name, val in pairs(headers) do
+    if type(name) ~= "string" or type(val) ~= "string" or name == "" then
+      error("HTTP request header names and values must be strings")
+    end
+    count = count + 1
+    if count > limits.max_request_headers then
+      error("HTTP request headers exceed limit of " .. tostring(limits.max_request_headers) .. " entries")
+    end
+    local lowered = name:lower()
+    if FORBIDDEN_REQUEST_HEADERS[lowered] then
+      error("forbidden request header '" .. lowered .. "': zero-auth observation modules must not send credentials or reserved framing headers")
+    end
+    if seen[lowered] then
+      error("duplicate HTTP request header '" .. lowered .. "'")
+    end
+    seen[lowered] = true
+    total_bytes = total_bytes + #name + #val
+    if total_bytes > limits.max_request_header_bytes then
+      error("HTTP request headers exceed limit of " .. tostring(limits.max_request_header_bytes) .. " bytes")
+    end
+    clean[name] = val
+  end
+  if count == 0 then
+    return nil
+  end
+  return clean
+end
+
+local function build_http_view(response, limits)
+  local raw_headers = type(response.headers) == "table" and response.headers or {}
+  local raw_body = type(response.body) == "string" and response.body or ""
+  local body_bytes = #raw_body
+  local body_truncated = response.truncated == true or body_bytes > limits.max_read_bytes
+  local body_slice = body_truncated and raw_body:sub(1, limits.max_read_bytes) or raw_body
+
+  -- The HTTP capability already canonicalizes keys to lowercase. Most hooks read
+  -- one header or none; materialize bounded values only on demand.
+  local function values(name)
+    if type(name) == "string" then return raw_headers[name:lower()] end
+  end
+
+  return {
+    ok = true,
+    status = response.status,
+    body_bytes = body_bytes,
+    body_truncated = body_truncated,
+    body_slice = body_slice,
+    certificate_name = function(field)
+      if field ~= "subject" and field ~= "issuer" then return nil, "unavailable" end
+      local tls = response.tls
+      if type(tls) ~= "table" or type(tls[field]) ~= "string" then
+        return nil, "unavailable"
+      end
+      local name = tls[field]
+      if #name > 2048 then return nil, "oversized" end
+      return name, "complete"
+    end,
+    has_header = function(name)
+      local entries = values(name)
+      return entries ~= nil and #entries > 0
+    end,
+    header_first = function(name)
+      local entries = values(name)
+      return entries and entries[1] and entries[1]:sub(1, 512)
+    end,
+    header_values = function(name)
+      local entries = values(name) or {}
+      local selected = {}
+      for i = 1, math.min(#entries, 16) do selected[i] = entries[i]:sub(1, 512) end
+      return selected
+    end,
+    header_truncated = function(name)
+      local entries = values(name) or {}
+      if #entries > 16 then return true end
+      for _, value in ipairs(entries) do
+        if #value > 512 then return true end
+      end
+      return false
+    end,
+    header_names = function()
+      local names = {}
+      for name in pairs(raw_headers) do names[#names + 1] = name end
+      table.sort(names)
+      for i = #names, 65, -1 do names[i] = nil end
+      return names
+    end,
+  }
+end
+
+local function make_context(cfg, target, args, mode)
+  local limits = cfg.limits
+  local io_state = {
+    requests_attempted = 0,
+    requests_succeeded = 0,
+    requests_failed = 0,
+    bytes_received = 0,
+    max_requests = limits.max_requests,
+  }
+
+  local function require_cap(name)
+    if not cfg.capabilities[name] then
+      error("capability '" .. name .. "' is not declared in MODULE_SPEC.capabilities")
+    end
+  end
+
+  local function consume_budget()
+    if io_state.requests_attempted >= limits.max_requests then
+      return false
+    end
+    io_state.requests_attempted = io_state.requests_attempted + 1
+    return true
+  end
+
+  local function do_http(cap_name, path, headers)
+    require_cap(cap_name)
+    if target.protocol ~= "tcp" or not is_integer(target.port) or target.port < 1 then
+      error(cap_name .. " requires an explicit TCP endpoint")
+    end
+    validate_origin_path(path, limits.max_path_bytes)
+    local clean_headers = validate_request_headers(headers, limits)
+    if not consume_budget() then
+      return {
+        ok = false,
+        error_code = "request_budget_exceeded",
+        error = "Invocation exceeded max_requests (" .. tostring(limits.max_requests) .. ").",
+      }
+    end
+    local ok, response
+    if clean_headers then
+      ok, response = pcall(sirius.call, cap_name, path, clean_headers)
+    else
+      ok, response = pcall(sirius.call, cap_name, path)
+    end
+    if not ok or type(response) ~= "table" or not is_integer(response.status) then
+      io_state.requests_failed = io_state.requests_failed + 1
+      local msg = (not ok and response ~= nil) and tostring(response) or "no HTTP response received"
+      return {
+        ok = false,
+        error_code = "transport_error",
+        error = sanitize_text(msg, 160),
+      }
+    end
+    io_state.requests_succeeded = io_state.requests_succeeded + 1
+    local raw_body = type(response.body) == "string" and response.body or ""
+    io_state.bytes_received = io_state.bytes_received + #raw_body
+    return build_http_view(response, limits)
+  end
+
+  local target_copy = {
+    host = target.host,
+    confidence = target.confidence,
+    ip = target.ip or "",
+    port = target.port,
+    protocol = target.protocol or "",
+    service = target.service or "",
+    product = target.product or "",
+    version = target.version or "",
+    state = target.state or "",
+    tls = target.tls == true,
+  }
+
+  local limits_copy = {}
+  for k, v in pairs(limits) do
+    limits_copy[k] = v
+  end
+
+  local ctx = {
+    target = target_copy,
+    args = args or {},
+    mode = mode,
+    limits = limits_copy,
+    http_get = function(path, headers)
+      return do_http("http.get", path, headers)
+    end,
+    http_head = function(path, headers)
+      return do_http("http.head", path, headers)
+    end,
+    sanitize_text = function(raw, max_len)
+      local cap = max_len or limits.max_string_bytes
+      if cap > limits.max_string_bytes then
+        cap = limits.max_string_bytes
+      end
+      return sanitize_text(raw, cap)
+    end,
+    header_tokens = header_tokens,
+    io_stats = function()
+      return {
+        requests_attempted = io_state.requests_attempted,
+        requests_succeeded = io_state.requests_succeeded,
+        requests_failed = io_state.requests_failed,
+        bytes_received = io_state.bytes_received,
+        max_requests = io_state.max_requests,
+      }
+    end,
+  }
+
+  return ctx, io_state
+end
+
+local function normalize_output_value(value, limits, state, depth, path)
+  if depth > limits.max_output_depth then
+    error("output exceeds maximum nesting depth (" .. tostring(limits.max_output_depth) .. ") at " .. path)
+  end
+  state.nodes = state.nodes + 1
+  if state.nodes > limits.max_output_nodes then
+    error("output exceeds maximum node count (" .. tostring(limits.max_output_nodes) .. ")")
+  end
+
+  local kind = type(value)
+  if kind == "nil" or kind == "boolean" then
+    state.bytes = state.bytes + 8
+    if state.bytes > limits.max_output_bytes then
+      error("output exceeds maximum byte budget (" .. tostring(limits.max_output_bytes) .. ")")
+    end
+    return value
+  end
+  if kind == "number" then
+    if not is_finite_number(value) then
+      error("nonfinite number in output at " .. path)
+    end
+    state.bytes = state.bytes + 16
+    if state.bytes > limits.max_output_bytes then
+      error("output exceeds maximum byte budget (" .. tostring(limits.max_output_bytes) .. ")")
+    end
+    return value
+  end
+  if kind == "string" then
+    local cleaned = sanitize_text(value, limits.max_string_bytes)
+    state.bytes = state.bytes + #cleaned + 2
+    if state.bytes > limits.max_output_bytes then
+      error("output exceeds maximum byte budget (" .. tostring(limits.max_output_bytes) .. ")")
+    end
+    return cleaned
+  end
+  if kind ~= "table" then
+    error("unsupported Lua value type '" .. kind .. "' in output at " .. path)
+  end
+
+  if state.visiting[value] then
+    error("cyclic table in output at " .. path)
+  end
+  state.visiting[value] = true
+
+  local str_keys = 0
+  local int_keys = 0
+  local max_int = 0
+  for k, _ in pairs(value) do
+    if type(k) == "string" then
+      str_keys = str_keys + 1
+    elseif is_integer(k) and k >= 1 then
+      int_keys = int_keys + 1
+      if k > max_int then
+        max_int = k
+      end
+    else
+      state.visiting[value] = nil
+      error("output table keys must be strings or positive integers at " .. path)
+    end
+  end
+
+  if str_keys > 0 and int_keys > 0 then
+    state.visiting[value] = nil
+    error("mixed object and array keys in output at " .. path)
+  end
+
+  local result = {}
+  if int_keys > 0 then
+    if max_int ~= int_keys then
+      state.visiting[value] = nil
+      error("sparse array in output at " .. path)
+    end
+    if int_keys > limits.max_list_items then
+      state.visiting[value] = nil
+      error("array exceeds maximum length (" .. tostring(limits.max_list_items) .. ") at " .. path)
+    end
+    for i = 1, int_keys do
+      result[i] = normalize_output_value(value[i], limits, state, depth + 1, path .. "[" .. tostring(i) .. "]")
+    end
+  else
+    if str_keys > limits.max_list_items then
+      state.visiting[value] = nil
+      error("object exceeds maximum field count (" .. tostring(limits.max_list_items) .. ") at " .. path)
+    end
+    for k, v in pairs(value) do
+      local lowered = k:lower()
+      if FORBIDDEN_OUTPUT_KEYS[lowered] then
+        state.visiting[value] = nil
+        error("forbidden output key '" .. k .. "': do not copy credentials, raw headers, or bodies into returned data")
+      end
+      local clean_key = sanitize_text(k, 64)
+      if clean_key == "" then
+        state.visiting[value] = nil
+        error("empty output key at " .. path)
+      end
+      state.bytes = state.bytes + #clean_key + 4
+      if state.bytes > limits.max_output_bytes then
+        state.visiting[value] = nil
+        error("output exceeds maximum byte budget (" .. tostring(limits.max_output_bytes) .. ")")
+      end
+      result[clean_key] = normalize_output_value(v, limits, state, depth + 1, path .. "." .. clean_key)
+    end
+  end
+
+  state.visiting[value] = nil
+  return result
+end
+
+local function sanitize_string_array(raw, max_items, max_str, field_name)
+  if raw == nil then
+    return nil
+  end
+  if type(raw) ~= "table" then
+    error(field_name .. " must be an array of strings")
+  end
+  local count = 0
+  for k, _ in pairs(raw) do
+    if not is_integer(k) or k < 1 then
+      error(field_name .. " must be a contiguous array")
+    end
+    count = count + 1
+  end
+  if count == 0 then
+    return nil
+  end
+  if count > max_items then
+    error(field_name .. " exceeds maximum " .. tostring(max_items) .. " entries")
+  end
+  local out = {}
+  for i = 1, count do
+    local item = raw[i]
+    if type(item) ~= "string" then
+      error(field_name .. " entries must be strings")
+    end
+    local cleaned = sanitize_text(item, max_str)
+    if cleaned ~= "" then
+      out[#out + 1] = cleaned
+    end
+  end
+  if #out == 0 then
+    return nil
+  end
+  return out
+end
+
+local function normalize_findings(raw_findings, verdict, limits, state)
+  if raw_findings == nil then
+    return {}
+  end
+  if type(raw_findings) ~= "table" then
+    error("findings must be an array")
+  end
+  local count = 0
+  for k, _ in pairs(raw_findings) do
+    if not is_integer(k) or k < 1 then
+      error("findings must be a contiguous array")
+    end
+    count = count + 1
+  end
+  if count > limits.max_findings then
+    error("findings exceed maximum " .. tostring(limits.max_findings) .. " entries")
+  end
+  if verdict == "not_vulnerable" and count > 0 then
+    error("verdict 'not_vulnerable' conflicts with findings")
+  end
+  local out = {}
+  local seen_ids = {}
+  for i = 1, count do
+    local item = raw_findings[i]
+    if type(item) ~= "table" then
+      error("finding " .. tostring(i) .. " must be a table")
+    end
+    for k, _ in pairs(item) do
+      if k ~= "id" and k ~= "title" and k ~= "severity" and k ~= "evidence" and k ~= "references" and k ~= "metadata" then
+        error("unknown finding field '" .. tostring(k) .. "'")
+      end
+    end
+    local fid = non_empty_string(item.id)
+    if not fid then
+      error("finding id must be a nonempty string")
+    end
+    fid = sanitize_text(fid, 96)
+    if seen_ids[fid] then
+      error("duplicate finding id '" .. fid .. "'")
+    end
+    seen_ids[fid] = true
+
+    local title = non_empty_string(item.title)
+    if not title then
+      error("finding title must be a nonempty string")
+    end
+    if type(item.severity) ~= "string" or not VALID_SEVERITIES[item.severity] then
+      error("invalid finding severity: " .. tostring(item.severity))
+    end
+
+    local entry = {
+      id = fid,
+      title = sanitize_text(title, limits.max_string_bytes),
+      severity = item.severity,
+    }
+    if item.evidence ~= nil then
+      if type(item.evidence) ~= "string" then
+        error("finding evidence must be a string")
+      end
+      entry.evidence = sanitize_text(item.evidence, limits.max_string_bytes)
+    end
+    if item.references ~= nil then
+      local refs = sanitize_string_array(item.references, limits.max_references, limits.max_string_bytes, "finding.references")
+      if refs then
+        entry.references = refs
+      end
+    end
+    if item.metadata ~= nil then
+      if type(item.metadata) ~= "table" then
+        error("finding metadata must be an object")
+      end
+      local norm_meta = normalize_output_value(item.metadata, limits, state, 1, "finding.metadata")
+      if next(norm_meta) ~= nil then
+        entry.metadata = norm_meta
+      end
+    end
+    out[i] = entry
+  end
+  return out
+end
+
+local function build_supplied_identity(target, limits)
+  local supplied = {
+    protocol = type(target.protocol) == "string" and trim(target.protocol):lower() or "",
+    port = is_integer(target.port) and target.port or 0,
+    tls = target.tls == true,
+  }
+  if target.confidence and target.confidence > 0 then
+    supplied.confidence = target.confidence
+  end
+  local service = non_empty_string(target.service)
+  if service then
+    supplied.service = sanitize_text(service, 64)
+  end
+  local product = non_empty_string(target.product)
+  if product then
+    supplied.product = sanitize_text(product, 96)
+  end
+  local version = non_empty_string(target.version)
+  if version then
+    supplied.version = sanitize_text(version, 64)
+  end
+  local st = non_empty_string(target.state)
+  if st then
+    supplied.state = sanitize_text(st, 32)
+  end
+  return supplied
+end
+
+local function build_action_output(cfg, target, mode, raw_result, io_state)
+  local limits = cfg.limits
+  if type(raw_result) ~= "table" then
+    error("observe hook must return a table")
+  end
+  for k, _ in pairs(raw_result) do
+    if k ~= "identity" and k ~= "assessment" and k ~= "reason" and k ~= "findings" then
+      error("unknown observe result field: " .. tostring(k))
+    end
+  end
+
+  local raw_identity = raw_result.identity or {}
+  if type(raw_identity) ~= "table" then
+    error("observe result.identity must be a table")
+  end
+  for k, _ in pairs(raw_identity) do
+    if k ~= "service" and k ~= "product" and k ~= "version" and k ~= "confidence" and k ~= "signals" and k ~= "basis" then
+      error("unknown observe result.identity field: " .. tostring(k))
+    end
+  end
+
+  local id_conf = raw_identity.confidence or "none"
+  if type(id_conf) ~= "string" or not VALID_CONFIDENCE[id_conf] then
+    error("invalid identity.confidence: " .. tostring(id_conf))
+  end
+
+  local observed_identity = {
+    confidence = id_conf,
+  }
+  if raw_identity.service ~= nil then
+    if type(raw_identity.service) ~= "string" then
+      error("identity.service must be a string")
+    end
+    local s = non_empty_string(raw_identity.service)
+    if s then
+      observed_identity.service = sanitize_text(s, 64)
+    end
+  end
+  if raw_identity.product ~= nil then
+    if type(raw_identity.product) ~= "string" then
+      error("identity.product must be a string")
+    end
+    local p = non_empty_string(raw_identity.product)
+    if p then
+      observed_identity.product = sanitize_text(p, 96)
+    end
+  end
+  if raw_identity.version ~= nil then
+    if type(raw_identity.version) ~= "string" then
+      error("identity.version must be a string")
+    end
+    local v = non_empty_string(raw_identity.version)
+    if v then
+      observed_identity.version = sanitize_text(v, 64)
+    end
+  end
+  if raw_identity.basis ~= nil then
+    if type(raw_identity.basis) ~= "string" then
+      error("identity.basis must be a string")
+    end
+    local b = non_empty_string(raw_identity.basis)
+    if b then
+      observed_identity.basis = sanitize_text(b, limits.max_string_bytes)
+    end
+  end
+  local signals = sanitize_string_array(raw_identity.signals, limits.max_signals, limits.max_string_bytes, "identity.signals")
+  if signals then
+    observed_identity.signals = signals
+  end
+
+  local raw_assessment = raw_result.assessment or {}
+  if type(raw_assessment) ~= "table" then
+    error("observe result.assessment must be a table")
+  end
+  for k, _ in pairs(raw_assessment) do
+    if k ~= "verdict" and k ~= "outcome" and k ~= "confidence" and k ~= "summary" and k ~= "observations" then
+      error("unknown observe result.assessment field: " .. tostring(k))
+    end
+  end
+
+  local verdict = raw_assessment.verdict or "unknown"
+  if type(verdict) ~= "string" or not VALID_VERDICTS[verdict] then
+    error("invalid assessment.verdict: " .. tostring(verdict))
+  end
+
+  local outcome = raw_assessment.outcome
+  if outcome == nil then
+    outcome = (verdict == "unknown") and "inconclusive" or "observed"
+  end
+  if type(outcome) ~= "string" or not VALID_OUTCOMES[outcome] then
+    error("invalid assessment.outcome: " .. tostring(outcome))
+  end
+
+  local assess_conf = raw_assessment.confidence or "none"
+  if type(assess_conf) ~= "string" or not VALID_CONFIDENCE[assess_conf] then
+    error("invalid assessment.confidence: " .. tostring(assess_conf))
+  end
+
+  local summary = raw_assessment.summary
+  if summary ~= nil and type(summary) ~= "string" then
+    error("assessment.summary must be a string")
+  end
+  summary = sanitize_text(non_empty_string(summary) or "Observation completed.", limits.max_string_bytes)
+
+  local walk_state = { nodes = 0, bytes = 0, visiting = {} }
+  local observations = nil
+  if raw_assessment.observations ~= nil then
+    if type(raw_assessment.observations) ~= "table" then
+      error("assessment.observations must be a table")
+    end
+    local normalized = normalize_output_value(raw_assessment.observations, limits, walk_state, 1, "assessment.observations")
+    if next(normalized) ~= nil then
+      observations = normalized
+    end
+  end
+
+  local findings = normalize_findings(raw_result.findings, verdict, limits, walk_state)
+
+  local raw_reason = raw_result.reason
+  if raw_reason ~= nil and type(raw_reason) ~= "table" then
+    error("observe result.reason must be a table")
+  end
+  if raw_reason then
+    for k, _ in pairs(raw_reason) do
+      if k ~= "code" and k ~= "detail" then
+        error("unknown observe result.reason field: " .. tostring(k))
+      end
+    end
+  end
+
+  local reason
+  if verdict == "unknown" then
+    local default_code = outcome == "observed" and "observation_only" or "insufficient_evidence"
+    local code = (raw_reason and non_empty_string(raw_reason.code)) or default_code
+    local detail = (raw_reason and non_empty_string(raw_reason.detail)) or "No vulnerability verdict was established."
+    reason = {
+      status = "unknown",
+      code = sanitize_text(code, 64),
+      detail = sanitize_text(detail, limits.max_string_bytes),
+    }
+  else
+    local code = (raw_reason and non_empty_string(raw_reason.code)) or "assessed"
+    local detail = (raw_reason and non_empty_string(raw_reason.detail)) or "Explicit verdict established from bounded observation."
+    reason = {
+      status = "none",
+      code = sanitize_text(code, 64),
+      detail = sanitize_text(detail, limits.max_string_bytes),
+    }
+  end
+
+  local assessment = {
+    verdict = verdict,
+    outcome = outcome,
+    confidence = assess_conf,
+    summary = summary,
+  }
+  if observations then
+    assessment.observations = observations
+  end
+
+  local data = {
+    schema_version = 1,
+    module = {
+      id = cfg.id,
+      name = cfg.name,
+      transport = cfg.transport,
+      dispatch_mode = mode,
+    },
+    identity = {
+      supplied = build_supplied_identity(target, limits),
+      observed = observed_identity,
+    },
+    assessment = assessment,
+    reason = reason,
+    io = {
+      requests_attempted = io_state.requests_attempted,
+      requests_succeeded = io_state.requests_succeeded,
+      requests_failed = io_state.requests_failed,
+      bytes_received = io_state.bytes_received,
+      max_requests = io_state.max_requests,
+    },
+  }
+
+  local output = {
+    verdict = verdict,
+    data = data,
+  }
+  if #findings > 0 then
+    output.findings = findings
+  end
+  return output
+end
+
+local function build_skipped_action_output(cfg, target, decision)
+  local limits = cfg.limits
+  return {
+    verdict = "unknown",
+    data = {
+      schema_version = 1,
+      module = {
+        id = cfg.id,
+        name = cfg.name,
+        transport = cfg.transport,
+        dispatch_mode = decision.mode,
+      },
+      identity = {
+        supplied = build_supplied_identity(type(target) == "table" and target or {}, limits),
+        observed = {
+          confidence = "none",
+        },
+      },
+      assessment = {
+        verdict = "unknown",
+        outcome = "skipped",
+        confidence = "none",
+        summary = "Observation skipped before any network request.",
+      },
+      reason = {
+        status = "skipped",
+        code = sanitize_text(decision.code, 64),
+        detail = sanitize_text(decision.detail, limits.max_string_bytes),
+      },
+      io = {
+        requests_attempted = 0,
+        requests_succeeded = 0,
+        requests_failed = 0,
+        bytes_received = 0,
+        max_requests = limits.max_requests,
+      },
+    },
+  }
+end
+
+function ObservationCore.compose(spec)
+  local cfg = validate_spec(spec)
+  local admitted_mode
+  return {
+    api_version = 1,
+    rule = function(target, args)
+      local decision = evaluate_dispatch(cfg, target, args)
+      if not decision.allow then
+        log("dispatch_skip module=" .. cfg.id .. " mode=" .. decision.mode .. " code=" .. decision.code .. " detail=" .. sanitize_text(decision.detail, 160))
+        return false
+      end
+      admitted_mode = decision.mode
+      return true
+    end,
+    action = function(target, args)
+      local mode = admitted_mode
+      admitted_mode = nil
+      if not mode then
+        local decision = evaluate_dispatch(cfg, target, args)
+        if not decision.allow then return build_skipped_action_output(cfg, target, decision) end
+        mode = decision.mode
+      end
+      local ctx, io_state = make_context(cfg, target, args, mode)
+      local raw_result = cfg.observe(ctx)
+      return build_action_output(cfg, target, mode, raw_result, io_state)
+    end,
+  }
+end
+-- === END SCRIBE OBSERVATION CORE ===
+
+-- === BEGIN MODULE HOOK SPEC ===
+-- Read-only native Sirius observation spec for HTTP server release advisory
+-- and upstream lifecycle evaluation, starting with the Apache HTTP Server
+-- product family.
+--
+-- Composed with scribe/authoring/compose.py against observation_template.lua.
+-- Makes exactly ONE ordinary bounded HTTP HEAD (or GET by explicit policy)
+-- request to the single selected service on EVERY assessment, derives live
+-- identity and release exclusively from that response, and evaluates vendor-
+-- sourced Apache HTTP Server rules locally (via Scribe's pure Go release
+-- helper when present, with an identical pure numeric fallback for older
+-- runtimes).
+--
+-- Never uses target.product, target.version, inventory, saved scan data, or
+-- caller-supplied version args as evidence. Never claims exploitation or
+-- verified runtime impact. Missing, redacted, ambiguous, prerelease, dev-
+-- branch, vendor-backported, or prerequisite-gated releases yield unknown
+-- with zero affirmative CVE findings.
+
+local DEFAULT_PATH = "/"
+local MAX_PATH_BYTES = 256
+local APACHE_SEC_24_URL = "https://httpd.apache.org/security/vulnerabilities_24.html"
+local APACHE_RELEASE_URL = "https://httpd.apache.org/dev/release.html"
+local APACHE_EOL_REF_URL = "https://endoflife.date/apache-http-server"
+
+local ALLOWED_ARG_KEYS = {
+  path = true,
+  method = true,
+  dispatch_mode = true,
+  skip_conflicting_product_at = true,
+  enabled = true,
+  disabled = true,
+  skip = true,
+}
+
+-- Upstream EOL branches verified against httpd.apache.org/dev/release.html
+-- and endoflife.date/apache-http-server.
+local APACHE_EOL_DATES = {
+  ["2.2"] = "2017-07-11",
+  ["2.0"] = "2013-07-10",
+  ["1.3"] = "2010-02-03",
+}
+
+-- Vendor-verified Apache HTTP Server release rules (from conditions.csv rows
+-- reconciled against https://httpd.apache.org/security/vulnerabilities_24.html
+-- and https://httpd.apache.org/dev/release.html).
+--
+-- Rules with has_unverified_prerequisites = true require optional modules or
+-- directives that cannot be verified from one ordinary HTTP HEAD/GET; they are
+-- evaluated locally for truthful unknown/inconclusive accounting and NEVER emit
+-- affirmative CVE findings.
+local APACHE_RULES = {
+  -- Lifecycle rule (conditions.csv rank 159)
+  {
+    id = "apache-http-server-eol",
+    kind = "lifecycle",
+    catalog_condition_id = "SCRIBE-HTTP-SERVER-RELEASE-APACHE-HTTP-SERVER-EOL",
+    title = "Apache HTTP Server release has reached upstream end of security support",
+    severity = "medium",
+    vendor_severity = "eol",
+    ranges = {
+      { min = "2.2.0", max = "2.3.0", max_exclusive = true },
+      { min = "2.0.0", max = "2.1.0", max_exclusive = true },
+      { min = "1.3.0", max = "1.4.0", max_exclusive = true },
+    },
+    range_label = "2.2.x | 2.0.x | 1.3.x",
+    fixed_in = "2.4.x",
+    impact_note = "upstream_lifecycle_only_downstream_support_unverified",
+    cisa_kev = false,
+  },
+  -- Core Apache HTTP Server 2.4.x affected-release rules (affirmative-capable
+  -- when exact upstream 2.4.x release is observed with no vendor backport)
+  {
+    id = "CVE-2021-41773",
+    kind = "cve",
+    branch = "2.4",
+    title = "Apache HTTP Server 2.4.49 affected release (CVE-2021-41773 path normalization)",
+    severity = "critical",
+    vendor_severity = "critical",
+    ranges = { { exact = "2.4.49" } },
+    range_label = "== 2.4.49",
+    fixed_in = "2.4.50",
+    impact_note = "alias_directory_and_cgi_config_unverified",
+    cisa_kev = true,
+  },
+  {
+    id = "CVE-2021-42013",
+    kind = "cve",
+    branch = "2.4",
+    title = "Apache HTTP Server 2.4.49-2.4.50 affected release (CVE-2021-42013 path normalization)",
+    severity = "critical",
+    vendor_severity = "critical",
+    ranges = { { exact = "2.4.49" }, { exact = "2.4.50" } },
+    range_label = "2.4.49 | 2.4.50",
+    fixed_in = "2.4.51",
+    impact_note = "alias_directory_and_cgi_config_unverified",
+    cisa_kev = true,
+  },
+  {
+    id = "CVE-2022-22720",
+    kind = "cve",
+    branch = "2.4",
+    title = "Apache HTTP Server <= 2.4.52 affected release (CVE-2022-22720 HTTP request smuggling)",
+    severity = "high",
+    vendor_severity = "important",
+    ranges = { { min = "2.4.0", max = "2.4.53", max_exclusive = true } },
+    range_label = ">= 2.4.0 and < 2.4.53",
+    fixed_in = "2.4.53",
+    impact_note = "core_connection_handling_exploitation_unverified",
+    cisa_kev = false,
+  },
+  {
+    id = "CVE-2023-38709",
+    kind = "cve",
+    branch = "2.4",
+    title = "Apache HTTP Server <= 2.4.58 affected release (CVE-2023-38709 HTTP response splitting)",
+    severity = "medium",
+    vendor_severity = "moderate",
+    ranges = { { min = "2.4.0", max = "2.4.59", max_exclusive = true } },
+    range_label = ">= 2.4.0 and < 2.4.59",
+    fixed_in = "2.4.59",
+    impact_note = "backend_content_type_control_unverified",
+    cisa_kev = false,
+  },
+  {
+    id = "CVE-2024-38476",
+    kind = "cve",
+    branch = "2.4",
+    title = "Apache HTTP Server <= 2.4.59 affected release (CVE-2024-38476 internal redirect handler)",
+    severity = "high",
+    vendor_severity = "important",
+    ranges = { { min = "2.4.0", max = "2.4.60", max_exclusive = true } },
+    range_label = ">= 2.4.0 and < 2.4.60",
+    fixed_in = "2.4.60",
+    impact_note = "backend_application_header_output_unverified",
+    cisa_kev = false,
+  },
+  {
+    id = "CVE-2024-40725",
+    kind = "cve",
+    branch = "2.4",
+    title = "Apache HTTP Server 2.4.60-2.4.61 affected release (CVE-2024-40725 AddType handler disclosure)",
+    severity = "high",
+    vendor_severity = "important",
+    ranges = { { min = "2.4.60", max = "2.4.61" } },
+    range_label = "2.4.60 | 2.4.61",
+    fixed_in = "2.4.62",
+    impact_note = "legacy_addtype_handler_config_unverified",
+    cisa_kev = false,
+  },
+  {
+    id = "CVE-2024-42516",
+    kind = "cve",
+    branch = "2.4",
+    title = "Apache HTTP Server <= 2.4.63 affected release (CVE-2024-42516 HTTP response splitting)",
+    severity = "medium",
+    vendor_severity = "moderate",
+    ranges = { { min = "2.4.0", max = "2.4.64", max_exclusive = true } },
+    range_label = ">= 2.4.0 and < 2.4.64",
+    fixed_in = "2.4.64",
+    impact_note = "backend_content_type_control_unverified",
+    cisa_kev = false,
+  },
+  -- Windows-OS-token-gated core rule (requires live Windows OS token in Server)
+  {
+    id = "CVE-2026-59685",
+    kind = "cve",
+    branch = "2.4",
+    title = "Apache HTTP Server <= 2.4.68 on Windows affected release (CVE-2026-59685 ap_directory_walk)",
+    severity = "medium",
+    vendor_severity = "moderate",
+    ranges = { { min = "2.4.0", max = "2.4.69", max_exclusive = true } },
+    range_label = ">= 2.4.0 and < 2.4.69 (Windows)",
+    fixed_in = "2.4.69",
+    require_platform = "windows",
+    impact_note = "windows_8_3_path_expansion_unverified",
+    cisa_kev = false,
+  },
+  -- Prerequisite-gated rules reconciled with vendor advisories: evaluated
+  -- locally as unknown_prerequisites (NEVER emit affirmative CVE findings).
+  {
+    id = "CVE-2024-38475",
+    kind = "cve",
+    branch = "2.4",
+    ranges = { { min = "2.4.0", max = "2.4.60", max_exclusive = true } },
+    has_unverified_prerequisites = true,
+    prerequisite_reason = "requires_mod_rewrite_server_context",
+  },
+  {
+    id = "CVE-2026-119618",
+    kind = "cve",
+    branch = "2.4",
+    ranges = { { min = "2.4.55", max = "2.4.71", max_exclusive = true } },
+    has_unverified_prerequisites = true,
+    prerequisite_reason = "requires_mod_http2",
+  },
+  {
+    id = "CVE-2024-38477",
+    kind = "cve",
+    branch = "2.4",
+    ranges = { { min = "2.4.0", max = "2.4.60", max_exclusive = true } },
+    has_unverified_prerequisites = true,
+    prerequisite_reason = "requires_mod_proxy",
+  },
+  {
+    id = "CVE-2023-25690",
+    kind = "cve",
+    branch = "2.4",
+    ranges = { { min = "2.4.0", max = "2.4.56", max_exclusive = true } },
+    has_unverified_prerequisites = true,
+    prerequisite_reason = "requires_mod_rewrite_and_mod_proxy",
+  },
+  {
+    id = "CVE-2025-23048",
+    kind = "cve",
+    branch = "2.4",
+    ranges = { { min = "2.4.35", max = "2.4.64", max_exclusive = true } },
+    has_unverified_prerequisites = true,
+    prerequisite_reason = "requires_mod_ssl_multi_vhost_mtls",
+  },
+  {
+    id = "CVE-2025-53020",
+    kind = "cve",
+    branch = "2.4",
+    ranges = { { min = "2.4.17", max = "2.4.64", max_exclusive = true } },
+    has_unverified_prerequisites = true,
+    prerequisite_reason = "requires_mod_http2",
+  },
+  {
+    id = "CVE-2026-42356",
+    kind = "cve",
+    branch = "2.4",
+    -- Reconciled against vendor advisory: 2.4.60 through 2.4.68 (not >= 2.4.0).
+    ranges = { { min = "2.4.60", max = "2.4.69", max_exclusive = true } },
+    has_unverified_prerequisites = true,
+    prerequisite_reason = "requires_cgi_directory_internal_redirect",
+  },
+  {
+    id = "CVE-2026-56449",
+    kind = "cve",
+    branch = "2.4",
+    -- Reconciled against vendor advisory: affects 2.4.68 only.
+    ranges = { { exact = "2.4.68" } },
+    has_unverified_prerequisites = true,
+    prerequisite_reason = "requires_mod_proxy_html",
+  },
+  {
+    id = "CVE-2026-57941",
+    kind = "cve",
+    branch = "2.4",
+    -- Reconciled against vendor advisory: 2.4.17 through 2.4.68.
+    ranges = { { min = "2.4.17", max = "2.4.69", max_exclusive = true } },
+    has_unverified_prerequisites = true,
+    prerequisite_reason = "requires_mod_http2",
+  },
+  {
+    id = "CVE-2026-47360",
+    kind = "cve",
+    branch = "2.4",
+    -- Reconciled against vendor advisory: 2.4.0 through 2.4.68.
+    ranges = { { min = "2.4.0", max = "2.4.69", max_exclusive = true } },
+    has_unverified_prerequisites = true,
+    prerequisite_reason = "requires_mod_session_cookie",
+  },
+  {
+    id = "CVE-2024-38472",
+    kind = "cve",
+    branch = "2.4",
+    ranges = { { min = "2.4.0", max = "2.4.60", max_exclusive = true } },
+    require_platform = "windows",
+    has_unverified_prerequisites = true,
+    prerequisite_reason = "requires_windows_unc_rewrite_config",
+  },
+  {
+    id = "CVE-2024-40898",
+    kind = "cve",
+    branch = "2.4",
+    ranges = { { min = "2.4.0", max = "2.4.62", max_exclusive = true } },
+    require_platform = "windows",
+    has_unverified_prerequisites = true,
+    prerequisite_reason = "requires_windows_mod_rewrite_vhost_context",
+  },
+}
+
+local APACHE_RULE_BY_ID = {}
+local ENGINE_MATCH_RULES = {}
+for i = 1, #APACHE_RULES do
+  local r = APACHE_RULES[i]
+  APACHE_RULE_BY_ID[r.id] = r
+  local spec = {
+    id = r.id,
+    ranges = r.ranges,
+  }
+  if r.branch then
+    spec.branch = r.branch
+  end
+  if r.require_platform then
+    spec.require_platform = r.require_platform
+  end
+  if r.has_unverified_prerequisites then
+    spec.has_unverified_prerequisites = true
+  end
+  ENGINE_MATCH_RULES[i] = spec
+end
+
+local UPSTREAM_OS_TOKENS = {
+  unix = "unix",
+  win64 = "windows",
+  win32 = "windows",
+}
+
+local KNOWN_DOWNSTREAM_LABELS = {
+  { pattern = "ubuntu", label = "Ubuntu" },
+  { pattern = "debian", label = "Debian" },
+  { pattern = "red%s*hat", label = "Red Hat" },
+  { pattern = "rhel", label = "RHEL" },
+  { pattern = "centos", label = "CentOS" },
+  { pattern = "almalinux", label = "AlmaLinux" },
+  { pattern = "alma", label = "AlmaLinux" },
+  { pattern = "rocky", label = "Rocky Linux" },
+  { pattern = "fedora", label = "Fedora" },
+  { pattern = "opensuse", label = "openSUSE" },
+  { pattern = "sles", label = "SLES" },
+  { pattern = "suse", label = "SUSE" },
+  { pattern = "amazon", label = "Amazon Linux" },
+  { pattern = "amzn", label = "Amazon Linux" },
+  { pattern = "oracle", label = "Oracle Linux" },
+  { pattern = "alpine", label = "Alpine" },
+  { pattern = "freebsd", label = "FreeBSD" },
+  { pattern = "openbsd", label = "OpenBSD" },
+  { pattern = "netbsd", label = "NetBSD" },
+  { pattern = "gentoo", label = "Gentoo" },
+  { pattern = "arch", label = "Arch Linux" },
+  { pattern = "raspbian", label = "Raspbian" },
+  { pattern = "cloudlinux", label = "CloudLinux" },
+  { pattern = "cpanel", label = "cPanel" },
+  { pattern = "plesk", label = "Plesk" },
+  { pattern = "bitnami", label = "Bitnami" },
+  { pattern = "pkgsrc", label = "pkgsrc" },
+  { pattern = "slackware", label = "Slackware" },
+  { pattern = "mageia", label = "Mageia" },
+  { pattern = "kali", label = "Kali" },
+  { pattern = "euleros", label = "EulerOS" },
+  { pattern = "photon", label = "Photon OS" },
+}
+
+local DOWNSTREAM_TOKEN_PATTERNS = {
+  "%-deb%d",
+  "%.el%d",
+  "%-el%d",
+  "ubuntu",
+  "debian",
+  "redhat",
+  "rhel",
+  "centos",
+  "fedora",
+  "almalinux",
+  "rocky",
+  "suse",
+  "sles",
+  "amzn",
+  "alpine",
+  "cpanel",
+  "plesk",
+  "bitnami",
+  "backport",
+  "patched",
+  "custom",
+  "ibm_http_server",
+  "oracle%-http%-server",
+}
+
+local CONFLICTING_SERVER_TOKENS = {
+  "nginx",
+  "microsoft%-iis",
+  "envoy",
+  "haproxy",
+  "varnish",
+  "caddy",
+  "openresty",
+  "litespeed",
+  "traefik",
+  "cloudflare",
+  "akamai",
+  "tomcat",
+  "coyote",
+  "trafficserver",
+  "traffic%s+server",
+  "ibm_http_server",
+  "oracle%-http%-server",
+}
+
+local function trim_ws(s)
+  if type(s) ~= "string" then
+    return ""
+  end
+  return s:match("^%s*(.-)%s*$") or ""
+end
+
+local function is_valid_origin_path(path)
+  if type(path) ~= "string" or #path == 0 or #path > MAX_PATH_BYTES then
+    return false
+  end
+  if path:sub(1, 1) ~= "/" or path:sub(1, 2) == "//" then
+    return false
+  end
+  if path:find("#", 1, true) or path:find("\\", 1, true) then
+    return false
+  end
+  for i = 1, #path do
+    local b = path:byte(i)
+    if b <= 32 or b >= 127 then
+      return false
+    end
+  end
+  return true
+end
+
+local function detect_known_distro_label(text)
+  local lower = text:lower()
+  for i = 1, #KNOWN_DOWNSTREAM_LABELS do
+    if lower:find(KNOWN_DOWNSTREAM_LABELS[i].pattern) then
+      return KNOWN_DOWNSTREAM_LABELS[i].label
+    end
+  end
+  return nil
+end
+
+local function has_conflicting_server(lower_text)
+  for i = 1, #CONFLICTING_SERVER_TOKENS do
+    if lower_text:find(CONFLICTING_SERVER_TOKENS[i]) then
+      return true
+    end
+  end
+  return false
+end
+
+local function has_downstream_token(lower_text)
+  for i = 1, #DOWNSTREAM_TOKEN_PATTERNS do
+    if lower_text:find(DOWNSTREAM_TOKEN_PATTERNS[i]) then
+      return true
+    end
+  end
+  return false
+end
+
+-- Pure numeric Apache HTTP Server 3-component parser & matcher fallback for
+-- older Scribe runtimes that do not yet expose the shared pure Go `release`
+-- library. Uses integer component tuples only (never lexical ordering).
+local function parse_apache_tuple(raw)
+  if type(raw) ~= "string" or #raw == 0 or #raw > 64 then
+    return nil, "invalid_release"
+  end
+  local a, b, c = raw:match("^(%d+)%.(%d+)%.(%d+)$")
+  if not a then
+    return nil, "invalid_release"
+  end
+  if (#a > 1 and a:sub(1, 1) == "0") or (#b > 1 and b:sub(1, 1) == "0") or (#c > 1 and c:sub(1, 1) == "0") then
+    return nil, "leading_zero"
+  end
+  local na, nb, nc = tonumber(a), tonumber(b), tonumber(c)
+  if not na or not nb or not nc then
+    return nil, "invalid_release"
+  end
+  local branch_class = "unknown"
+  if na == 2 then
+    branch_class = (nb % 2 == 0) and "ga" or "development"
+  elseif na == 1 then
+    branch_class = (nb == 3) and "ga" or "legacy"
+  end
+  return {
+    canonical = raw,
+    branch = a .. "." .. b,
+    branch_class = branch_class,
+    components = { na, nb, nc },
+  }, nil
+end
+
+local function compare_tuples(t1, t2)
+  for i = 1, 3 do
+    if t1[i] < t2[i] then
+      return -1
+    elseif t1[i] > t2[i] then
+      return 1
+    end
+  end
+  return 0
+end
+
+local function range_matches_tuple(comps, rng)
+  if rng.exact then
+    local ex = parse_apache_tuple(rng.exact)
+    return ex ~= nil and compare_tuples(comps, ex.components) == 0
+  end
+  if rng.min then
+    local mn = parse_apache_tuple(rng.min)
+    if not mn then
+      return false
+    end
+    local c = compare_tuples(comps, mn.components)
+    if c < 0 or (c == 0 and rng.min_exclusive) then
+      return false
+    end
+  end
+  if rng.max then
+    local mx = parse_apache_tuple(rng.max)
+    if not mx then
+      return false
+    end
+    local c = compare_tuples(comps, mx.components)
+    if c > 0 or (c == 0 and rng.max_exclusive) then
+      return false
+    end
+  end
+  return true
+end
+
+local function fallback_match_rules(ver_token, rules, opts)
+  local parsed, perr = parse_apache_tuple(ver_token)
+  if not parsed then
+    return nil, perr
+  end
+  local platform = (opts.platform or "unknown"):lower()
+  local backport_risk = opts.backport_risk == true
+  local out = {
+    release = parsed,
+    matched_count = 0,
+    not_matched_count = 0,
+    unknown_count = 0,
+    in_range_count = 0,
+    results = {},
+  }
+  for i = 1, #rules do
+    local rule = rules[i]
+    local rm
+    if rule.branch and parsed.branch ~= rule.branch then
+      rm = { id = rule.id, outcome = "not_matched", in_range = false, reason = "branch_mismatch" }
+    elseif parsed.branch_class == "development" then
+      rm = { id = rule.id, outcome = "unknown", in_range = false, reason = "development_branch" }
+    else
+      local matched_range = 0
+      for j = 1, #rule.ranges do
+        if range_matches_tuple(parsed.components, rule.ranges[j]) then
+          matched_range = j
+          break
+        end
+      end
+      if matched_range == 0 then
+        rm = { id = rule.id, outcome = "not_matched", in_range = false, reason = "release_outside_range" }
+      elseif rule.require_platform and platform ~= "" and platform ~= "unknown" and platform ~= rule.require_platform then
+        rm = { id = rule.id, outcome = "not_matched", in_range = true, matched_range = matched_range, reason = "platform_mismatch" }
+      elseif backport_risk then
+        rm = { id = rule.id, outcome = "unknown", in_range = true, matched_range = matched_range, reason = "vendor_backport_unverified" }
+      elseif rule.require_platform and (platform == "" or platform == "unknown") then
+        rm = { id = rule.id, outcome = "unknown", in_range = true, matched_range = matched_range, reason = "platform_unknown" }
+      elseif rule.has_unverified_prerequisites then
+        rm = { id = rule.id, outcome = "unknown", in_range = true, matched_range = matched_range, reason = "prerequisites_unverified" }
+      else
+        rm = { id = rule.id, outcome = "matched", in_range = true, matched_range = matched_range, reason = "release_in_range" }
+      end
+    end
+    out.results[i] = rm
+    if rm.in_range then
+      out.in_range_count = out.in_range_count + 1
+    end
+    if rm.outcome == "matched" then
+      out.matched_count = out.matched_count + 1
+    elseif rm.outcome == "not_matched" then
+      out.not_matched_count = out.not_matched_count + 1
+    else
+      out.unknown_count = out.unknown_count + 1
+    end
+  end
+  return out, nil
+end
+
+-- Parse a live HTTP Server header into an explicit Apache HTTP Server
+-- observation. Never trusts target facts or inventory.
+local function parse_live_apache_server_header(values)
+  if #values == 0 then
+    return { status = "missing_server_header" }
+  end
+  local canonical_raw = nil
+  for i = 1, #values do
+    local v = trim_ws(values[i])
+    if v ~= "" then
+      if canonical_raw == nil then
+        canonical_raw = v
+      elseif v ~= canonical_raw then
+        return { status = "ambiguous_server_header", detail = "Multiple conflicting Server headers were returned." }
+      end
+    end
+  end
+  if not canonical_raw then
+    return { status = "missing_server_header" }
+  end
+
+  local lower = canonical_raw:lower()
+
+  -- Exclude non-Apache-HTTP-Server products, including other Apache projects
+  -- and commercial derivatives (Tomcat, Coyote, Traffic Server, IBM IHS, OHS).
+  if lower:match("^apache%-coyote")
+    or lower:match("^apache%s+tomcat")
+    or lower:match("^apache%s+traffic%s+server")
+    or lower:match("^apachetrafficserver")
+    or lower:match("^ibm_http_server")
+    or lower:match("^oracle%-http%-server") then
+    return { status = "non_apache_httpd" }
+  end
+
+  local first_token, rest = canonical_raw:match("^(%S+)(.*)$")
+  if not first_token then
+    return { status = "missing_server_header" }
+  end
+  local first_lower = first_token:lower()
+  rest = trim_ws(rest or "")
+  local rest_lower = rest:lower()
+
+  if first_lower == "apache" then
+    if has_conflicting_server(rest_lower) then
+      return { status = "ambiguous_server_header", detail = "Server header lists Apache alongside another HTTP server product." }
+    end
+    return { status = "release_redacted", product = "Apache HTTP Server" }
+  end
+
+  local ver_token = first_token:match("^[Aa][Pp][Aa][Cc][Hh][Ee]/(%S+)$")
+  if not ver_token then
+    return { status = "non_apache_httpd" }
+  end
+
+  if has_conflicting_server(rest_lower) then
+    return { status = "ambiguous_server_header", detail = "Server header lists Apache alongside another HTTP server product." }
+  end
+
+  -- Truncated release tokens (ServerTokens Major / Minor) cannot be matched.
+  if ver_token:match("^%d+$") or ver_token:match("^%d+%.%d+$") then
+    return { status = "release_incomplete", product = "Apache HTTP Server" }
+  end
+
+  -- Prerelease / dev / custom build qualifiers on the version token itself.
+  if ver_token:match("^%d+%.%d+%.%d+[%-%+]") then
+    return { status = "prerelease_or_custom_build", product = "Apache HTTP Server" }
+  end
+
+  if not ver_token:match("^%d+%.%d+%.%d+$") then
+    return { status = "malformed_release", product = "Apache HTTP Server" }
+  end
+
+  -- Validate leading zeros early and inspect branch class.
+  local major_s, minor_s, patch_s = ver_token:match("^(%d+)%.(%d+)%.(%d+)$")
+  if (#major_s > 1 and major_s:sub(1, 1) == "0")
+    or (#minor_s > 1 and minor_s:sub(1, 1) == "0")
+    or (#patch_s > 1 and patch_s:sub(1, 1) == "0") then
+    return { status = "malformed_release", product = "Apache HTTP Server" }
+  end
+
+  -- Inspect parenthetical OS / distribution comment(s) and trailing tokens.
+  -- Fail closed: only exact allowlisted upstream OS tokens (Unix, Win32, Win64)
+  -- clear vendor-backport risk; any other parenthetical comment or downstream
+  -- token marks backport_risk = true so no affirmative CVE is emitted.
+  local platform = "unknown"
+  local backport_risk = false
+  local vendor_qualifier = nil
+
+  local open_count = 0
+  local close_count = 0
+  for _ in rest:gmatch("%(") do open_count = open_count + 1 end
+  for _ in rest:gmatch("%)") do close_count = close_count + 1 end
+  if open_count ~= close_count or open_count > 1 then
+    return { status = "ambiguous_server_header", detail = "Server header contains malformed or multiple parenthetical qualifiers." }
+  end
+
+  local comment = rest:match("%(([^%)]*)%)")
+  local outside_comment = rest:gsub("%([^%)]*%)", " ")
+  if comment ~= nil then
+    local c_clean = trim_ws(comment)
+    local c_lower = c_clean:lower()
+    if c_clean == "" then
+      return { status = "ambiguous_server_header", detail = "Server header contains an empty parenthetical qualifier." }
+    end
+    local upstream_plat = UPSTREAM_OS_TOKENS[c_lower]
+    if upstream_plat then
+      platform = upstream_plat
+    else
+      backport_risk = true
+      vendor_qualifier = detect_known_distro_label(c_clean) or "downstream_qualifier"
+    end
+  end
+
+  if not backport_risk and has_downstream_token(outside_comment:lower()) then
+    backport_risk = true
+    vendor_qualifier = detect_known_distro_label(outside_comment) or "downstream_token"
+  end
+
+  return {
+    status = "parsed",
+    product = "Apache HTTP Server",
+    release = ver_token,
+    branch = major_s .. "." .. minor_s,
+    platform = platform,
+    backport_risk = backport_risk,
+    vendor_qualifier = vendor_qualifier,
+  }
+end
+
+local function evaluate_apache_rules(ver_token, opts)
+  if type(release) == "table" and type(release.match_rules) == "function" then
+    local res, err = release.match_rules(ver_token, ENGINE_MATCH_RULES, {
+      scheme = "apache-httpd",
+      platform = opts.platform,
+      backport_risk = opts.backport_risk,
+    })
+    return res, err, "scribe.release"
+  end
+  local res, err = fallback_match_rules(ver_token, ENGINE_MATCH_RULES, opts)
+  return res, err, "lua_numeric_fallback"
+end
+
+local MODULE_SPEC = {
+  id = "http-server-release",
+  name = "HTTP Server Release Advisory and Lifecycle Observer",
+  transport = "tcp",
+  capabilities = { "http.head", "http.get" },
+  tls_policy = "any",
+  dispatch = {
+    default_mode = "permissive",
+    allowed_modes = { "disabled", "permissive", "identity-filtered" },
+  },
+  identity = {
+    services = {
+      "http",
+      "https",
+      "http-alt",
+      "https-alt",
+      "ssl/http",
+      "ssl/https",
+      "http-proxy",
+      "https-proxy",
+      "www",
+    },
+    products = {
+      "apache",
+      "apache httpd",
+      "apache http server",
+    },
+    advisory_ports = { 80, 443, 8080, 8443 },
+  },
+  limits = {
+    max_requests = 1,
+    max_path_bytes = MAX_PATH_BYTES,
+    max_read_bytes = 1024,
+    max_string_bytes = 512,
+    max_list_items = 32,
+    max_signals = 16,
+    max_findings = 24,
+    max_references = 4,
+    max_output_nodes = 512,
+    max_output_bytes = 16384,
+  },
+  validate_args = function(args)
+    for k, _ in pairs(args) do
+      if not ALLOWED_ARG_KEYS[k] then
+        return false, "unsupported argument '" .. tostring(k) .. "': only routing and dispatch policy args are permitted"
+      end
+    end
+    if args.path ~= nil and not is_valid_origin_path(args.path) then
+      return false, "args.path must be a bounded origin-form HTTP path"
+    end
+    if args.method ~= nil then
+      if type(args.method) ~= "string" then
+        return false, "args.method must be 'HEAD' or 'GET'"
+      end
+      local m = trim_ws(args.method):upper()
+      if m ~= "HEAD" and m ~= "GET" then
+        return false, "args.method must be 'HEAD' or 'GET'"
+      end
+    end
+    if args.enabled ~= nil and type(args.enabled) ~= "boolean" then
+      return false, "args.enabled must be a boolean"
+    end
+    if args.disabled ~= nil and type(args.disabled) ~= "boolean" then
+      return false, "args.disabled must be a boolean"
+    end
+    if args.skip ~= nil and type(args.skip) ~= "boolean" then
+      return false, "args.skip must be a boolean"
+    end
+    return true
+  end,
+  guard = function(_target, args, _mode)
+    if args.enabled == false then
+      return false, "disabled_by_arg", "Module disabled by args.enabled=false."
+    end
+    if args.disabled == true then
+      return false, "disabled_by_arg", "Module disabled by args.disabled=true."
+    end
+    if args.skip == true then
+      return false, "skipped_by_arg", "Module skipped by args.skip=true."
+    end
+    return true
+  end,
+  observe = function(ctx)
+    local path = (type(ctx.args.path) == "string" and ctx.args.path ~= "") and ctx.args.path or DEFAULT_PATH
+    local method = (type(ctx.args.method) == "string" and trim_ws(ctx.args.method) ~= "")
+      and trim_ws(ctx.args.method):upper() or "HEAD"
+
+    local res
+    if method == "GET" then
+      res = ctx.http_get(path)
+    else
+      res = ctx.http_head(path)
+    end
+
+    if not res.ok then
+      return {
+        identity = {
+          confidence = "none",
+          basis = "No valid HTTP response was received.",
+        },
+        assessment = {
+          verdict = "unknown",
+          outcome = "unavailable",
+          confidence = "none",
+          summary = "Single bounded HTTP " .. method .. " to " .. path .. " did not return a valid HTTP response.",
+          observations = {
+            checked_path = path,
+            http_method = method,
+            classification = "request_failed",
+            error_code = res.error_code or "transport_error",
+          },
+        },
+        reason = {
+          code = res.error_code or "request_failed",
+          detail = res.error or "HTTP request failed before a response was received.",
+        },
+      }
+    end
+
+    local service_name = ctx.target.tls and "https" or "http"
+    local base_signals = { "http_status_" .. tostring(res.status) }
+
+    if res.header_truncated("server") then
+      return {
+        identity = {
+          service = service_name,
+          confidence = "low",
+          signals = base_signals,
+          basis = "Observed an HTTP response, but the Server header was truncated.",
+        },
+        assessment = {
+          verdict = "unknown",
+          outcome = "inconclusive",
+          confidence = "none",
+          summary = "HTTP Server header was truncated; live release identity could not be verified.",
+          observations = {
+            checked_path = path,
+            http_method = method,
+            http_status = res.status,
+            classification = "server_header_truncated",
+            source_kind = "http_server_header",
+          },
+        },
+        reason = {
+          code = "server_header_truncated",
+          detail = "Truncated Server header prevents reliable product/release attribution.",
+        },
+      }
+    end
+
+    local parsed = parse_live_apache_server_header(res.header_values("server"))
+
+    if parsed.status == "missing_server_header" then
+      return {
+        identity = {
+          service = service_name,
+          confidence = "low",
+          signals = base_signals,
+          basis = "Observed an HTTP response with no Server header.",
+        },
+        assessment = {
+          verdict = "unknown",
+          outcome = "inconclusive",
+          confidence = "none",
+          summary = "Live HTTP response omitted the Server header; release rules cannot be evaluated.",
+          observations = {
+            checked_path = path,
+            http_method = method,
+            http_status = res.status,
+            classification = "missing_server_header",
+            source_kind = "http_server_header",
+          },
+        },
+        reason = {
+          code = "missing_server_header",
+          detail = "Server header absent from live HTTP response; target inventory is never used as evidence.",
+        },
+      }
+    end
+
+    if parsed.status == "non_apache_httpd" then
+      return {
+        identity = {
+          service = service_name,
+          confidence = "low",
+          signals = base_signals,
+          basis = "Observed a live HTTP Server header that does not identify Apache HTTP Server.",
+        },
+        assessment = {
+          verdict = "unknown",
+          outcome = "not_matched",
+          confidence = "high",
+          summary = "Live HTTP Server header did not identify Apache HTTP Server; Apache HTTP Server release rules do not apply.",
+          observations = {
+            checked_path = path,
+            http_method = method,
+            http_status = res.status,
+            classification = "non_apache_httpd",
+            product_family = "other",
+            source_kind = "http_server_header",
+          },
+        },
+        reason = {
+          code = "unsupported_or_non_apache_product",
+          detail = "Live Server header does not match Apache HTTP Server.",
+        },
+      }
+    end
+
+    if parsed.status == "ambiguous_server_header" then
+      return {
+        identity = {
+          service = service_name,
+          confidence = "low",
+          signals = base_signals,
+          basis = "Observed an ambiguous or multi-server HTTP Server header.",
+        },
+        assessment = {
+          verdict = "unknown",
+          outcome = "inconclusive",
+          confidence = "none",
+          summary = "Live HTTP Server header was ambiguous; release rules were not applied.",
+          observations = {
+            checked_path = path,
+            http_method = method,
+            http_status = res.status,
+            classification = "ambiguous_server_header",
+            source_kind = "http_server_header",
+          },
+        },
+        reason = {
+          code = "ambiguous_server_header",
+          detail = parsed.detail or "Server header could not be unambiguously attributed to one Apache HTTP Server release.",
+        },
+      }
+    end
+
+    if parsed.status == "release_redacted" or parsed.status == "release_incomplete"
+      or parsed.status == "prerelease_or_custom_build" or parsed.status == "malformed_release" then
+      return {
+        identity = {
+          service = service_name,
+          product = parsed.product,
+          confidence = "medium",
+          signals = { "http_status_" .. tostring(res.status), "server_header_apache_product" },
+          basis = "Observed Apache HTTP Server product token without a complete upstream GA major.minor.patch release.",
+        },
+        assessment = {
+          verdict = "unknown",
+          outcome = "inconclusive",
+          confidence = "none",
+          summary = "Apache HTTP Server identified on live response, but release version is redacted, incomplete, prerelease, or malformed (" .. parsed.status .. ").",
+          observations = {
+            checked_path = path,
+            http_method = method,
+            http_status = res.status,
+            classification = parsed.status,
+            product = "Apache HTTP Server",
+            source_kind = "http_server_header",
+          },
+        },
+        reason = {
+          code = parsed.status,
+          detail = "Complete upstream major.minor.patch Apache HTTP Server release was not published in the live Server header.",
+        },
+      }
+    end
+
+    -- Evaluate ONE observed release against ALL Apache HTTP Server rules locally.
+    local batch, merr, engine_used = evaluate_apache_rules(parsed.release, {
+      platform = parsed.platform,
+      backport_risk = parsed.backport_risk,
+    })
+    if not batch then
+      return {
+        identity = {
+          service = service_name,
+          product = "Apache HTTP Server",
+          version = parsed.release,
+          confidence = "medium",
+          signals = { "http_status_" .. tostring(res.status), "server_header_apache_release" },
+          basis = "Observed Apache HTTP Server release token that failed numeric release parsing.",
+        },
+        assessment = {
+          verdict = "unknown",
+          outcome = "inconclusive",
+          confidence = "none",
+          summary = "Observed Apache HTTP Server release could not be parsed under explicit Apache HTTP Server semantics.",
+          observations = {
+            checked_path = path,
+            http_method = method,
+            http_status = res.status,
+            classification = "release_parse_failed",
+            product = "Apache HTTP Server",
+            release = parsed.release,
+            matcher_engine = engine_used,
+          },
+        },
+        reason = {
+          code = "release_parse_failed",
+          detail = tostring(merr or "release parsing failed"),
+        },
+      }
+    end
+
+    local observed_identity = {
+      service = service_name,
+      product = "Apache HTTP Server",
+      version = parsed.release,
+      confidence = parsed.backport_risk and "medium" or "high",
+      signals = {
+        "http_status_" .. tostring(res.status),
+        "server_header_apache_release",
+        parsed.backport_risk and "downstream_vendor_qualifier" or ("platform_" .. parsed.platform),
+      },
+      basis = "Observed Apache HTTP Server " .. parsed.release .. " in live HTTP Server header.",
+    }
+
+    local obs = {
+      checked_path = path,
+      http_method = method,
+      http_status = res.status,
+      product = "Apache HTTP Server",
+      release = parsed.release,
+      branch = batch.release.branch or parsed.branch,
+      branch_class = batch.release.branch_class or "unknown",
+      platform = parsed.platform,
+      source_kind = "http_server_header",
+      matcher_engine = engine_used,
+      rules_evaluated = #batch.results,
+      in_range_count = batch.in_range_count,
+      matched_count = batch.matched_count,
+      unknown_count = batch.unknown_count,
+      backport_risk = parsed.backport_risk,
+    }
+    if parsed.vendor_qualifier then
+      obs.vendor_qualifier = parsed.vendor_qualifier
+    end
+
+    -- Downstream distribution/vendor qualifier: backports cannot be ruled out.
+    if parsed.backport_risk then
+      obs.classification = "vendor_backport_unverified"
+      obs.patch_state = "vendor_backport_unverified"
+      return {
+        identity = observed_identity,
+        assessment = {
+          verdict = "unknown",
+          outcome = "inconclusive",
+          confidence = "none",
+          summary = "Live HTTP Server header reported Apache HTTP Server " .. parsed.release .. " with a downstream distribution/vendor qualifier (" .. tostring(parsed.vendor_qualifier) .. "); vendor backports and extended support cannot be determined from the banner.",
+          observations = obs,
+        },
+        reason = {
+          code = "vendor_backport_unverified",
+          detail = "Downstream distribution packages routinely backport security fixes without changing the upstream base version; no affirmative CVE or EOL finding is emitted.",
+        },
+      }
+    end
+
+    -- Odd development branch (e.g. 2.1.x, 2.3.x).
+    if batch.release.branch_class == "development" then
+      obs.classification = "development_branch"
+      obs.patch_state = "development_branch"
+      return {
+        identity = observed_identity,
+        assessment = {
+          verdict = "unknown",
+          outcome = "inconclusive",
+          confidence = "none",
+          summary = "Live HTTP Server header reported an Apache HTTP Server odd-minor development branch (" .. parsed.release .. "); GA advisory and EOL rules are not applied.",
+          observations = obs,
+        },
+        reason = {
+          code = "development_branch",
+          detail = "Apache HTTP Server odd-minor branches are alpha/beta development trees outside the GA release matrix.",
+        },
+      }
+    end
+
+    local findings = {}
+    local prereq_gated_ids = {}
+    for i = 1, #batch.results do
+      local rm = batch.results[i]
+      local rule = APACHE_RULE_BY_ID[rm.id]
+      if rm.outcome == "matched" and rule then
+        if rule.kind == "lifecycle" then
+          local eol_date = APACHE_EOL_DATES[obs.branch] or "unknown"
+          findings[#findings + 1] = {
+            id = rule.id,
+            title = rule.title,
+            severity = rule.severity,
+            evidence = "Live HTTP " .. method .. " " .. path .. " reported upstream Apache HTTP Server " .. parsed.release .. " (branch " .. obs.branch .. "), which reached upstream end of security support on " .. eol_date .. ". Downstream support is not evaluated.",
+            references = { APACHE_RELEASE_URL, APACHE_EOL_REF_URL },
+            metadata = {
+              schema_version = 1,
+              catalog_condition_id = rule.catalog_condition_id,
+              evidence_class = "lifecycle",
+              decision_scope = "upstream_lifecycle_observation",
+              product = "Apache HTTP Server",
+              release = parsed.release,
+              branch = obs.branch,
+              platform = parsed.platform,
+              source_kind = "http_server_header",
+              patch_state = "upstream_eol_branch",
+              prerequisites_verified = true,
+              release_in_range = true,
+              applicability_state = "upstream_eol_observed",
+              support_tier = "upstream_eol",
+              end_of_support_date = eol_date,
+              exploitation_verified = false,
+              impact_verified = false,
+            },
+          }
+        else
+          findings[#findings + 1] = {
+            id = rule.id,
+            title = rule.title,
+            severity = rule.severity,
+            evidence = "Live HTTP " .. method .. " " .. path .. " reported upstream Apache HTTP Server " .. parsed.release .. ", within vendor-affected range " .. rule.range_label .. " (fixed in " .. rule.fixed_in .. "). Affected-release observation only; runtime impact and exploitation were not verified.",
+            references = { APACHE_SEC_24_URL, "https://nvd.nist.gov/vuln/detail/" .. rule.id },
+            metadata = {
+              schema_version = 1,
+              evidence_class = "affected_release",
+              decision_scope = "affected_release_observation",
+              product = "Apache HTTP Server",
+              release = parsed.release,
+              branch = obs.branch,
+              platform = parsed.platform,
+              source_kind = "http_server_header",
+              advisory_id = rule.id,
+              vendor_severity = rule.vendor_severity,
+              fixed_in = rule.fixed_in,
+              affected_range = rule.range_label,
+              patch_state = "upstream_release_observed",
+              prerequisites_verified = true,
+              release_in_range = true,
+              applicability_state = "affected_release_observed",
+              exploitation_verified = false,
+              impact_verified = false,
+              impact_note = rule.impact_note,
+              cisa_kev = rule.cisa_kev,
+            },
+          }
+        end
+      elseif rm.outcome == "unknown" and rm.in_range then
+        prereq_gated_ids[#prereq_gated_ids + 1] = rm.id
+      end
+    end
+
+    obs.prerequisite_gated_in_range = #prereq_gated_ids
+
+    if #findings > 0 then
+      obs.classification = "affected_release_observed"
+      obs.patch_state = "upstream_release_observed"
+      -- Keep verdict = "unknown" to distinguish affected-release / lifecycle
+      -- observation from verified runtime impact or active exploitation.
+      return {
+        identity = observed_identity,
+        assessment = {
+          verdict = "unknown",
+          outcome = "matched",
+          confidence = "medium",
+          summary = "Live HTTP Server header reported upstream Apache HTTP Server " .. parsed.release .. ", matching " .. tostring(#findings) .. " applicable release rule(s) (" .. tostring(#prereq_gated_ids) .. " conditional rule(s) left unknown). Affected-release observation only; exploitation not verified.",
+          observations = obs,
+        },
+        reason = {
+          code = "affected_release_observed",
+          detail = "Affected upstream release or EOL branch observed on live HTTP response; runtime configuration and exploitation were not verified.",
+        },
+        findings = findings,
+      }
+    end
+
+    if #prereq_gated_ids > 0 then
+      obs.classification = "prerequisites_unverified"
+      obs.patch_state = "upstream_release_observed"
+      return {
+        identity = observed_identity,
+        assessment = {
+          verdict = "unknown",
+          outcome = "inconclusive",
+          confidence = "none",
+          summary = "Live HTTP Server header reported upstream Apache HTTP Server " .. parsed.release .. "; " .. tostring(#prereq_gated_ids) .. " conditional advisory rule(s) are in range but require unverified module, platform, or configuration prerequisites.",
+          observations = obs,
+        },
+        reason = {
+          code = "prerequisites_unverified",
+          detail = "No unconditional core advisory or EOL rule matched; conditional module/platform/configuration prerequisites cannot be verified from one ordinary HTTP response.",
+        },
+      }
+    end
+
+    obs.classification = "no_applicable_match"
+    obs.patch_state = "upstream_release_observed"
+    return {
+      identity = observed_identity,
+      assessment = {
+        verdict = "unknown",
+        outcome = "not_matched",
+        confidence = "high",
+        summary = "Live HTTP Server header reported upstream Apache HTTP Server " .. parsed.release .. "; no applicable Apache HTTP Server advisory or EOL rule in this catalog slice matched.",
+        observations = obs,
+      },
+      reason = {
+        code = "no_applicable_release_rule_matched",
+        detail = "Observed upstream Apache HTTP Server release is outside all applicable advisory and EOL ranges in this catalog slice.",
+      },
+    }
+  end,
+}
+
+return ObservationCore.compose(MODULE_SPEC)
+-- === END MODULE HOOK SPEC ===

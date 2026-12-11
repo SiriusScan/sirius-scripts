@@ -483,6 +483,73 @@
         ]
       }
     },
+    "http-server-release": {
+      "id": "http-server-release",
+      "path": "scribe/http-server-release.lua",
+      "sha256": "21dcca8f5273e36a6d170d3aa0f0f852fd969ee37441b0a6c321e066f9ae693a",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Server Release Advisory and Lifecycle Observer",
+      "description": "Sends one bounded HEAD or GET to derive live HTTP Server identity and release, then evaluates vendor-sourced Apache HTTP Server advisory and upstream EOL rules locally without claiming exploitation.",
+      "cve": [
+        "CVE-2021-41773",
+        "CVE-2021-42013",
+        "CVE-2022-22720",
+        "CVE-2023-38709",
+        "CVE-2024-38476",
+        "CVE-2024-40725",
+        "CVE-2024-42516",
+        "CVE-2026-59685"
+      ],
+      "severity": "critical",
+      "capabilities": [
+        "http.head",
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://httpd.apache.org/security/vulnerabilities_24.html",
+        "https://httpd.apache.org/dev/release.html",
+        "https://endoflife.date/apache-http-server"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          80,
+          443,
+          8080,
+          8443
+        ]
+      },
+      "policy_args": {
+        "path": {
+          "type": "path",
+          "default": "/",
+          "description": "Origin-form HTTP path for the single read-only observation request."
+        },
+        "method": {
+          "type": "enum",
+          "values": [
+            "HEAD",
+            "GET"
+          ],
+          "default": "HEAD",
+          "description": "Ordinary read-only HTTP method for the single observation request."
+        },
+        "dispatch_mode": {
+          "type": "enum",
+          "values": [
+            "permissive",
+            "identity-filtered",
+            "disabled"
+          ],
+          "default": "permissive",
+          "description": "Module dispatch mode."
+        }
+      }
+    },
     "http-sitemap-generator": {
       "id": "http-sitemap-generator",
       "path": "scribe/http-sitemap-generator.lua",
