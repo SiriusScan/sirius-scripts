@@ -409,9 +409,14 @@
       "min_api_version": 1,
       "title": "NemesIIS (CVE-2026-142748) ASP.NET Carrier Probe",
       "description": "Active marker probe and passive classic ASP.NET triage for NemesIIS (CVE-2026-142748) on IIS endpoints.",
-      "cve": ["CVE-2026-142748"],
+      "cve": [
+        "CVE-2026-142748"
+      ],
       "severity": "critical",
-      "capabilities": ["http.get", "tcp.exchange"],
+      "capabilities": [
+        "http.get",
+        "tcp.exchange"
+      ],
       "enabled_by_default": true,
       "references": [
         "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748",
@@ -419,8 +424,17 @@
         "https://www.slcyber.io/research/nemesiis-writeup"
       ],
       "target_hints": {
-        "protocols": ["tcp"],
-        "ports": [80, 443, 8080, 8443, 8530, 8531]
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          80,
+          443,
+          8080,
+          8443,
+          8530,
+          8531
+        ]
       },
       "review": {
         "path": "confidence.stack.score",
@@ -1018,6 +1032,34 @@
         "protocols": [
           "tcp",
           "udp"
+        ]
+      }
+    },
+    "mysql-server-release": {
+      "id": "mysql-server-release",
+      "path": "scribe/mysql-server-release.lua",
+      "sha256": "c5dd4773afa5fd30954c2deab8bfe3473faca24a2a934365d972b6d57fc79088",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Oracle MySQL Server Affected-Release Review",
+      "description": "Reads the cleartext MySQL protocol v10 initial server greeting via tcp.exchange mysql_greeting framing to evaluate upstream Oracle MySQL Server versions (5.5.x, 5.6.x, 5.7.x, 8.0.x, 8.4.x, 9.x, and 26.7.x) against 30 cataloged affected-release review ranges. Rejects MariaDB, Percona, TiDB, cloud-managed variants, distributor backport builds, and prereleases without sending authentication traffic.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
         ]
       }
     }
