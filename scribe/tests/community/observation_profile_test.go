@@ -33,9 +33,10 @@ func TestPublishedObservationProfile(t *testing.T) {
 	ids := []string{
 		"http-auth", "http-apache-server-status", "http-robots-txt", "http-bigip-cookie",
 		"http-cross-domain-policy", "hadoop-datanode-info", "hadoop-tasktracker-info",
-		"http-cors", "http-ls", "hadoop-jobtracker-info",
+		"http-cors", "http-ls", "hadoop-jobtracker-info", "hadoop-namenode-info",
 	}
 	expected := map[string]int{
+		"/dfshealth.jsp":          1,
 		"/jobtracker.jsp":         1,
 		"/":                       4,
 		"/robots.txt":             1,
@@ -88,7 +89,7 @@ func TestPublishedObservationProfile(t *testing.T) {
 		case "/crossdomain.xml":
 			w.Header().Set("Content-Type", "application/xml")
 			fmt.Fprint(w, `<cross-domain-policy><site-control permitted-cross-domain-policies="none"/></cross-domain-policy>`)
-		case "/jobtracker.jsp", "/clientaccesspolicy.xml", "/tasktracker.jsp", "/browseDirectory.jsp":
+		case "/dfshealth.jsp", "/jobtracker.jsp", "/clientaccesspolicy.xml", "/tasktracker.jsp", "/browseDirectory.jsp":
 			http.NotFound(w, r)
 		case "/server-status":
 			w.Header().Set("Content-Type", "text/html")

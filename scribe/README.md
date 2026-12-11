@@ -14,6 +14,7 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [http-cors](http-cors.lua) | Classifies CORS response headers on an ordinary GET or HEAD. A response without CORS headers leaves origin-specific and preflight behavior unresolved. |
 | [http-ls](http-ls.lua) | Identifies common directory index pages and counts entries in the inspected response. Listed files are never fetched. |
 | [hadoop-jobtracker-info](hadoop-jobtracker-info.lua) | Corroborates a legacy JobTracker status page. Reports its version and aggregate section indicators without reading job history. |
+| [hadoop-namenode-info](hadoop-namenode-info.lua) | Reads the legacy NameNode health page. Records version and aggregate storage and node counts without following links to peers. |
 
 When invoking a module with Scribe, set `dispatch_mode` to `identity-filtered` to require matching service or product hints, or to `disabled` to skip before sending. Each module's [fixtures and authoring spec](tests/) document its evidence and limits.
 
