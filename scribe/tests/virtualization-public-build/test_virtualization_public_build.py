@@ -100,6 +100,7 @@ def run_case(
     expect_finding=False,
     expect_release=None,
     expect_end_date=None,
+    expect_published=None,
     expect_phase=None,
     expect_tg_ended=None,
     expect_ext_build=None,
@@ -212,6 +213,8 @@ def run_case(
             assert meta["release"] == expect_release, f"{name}: release={meta['release']}"
         if expect_end_date is not None:
             assert meta["end_of_support_date"] == expect_end_date, f"{name}: end={meta['end_of_support_date']}"
+        if expect_published is not None:
+            assert meta["build_published_date"] == expect_published, f"{name}: published={meta['build_published_date']}"
         if expect_phase is not None:
             assert meta["lifecycle_phase"] == expect_phase, f"{name}: phase={meta['lifecycle_phase']}"
         if expect_tg_ended is not None:
@@ -244,41 +247,57 @@ def main():
     ).encode("utf-8")
 
     cases = [
-        # --- Positive EOL cases ---
+        # --- Positive EOL cases (officially corroborated builds) ---
         ("esxi_7_0_u3w_past_eogs_in_legacy_tg", build_about_xml(version="7.0.3", build="24784741", api_version="7.0.3.0", license_product_version="7.0"),
          dict(expect_outcome="matched", expect_reason="upstream_end_of_security_support_reached", expect_finding=True,
-              expect_release="7.0", expect_end_date="2025-10-02", expect_phase="technical_guidance_no_security_patches",
-              expect_tg_ended=False, expect_ext_build=False)),
+              expect_release="7.0", expect_end_date="2025-10-02", expect_published="2025-07-15",
+              expect_phase="technical_guidance_no_security_patches", expect_tg_ended=False, expect_ext_build=False)),
+        ("esxi_7_0_u1_past_eogs", build_about_xml(version="7.0.1", build="16850804", api_version="7.0.1.0", license_product_version="7.0"),
+         dict(expect_outcome="matched", expect_reason="upstream_end_of_security_support_reached", expect_finding=True,
+              expect_release="7.0", expect_end_date="2025-10-02", expect_published="2020-10-06",
+              expect_phase="technical_guidance_no_security_patches", expect_tg_ended=False, expect_ext_build=False)),
         ("esxi_6_7_p08_eosl", build_about_xml(version="6.7.0", build="20497097", api_version="6.7.3", license_product_version="6.0"),
          dict(expect_outcome="matched", expect_reason="upstream_end_of_security_support_reached", expect_finding=True,
-              expect_release="6.7", expect_end_date="2022-10-15", expect_phase="end_of_service_life",
-              expect_tg_ended=True, expect_ext_build=False)),
-        ("esxi_6_7_extended_support_patch_2025", build_about_xml(version="6.7.0", build="24514018", api_version="6.7.3", license_product_version="6.0"),
+              expect_release="6.7", expect_end_date="2022-10-15", expect_published="2022-10-06",
+              expect_phase="end_of_service_life", expect_tg_ended=True, expect_ext_build=False)),
+        ("esxi_6_7_extended_support_patch_2024", build_about_xml(version="6.7.0", build="23084122", api_version="6.7.3", license_product_version="6.0"),
          dict(expect_outcome="matched", expect_reason="upstream_end_of_security_support_reached", expect_finding=True,
-              expect_release="6.7", expect_end_date="2022-10-15", expect_phase="end_of_service_life",
-              expect_tg_ended=True, expect_ext_build=True)),
+              expect_release="6.7", expect_end_date="2022-10-15", expect_published="2024-03-05",
+              expect_phase="end_of_service_life", expect_tg_ended=True, expect_ext_build=True)),
         ("esxi_6_5_extended_support_patch_2024", build_about_xml(version="6.5.0", build="23084120", api_version="6.5", license_product_version="6.0"),
          dict(expect_outcome="matched", expect_reason="upstream_end_of_security_support_reached", expect_finding=True,
-              expect_release="6.5", expect_end_date="2022-10-15", expect_phase="end_of_service_life",
-              expect_tg_ended=True, expect_ext_build=True)),
+              expect_release="6.5", expect_end_date="2022-10-15", expect_published="2024-03-05",
+              expect_phase="end_of_service_life", expect_tg_ended=True, expect_ext_build=True)),
         ("esxi_6_0_ep25_eosl", build_about_xml(version="6.0.0", build="15517548", api_version="6.0", license_product_version="6.0"),
          dict(expect_outcome="matched", expect_reason="upstream_end_of_security_support_reached", expect_finding=True,
-              expect_release="6.0", expect_end_date="2020-03-12", expect_phase="end_of_service_life",
-              expect_tg_ended=True, expect_ext_build=False)),
-        ("esxi_5_5_u3k_eosl", build_about_xml(version="5.5.0", build="9919047", api_version="5.5", license_product_version="5.0"),
-         dict(expect_outcome="matched", expect_reason="upstream_end_of_security_support_reached", expect_finding=True,
-              expect_release="5.5", expect_end_date="2018-09-19", expect_phase="end_of_service_life",
-              expect_tg_ended=True, expect_ext_build=False)),
+              expect_release="6.0", expect_end_date="2020-03-12", expect_published="2020-02-20",
+              expect_phase="end_of_service_life", expect_tg_ended=True, expect_ext_build=False)),
 
         # --- Explicit negative (supported) cases with forged old target hints ---
         ("esxi_8_0_u3m_supported_despite_forged_target", build_about_xml(version="8.0.3", build="25926933", api_version="8.0.3.0", license_product_version="8.0"),
          dict(product="Forged VMware ESXi 6.5.0 build-4564106", expect_outcome="not_matched", expect_reason="general_support_active", expect_finding=False)),
-        ("esxi_8_0_u3e_free_build_supported", build_about_xml(version="8.0.3", build="24677879", api_version="8.0.3.0", license_product_version="8.0"),
+        ("esxi_8_0_ga_supported", build_about_xml(version="8.0.0", build="20513097", api_version="8.0.0.0", license_product_version="8.0"),
          dict(expect_outcome="not_matched", expect_reason="general_support_active", expect_finding=False)),
         ("esxi_9_0_2_supported", build_about_xml(name="VMware ESX", version="9.0.2.0", build="25148076", api_version="9.0.2.0", license_product_version="9.0"),
          dict(expect_outcome="not_matched", expect_reason="general_support_active", expect_finding=False)),
         ("esxi_9_1_2_supported", build_about_xml(name="VMware ESXi", version="9.1.2.0", build="25946735", api_version="9.1.2.0", license_product_version="9.0"),
          dict(expect_outcome="not_matched", expect_reason="general_support_active", expect_finding=False)),
+
+        # --- Exact build membership & cross-branch / cross-update mismatch controls ---
+        ("cross_branch_7_0_3_with_8_0_ga_build_20513097_rejected", build_about_xml(version="7.0.3", build="20513097", api_version="7.0.3.0", license_product_version="7.0"),
+         dict(expect_outcome="inconclusive", expect_reason="version_build_mismatch")),
+        ("cross_update_7_0_3_with_7_0_1_build_16850804_rejected", build_about_xml(version="7.0.3", build="16850804", api_version="7.0.3.0", license_product_version="7.0"),
+         dict(expect_outcome="inconclusive", expect_reason="version_build_mismatch")),
+        ("non_published_integer_inside_old_7_0_span_rejected", build_about_xml(version="7.0.3", build="20000000", api_version="7.0.3.0", license_product_version="7.0"),
+         dict(expect_outcome="inconclusive", expect_reason="build_not_in_published_catalog")),
+        ("contradictory_api_update_on_7_0_3_rejected", build_about_xml(version="7.0.3", build="24784741", api_version="7.0.1.0", license_product_version="7.0"),
+         dict(expect_outcome="inconclusive", expect_reason="api_version_mismatch")),
+        ("contradictory_api_update_on_6_7_u3_rejected", build_about_xml(version="6.7.0", build="20497097", api_version="6.7.1", license_product_version="6.0"),
+         dict(expect_outcome="inconclusive", expect_reason="api_version_mismatch")),
+        ("contradictory_9_0_patch4_rejected", build_about_xml(name="VMware ESX", version="9.0.2.0200", build="25148076", api_version="9.0.2.0", license_product_version="9.0"),
+         dict(expect_outcome="inconclusive", expect_reason="version_build_mismatch")),
+        ("uncorroborated_5_5_branch_excluded", build_about_xml(version="5.5.0", build="9919047", api_version="5.5", license_product_version="5.0"),
+         dict(expect_outcome="inconclusive", expect_reason="branch_outside_published_catalog")),
 
         # --- Explicit role & forged policy argument controls (ZERO requests) ---
         ("missing_service_role_zero_requests", build_about_xml(),
@@ -307,10 +326,8 @@ def main():
         # --- Ambiguous / forged response & transport controls ---
         ("full_name_mismatch_rejected", build_about_xml(full_name="VMware ESXi 7.0.3 build-99999999"),
          dict(expect_outcome="inconclusive", expect_reason="full_name_mismatch")),
-        ("api_version_mismatch_rejected", build_about_xml(version="7.0.3", api_version="8.0.3.0"),
+        ("api_version_major_minor_mismatch_rejected", build_about_xml(version="7.0.3", api_version="8.0.3.0"),
          dict(expect_outcome="inconclusive", expect_reason="api_version_mismatch")),
-        ("build_outside_published_catalog_rejected", build_about_xml(version="7.0.3", build="99999999"),
-         dict(expect_outcome="inconclusive", expect_reason="build_outside_published_catalog")),
         ("unknown_about_field_rejected", build_about_xml(extra_about_xml="<spoofed>1</spoofed>"),
          dict(expect_outcome="inconclusive", expect_reason="unrecognized_about_field")),
         ("intermediary_proxy_via_header_rejected", build_about_xml(),
