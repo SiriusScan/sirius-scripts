@@ -522,6 +522,84 @@ Checkpoint Transactions: 500</pre></html>`)
 		})
 		runObservationProfile(t, manager, logger, []string{"ms-sql-info"}, conn.LocalAddr())
 	})
+	t.Run("wsdd_UDP", func(t *testing.T) {
+		conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		const devicesProbe = `<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope" xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:wsd="http://schemas.xmlsoap.org/ws/2005/04/discovery"><env:Header><wsd:AppSequence InstanceId="1285624958737" MessageNumber="1" SequenceId="urn:uuid:00000000-0000-4000-8000-000000000001"/><wsa:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</wsa:To><wsa:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</wsa:Action><wsa:MessageID>urn:uuid:00000000-0000-4000-8000-000000000001</wsa:MessageID></env:Header><env:Body><wsd:Probe/></env:Body></env:Envelope>`
+		const wcfProbe = `<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://www.w3.org/2005/08/addressing"><s:Header><a:Action s:mustUnderstand="1">http://docs.oasis-open.org/ws-dd/ns/discovery/2009/01/Probe</a:Action><a:MessageID>urn:uuid:00000000-0000-4000-8000-000000000002</a:MessageID><a:To s:mustUnderstand="1">urn:docs-oasis-open-org:ws-dd:ns:discovery:2009:01</a:To></s:Header><s:Body><Probe xmlns="http://docs.oasis-open.org/ws-dd/ns/discovery/2009/01"><Duration xmlns="http://schemas.microsoft.com/ws/2008/06/discovery">PT20S</Duration></Probe></s:Body></s:Envelope>`
+		const devicesReply = `<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope" xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:wsd="http://schemas.xmlsoap.org/ws/2005/04/discovery"><env:Header><wsa:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/ProbeMatches</wsa:Action><wsa:RelatesTo>urn:uuid:00000000-0000-4000-8000-000000000001</wsa:RelatesTo></env:Header><env:Body><wsd:ProbeMatches><wsd:ProbeMatch><wsa:EndpointReference><wsa:Address>urn:uuid:fixture-dev</wsa:Address></wsa:EndpointReference><wsd:Types>wsd:Device</wsd:Types><wsd:Scopes>ldap:///ou=fixture</wsd:Scopes><wsd:XAddrs>http://fixture.invalid:8080/wsdd</wsd:XAddrs></wsd:ProbeMatch></wsd:ProbeMatches></env:Body></env:Envelope>`
+		const wcfReply = `<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://www.w3.org/2005/08/addressing" xmlns:d="http://docs.oasis-open.org/ws-dd/ns/discovery/2009/01"><s:Header><a:Action>http://docs.oasis-open.org/ws-dd/ns/discovery/2009/01/ProbeMatches</a:Action><a:RelatesTo>urn:uuid:00000000-0000-4000-8000-000000000002</a:RelatesTo></s:Header><s:Body><d:ProbeMatches><d:ProbeMatch><a:EndpointReference><a:Address>urn:uuid:fixture-wcf</a:Address></a:EndpointReference><d:Types>Service</d:Types><d:XAddrs>http://fixture.invalid:8081/wcf</d:XAddrs></d:ProbeMatch></d:ProbeMatches></s:Body></s:Envelope>`
+		type wsddCounts struct{ devices, wcf, unexpected int }
+		done := make(chan wsddCounts, 1)
+		go func() {
+			var packet [1024]byte
+			var counts wsddCounts
+			for {
+				n, peer, err := conn.ReadFromUDP(packet[:])
+				if err != nil {
+					done <- counts
+					return
+				}
+				switch string(packet[:n]) {
+				case devicesProbe:
+					counts.devices++
+					if _, err := conn.WriteToUDP([]byte(devicesReply), peer); err != nil {
+						t.Error(err)
+					}
+				case wcfProbe:
+					counts.wcf++
+					if _, err := conn.WriteToUDP([]byte(wcfReply), peer); err != nil {
+						t.Error(err)
+					}
+				default:
+					counts.unexpected++
+					t.Errorf("unexpected WSDD request %q", string(packet[:n]))
+				}
+			}
+		}()
+		t.Cleanup(func() {
+			conn.Close()
+			if c := <-done; c.devices != 1 || c.wcf != 1 || c.unexpected != 0 {
+				t.Errorf("WSDD received devices=%d wcf=%d unexpected=%d, want 1/1/0", c.devices, c.wcf, c.unexpected)
+			}
+		})
+		runObservationProfile(t, manager, logger, []string{"wsdd-discover"}, conn.LocalAddr())
+	})
+	t.Run("jenkins_UDP", func(t *testing.T) {
+		conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		const reply = `<hudson><version>2.164.1</version><url>http://fixture.invalid/</url><server-id>fixture-id</server-id><slave-port>50000</slave-port></hudson>`
+		done := make(chan int, 1)
+		go func() {
+			var packet [256]byte
+			requests := 0
+			for {
+				n, peer, err := conn.ReadFromUDP(packet[:])
+				if err != nil {
+					done <- requests
+					return
+				}
+				requests++
+				if string(packet[:n]) != "JENKINSUDP" {
+					t.Errorf("unexpected Jenkins UDP request %q", string(packet[:n]))
+				}
+				if _, err := conn.WriteToUDP([]byte(reply), peer); err != nil {
+					t.Error(err)
+				}
+			}
+		}()
+		t.Cleanup(func() {
+			conn.Close()
+			if n := <-done; n != 1 {
+				t.Errorf("Jenkins UDP received %d datagrams, want 1", n)
+			}
+		})
+		runObservationProfile(t, manager, logger, []string{"broadcast-jenkins-discover"}, conn.LocalAddr())
+	})
 	t.Run("Ident_receive_only", func(t *testing.T) {
 		const id = "auth-spoof"
 		module, ok := catalog.Lookup(id)
@@ -566,9 +644,10 @@ Checkpoint Transactions: 500</pre></html>`)
 		}
 	})
 	const redisInfo = "*2\r\n$4\r\nINFO\r\n$6\r\nSERVER\r\n"
+	const weblogicHandshake = "t3 12.1.2\nAS:2048\nHL:19\n\n"
 	t.Run("plaintext_TCP", func(t *testing.T) {
-		runTCPObservationProfile(t, manager, logger, []string{"gopher-ls", "uptime-agent-info", "rsync-list-modules", "redis-info"},
-			map[string]int{"\r\n": 1, "ver\n": 1, "@RSYNCD: 29\n\n": 1, redisInfo: 1}, answerObservationRequest)
+		runTCPObservationProfile(t, manager, logger, []string{"gopher-ls", "uptime-agent-info", "rsync-list-modules", "redis-info", "weblogic-t3-info"},
+			map[string]int{"\r\n": 1, "ver\n": 1, "@RSYNCD: 29\n\n": 1, redisInfo: 1, weblogicHandshake: 1}, answerObservationRequest)
 	})
 	for _, greeting := range []struct {
 		module string
@@ -1575,6 +1654,17 @@ func answerObservationRequest(conn *net.TCPConn) (string, error) {
 		reply = fmt.Sprintf("$%d\r\n%s\r\n", len(serverInfo), serverInfo)
 	case "ver\n":
 		reply = "up.time agent 6.0.0  linux\n"
+	case "t3 12.1.2\n":
+		const tail = "AS:2048\nHL:19\n\n"
+		buf := make([]byte, len(tail))
+		if _, err := io.ReadFull(reader, buf); err != nil {
+			return request, err
+		}
+		request += string(buf)
+		if string(buf) != tail {
+			return request, fmt.Errorf("unexpected WebLogic T3 handshake %q", request)
+		}
+		reply = "HELO:12.2.1.3.0.false\n"
 	default:
 		return request, fmt.Errorf("unexpected TCP request %q", request)
 	}

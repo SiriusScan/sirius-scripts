@@ -1039,6 +1039,29 @@ local function make_context(cfg, target, args, mode)
     return { ok = true, data = data }
   end
 
+  local function fixed_udp_request(payload, max_cap, label)
+    require_cap("udp.exchange")
+    if target.protocol ~= "udp" or not is_integer(target.port) or target.port < 1 or target.tls == true then
+      error(label .. " requires an explicit plaintext UDP endpoint")
+    end
+    if not consume_budget() then
+      return { ok = false, error_code = "request_budget_exceeded" }
+    end
+    local read_cap = math.min(limits.max_read_bytes, max_cap)
+    local ok, response = pcall(sirius.call, "udp.exchange", payload, read_cap)
+    if not ok or type(response) ~= "table" or type(response.data) ~= "string" then
+      io_state.requests_failed = io_state.requests_failed + 1
+      return { ok = false, error_code = "transport_error" }
+    end
+    io_state.requests_succeeded = io_state.requests_succeeded + 1
+    local data = response.data
+    io_state.bytes_received = io_state.bytes_received + #data
+    if response.truncated == true or #data > read_cap then
+      return { ok = false, error_code = "response_incomplete" }
+    end
+    return { ok = true, data = data }
+  end
+
   local target_copy = {
     host = target.host,
     confidence = target.confidence,
@@ -1107,6 +1130,44 @@ local function make_context(cfg, target, args, mode)
     redis_server_info = function()
       -- A nonempty INFO Server section ends in CRLF before the bulk terminator.
       return fixed_tcp_request("*2\r\n$4\r\nINFO\r\n$6\r\nSERVER\r\n", "\r\n\r\n")
+    end,
+    weblogic_t3_handshake = function(...)
+      if select("#", ...) ~= 0 then
+        error("WebLogic T3 handshake observation takes no arguments")
+      end
+      return fixed_tcp_request("t3 12.1.2\nAS:2048\nHL:19\n\n", "\n")
+    end,
+    weblogic_t3_echo_check = function(...)
+      if select("#", ...) ~= 0 then
+        error("WebLogic T3 echo-check observation takes no arguments")
+      end
+      return fixed_tcp_request("t3 11.1.2\nAS:2048\nHL:19\n\n", "\n")
+    end,
+    wsdd_probe_devices = function(...)
+      if select("#", ...) ~= 0 then
+        error("WS-Discovery device probe takes no arguments")
+      end
+      return fixed_udp_request(
+        [=[<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope" xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:wsd="http://schemas.xmlsoap.org/ws/2005/04/discovery"><env:Header><wsd:AppSequence InstanceId="1285624958737" MessageNumber="1" SequenceId="urn:uuid:00000000-0000-4000-8000-000000000001"/><wsa:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</wsa:To><wsa:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</wsa:Action><wsa:MessageID>urn:uuid:00000000-0000-4000-8000-000000000001</wsa:MessageID></env:Header><env:Body><wsd:Probe/></env:Body></env:Envelope>]=],
+        16384,
+        "WS-Discovery observation"
+      )
+    end,
+    wsdd_probe_wcf_services = function(...)
+      if select("#", ...) ~= 0 then
+        error("WS-Discovery WCF probe takes no arguments")
+      end
+      return fixed_udp_request(
+        [=[<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://www.w3.org/2005/08/addressing"><s:Header><a:Action s:mustUnderstand="1">http://docs.oasis-open.org/ws-dd/ns/discovery/2009/01/Probe</a:Action><a:MessageID>urn:uuid:00000000-0000-4000-8000-000000000002</a:MessageID><a:To s:mustUnderstand="1">urn:docs-oasis-open-org:ws-dd:ns:discovery:2009:01</a:To></s:Header><s:Body><Probe xmlns="http://docs.oasis-open.org/ws-dd/ns/discovery/2009/01"><Duration xmlns="http://schemas.microsoft.com/ws/2008/06/discovery">PT20S</Duration></Probe></s:Body></s:Envelope>]=],
+        16384,
+        "WS-Discovery observation"
+      )
+    end,
+    jenkins_udp_discovery = function(...)
+      if select("#", ...) ~= 0 then
+        error("Jenkins UDP discovery observation takes no arguments")
+      end
+      return fixed_udp_request("JENKINSUDP", 4096, "Jenkins UDP discovery observation")
     end,
     sanitize_text = function(raw, max_len)
       local cap = max_len or limits.max_string_bytes

@@ -48,7 +48,7 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [upnp-info](upnp-info.lua) | Reads the public device description at `/rootDesc.xml` and reports its declared UPnP specification major and minor numbers. |
 | [http-wordpress-enum](http-wordpress-enum.lua) | Counts script and stylesheet references to conventional WordPress plugin and theme paths in the root HTML. The counts describe references on that page. |
 
-The plaintext TCP observations each open one connection to the selected endpoint.
+The plaintext TCP observations each open one connection to the selected endpoint, except `weblogic-t3-info`, which opens a second connection when checking a `12.1.2` or `12.1.2.0` response for version echoing.
 
 | Module | Evidence and interpretation |
 | --- | --- |
@@ -59,10 +59,17 @@ The plaintext TCP observations each open one connection to the selected endpoint
 | [redis-info](redis-info.lua) | Reads the numeric `redis_version` declaration from an INFO SERVER reply. Compatible servers can advertise a Redis compatibility version in this field. |
 | [rsync-list-modules](rsync-list-modules.lua) | Counts listing-shaped rows in the public rsync daemon menu. A welcome-message row can count when its formatting matches a listing row. |
 | [uptime-agent-info](uptime-agent-info.lua) | Sends the Uptime agent’s `ver` command and reads its public version line. |
+| [weblogic-t3-info](weblogic-t3-info.lua) | Sends the WebLogic T3 text handshake on plaintext TCP with an echo check for `12.1.2` candidates, reporting T3 response codes and validated server versions. |
 
 Select `scribe:auth-spoof` explicitly. Community publishes the endpoint port, protocol, module ID, and outcome in Scribe tool-execution metadata under `endpoint_observations`. A valid reply adds `observations.pre_query_reply_observed: true`. Inconclusive results omit the field. Metadata includes `endpoint_observations_truncated: true` if the scanner drops entries beyond the 128-per-host cap. The output contains no reply port pair, account name, or raw reply. See the [module notes](tests/auth-spoof/README.md).
 
-[ms-sql-info](ms-sql-info.lua) sends one unicast UDP request for the SQL Browser default instance. It reports the Browser-declared instance version. The [module notes](tests/ms-sql-info/README.md) describe supported response formats and the IPv4 subnet prefix option.
+The unicast UDP observations send fixed payloads to the selected plaintext UDP endpoint and omit raw advertised locations and instance identifiers.
+
+| Module | Evidence and interpretation |
+| --- | --- |
+| [broadcast-jenkins-discover](broadcast-jenkins-discover.lua) | Sends one fixed `JENKINSUDP` datagram and reports the validated version and optional `agent_port` from a complete `<hudson>` document. See the [module notes](tests/broadcast-jenkins-discover/README.md). |
+| [ms-sql-info](ms-sql-info.lua) | Sends one unicast UDP request for the SQL Browser default instance and reports the Browser-declared instance version. See the [module notes](tests/ms-sql-info/README.md) for supported response formats and the IPv4 subnet prefix option. |
+| [wsdd-discover](wsdd-discover.lua) | Sends directed WS-Discovery 2005/04 device and 2009/01 WCF probes and reports correlated `ProbeMatch` counts and field-presence booleans. See the [module notes](tests/wsdd-discover/README.md). |
 
 [clock-skew](clock-skew.lua) summarizes the offsets emitted by already-selected `http-date` and `ssl-date` contributors. With no paired samples the host result is inconclusive. The [module notes](tests/clock-skew/README.md) describe the timing source and calculations.
 
@@ -130,7 +137,7 @@ The [native port ledger](porting.csv) covers the 251 NSE originals added in this
 
 ## Community profile verification
 
-From this checkout, run the fixture against a Community app-scanner checkout with host and scan Scribe observations and the startup loaders documented above. It admits explicit module selections and verifies requests against loopback HTTP, plaintext TCP, and SQL Browser UDP fixtures. Saved Nmap XML exercises host port membership, paired clocks, SMB2 uptime, SNMP engine boots, and traceroute hops. Synthetic DNS answers exercise target preparation. Scanner startup cases cover pinned synthetic Country and ASN databases, IPv4 membership and absence in a structurally valid Tor test snapshot, snapshots outside their validity window, IPv4 and IPv6 RIR attribution, and missing or rejected inputs. The saved crt.sh cases verify hostname and subject binding, including global scans, mismatches, and an observed zero from an empty response. The Ident loopback checks that the client sends zero application bytes with both unsolicited and empty responses.
+From this checkout, run the fixture against a Community app-scanner checkout with host and scan Scribe observations and the startup loaders documented above. It admits explicit module selections and verifies requests against loopback HTTP, plaintext TCP (including WebLogic T3 negotiation), SQL Browser UDP, directed WS-Discovery UDP, and legacy Jenkins UDP discovery fixtures. Saved Nmap XML exercises host port membership, paired clocks, SMB2 uptime, SNMP engine boots, and traceroute hops. Synthetic DNS answers exercise target preparation. Scanner startup cases cover pinned synthetic Country and ASN databases, IPv4 membership and absence in a structurally valid Tor test snapshot, snapshots outside their validity window, IPv4 and IPv6 RIR attribution, and missing or rejected inputs. The saved crt.sh cases verify hostname and subject binding, including global scans, mismatches, and an observed zero from an empty response. The Ident loopback checks that the client sends zero application bytes with both unsolicited and empty responses.
 
 The scan-scoped cases schedule two documentation IPs through the network worker with a mocked Nmap call. They check completion metadata for full, partial, and missing measurements and verify saved XML counts for duplicates, an empty report, and matching global or subject-scoped jobs. Jobs with different scopes receive no counts. These cases check that the observation payloads omit raw IPs, MACs, names, and paths, and that the runs create zero vulnerability records. Scan state and inventory submissions use fakes, and the local database socket is intentionally unused.
 
