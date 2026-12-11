@@ -535,6 +535,24 @@
         ]
       }
     },
+    "ssl-cert-intaddr": {
+      "id": "ssl-cert-intaddr",
+      "path": "scribe/ssl-cert-intaddr.lua",
+      "sha256": "692651ca2a97fd19b517e924a8f58efca4b25c9edbc2127a88e3627536311c7e",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Leaf Certificate RFC1918 IPv4 Name Observer",
+      "description": "Counts complete RFC1918 IPv4 literals in named leaf subject and issuer attributes supplied by the HTTP host. Missing certificate metadata is inconclusive.",
+      "capabilities": [
+        "http.head"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "unusual-port": {
       "id": "unusual-port",
       "path": "scribe/unusual-port.lua",

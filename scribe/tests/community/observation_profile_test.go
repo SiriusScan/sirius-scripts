@@ -38,14 +38,14 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"http-methods", "http-internal-ip-disclosure", "http-webdav-scan",
 		"http-apache-negotiation", "http-referer-checker", "flume-master-info", "http-auth-finder",
 		"http-devframework", "unusual-port", "smtp-strangeport", "http-errors", "http-comments-displayer",
-		"http-gitweb-projects-enum", "cups-info", "http-sitemap-generator",
+		"http-gitweb-projects-enum", "cups-info", "http-sitemap-generator", "ssl-cert-intaddr",
 	}
 	expected := map[string]int{
 		"GET /master.jsp":             1,
 		"GET /dfshealth.jsp":          1,
 		"GET /jobtracker.jsp":         1,
 		"GET /":                       10,
-		"HEAD /":                      4,
+		"HEAD /":                      5,
 		"GET /robots.txt":             1,
 		"GET /server-status":          1,
 		"GET /crossdomain.xml":        1,

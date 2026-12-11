@@ -30,6 +30,7 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [http-comments-displayer](http-comments-displayer.lua) | Counts complete HTML markup comments in the first 16 KiB returned by GET `/`. A partial count is a lower bound. Comment text stays private. |
 | [cups-info](cups-info.lua) | Counts idle, processing, stopped and unknown queues on the first English CUPS printer listing page. A recognized empty listing reports zero. |
 | [http-sitemap-generator](http-sitemap-generator.lua) | Counts declared URL or child-sitemap entries in the first 16 KiB of `/sitemap.xml`. Counts from truncated documents are lower bounds. Listed URLs are never fetched. |
+| [ssl-cert-intaddr](ssl-cert-intaddr.lua) | Counts named leaf subject and issuer attributes whose entire value is an RFC1918 IPv4 literal. The draft scanner supplies the certificate on HTTPS. Stock CLI responses omit it and yield an inconclusive result. |
 | [http-gitweb-projects-enum](http-gitweb-projects-enum.lua) | Counts project rows on a corroborated Gitweb root index. A truncated page can supply a lower bound. Repository and owner details are omitted. |
 
 The following modules compare existing endpoint facts and send zero requests.

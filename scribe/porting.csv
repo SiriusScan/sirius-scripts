@@ -223,7 +223,7 @@ snmp-win32-software,retained/nse/snmp-win32-software.nse,separate profile,,Usefu
 snmp-win32-users,retained/nse/snmp-win32-users.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
 socks-open-proxy,retained/nse/socks-open-proxy.nse,scope review,,Original establishes forwarding. A greeting is insufficient.
 ssh-auth-methods,retained/nse/ssh-auth-methods.nse,separate profile,,Starts SSH user authentication even to enumerate methods. Transport-only SSH checks can run separately.
-ssl-cert-intaddr,nse/ssl-cert-intaddr.nse,protocol review,,Review TLS handshake and certificate evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+ssl-cert-intaddr,nse/ssl-cert-intaddr.nse,native observation,scribe/ssl-cert-intaddr.lua,Counts complete RFC1918 IPv4 literals in named leaf subject and issuer attributes supplied by the HTTP host. Missing certificate metadata is inconclusive.
 ssl-enum-ciphers,nse/ssl-enum-ciphers.nse,protocol review,,Review TLS handshake and certificate evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 targets-asn,retained/nse/targets-asn.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
 targets-ipv6-eui64,retained/nse/targets-ipv6-eui64.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
