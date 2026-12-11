@@ -22,7 +22,8 @@ host provides TLS verification, connection pooling, deadlines and body limits.
 A module that only interprets supplied endpoint facts can set `transport = "any"`
 and `capabilities = {}`. The composer then matches TCP and UDP. The shared core
 requires a zero request budget for this mode and rejects network capability declarations.
-Its usual endpoint-state and dispatch checks still apply.
+Set the transport to TCP or UDP when a zero-request comparison only applies
+to one protocol. The usual endpoint-state and dispatch checks still apply.
 
 Choose `default_mode = "permissive"` for production observations so that an
 unknown service or a nonstandard port remains eligible. Declare transport as
@@ -57,6 +58,8 @@ semantics. Both expose status, a bounded body slice, truncation state and
 case-insensitive header access. Use `header_truncated(name)` when a complete
 field is required. Response slicing limits how much the hook examines. The
 host HTTP client's response-size limit governs bytes read from the network.
+Request budgets count calls to the host. Its HTTP transport can replay an
+idempotent request when a reused connection breaks.
 
 Return `identity` with observed signals, `assessment` with an explicit verdict,
 outcome and confidence, and `reason` when evidence is inconclusive. Output

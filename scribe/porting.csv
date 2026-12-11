@@ -89,14 +89,14 @@ http-apache-server-status,nse/http-apache-server-status.nse,native observation,s
 http-auth,nse/http-auth.nse,native observation,scribe/http-auth.lua,Advertised authentication challenges on one response.
 http-auth-finder,retained/nse/http-auth-finder.nse,native observation,scribe/http-auth-finder.lua,Root-page password-form counts and HTTP challenge presence. The page is never crawled and forms are never submitted.
 http-bigip-cookie,nse/http-bigip-cookie.nse,native observation,scribe/http-bigip-cookie.lua,Persistence cookie format and address scope counts. Backend endpoints are omitted.
-http-comments-displayer,retained/nse/http-comments-displayer.nse,scope review,,Original outputs page comments. Define the purpose of a count-only or redacted observation before porting.
+http-comments-displayer,retained/nse/http-comments-displayer.nse,native observation,scribe/http-comments-displayer.lua,Counts complete HTML markup comments in the root page. Reports a lower bound for partial scans and omits comment contents.
 http-cors,nse/http-cors.nse,native observation,scribe/http-cors.lua,CORS headers from an ordinary response. Preflight behavior is outside the native observation.
 http-cross-domain-policy,retained/nse/http-cross-domain-policy.nse,native observation,scribe/http-cross-domain-policy.lua,"Declared legacy browser policies from two documents, without third-party lookup."
 http-csrf,retained/nse/http-csrf.nse,scope review,,Form markup alone cannot prove how a server enforces request integrity.
 http-devframework,retained/nse/http-devframework.nse,native observation,scribe/http-devframework.lua,Self-declared generator families in root-page HTML metadata. No fingerprint callbacks or extra paths.
 http-dombased-xss,retained/nse/http-dombased-xss.nse,scope review,,Client-side pattern matching alone cannot establish whether untrusted input reaches an executable context.
 http-drupal-enum,retained/nse/http-drupal-enum.nse,scope review,,"Original enumerates components, which exceeds a single-page product observation."
-http-errors,retained/nse/http-errors.nse,scope review,,Original crawls pages to collect errors. A response status alone has different coverage.
+http-errors,retained/nse/http-errors.nse,native observation,scribe/http-errors.lua,Records the status and class of one GET of the root resource. Other paths and application errors encoded in a 200 response are outside its scope.
 http-gitweb-projects-enum,retained/nse/http-gitweb-projects-enum.nse,scope review,,"Original lists repositories, owners and descriptions. Determine whether an index-presence observation is sufficient."
 http-google-malware,retained/nse/http-google-malware.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 http-grep,retained/nse/http-grep.nse,scope review,,Original performs operator-defined text search across crawled pages.
@@ -210,7 +210,7 @@ smb-system-info,retained/nse/smb-system-info.nse,separate profile,,"Starts a nam
 smb2-vuln-uptime,retained/nse/smb2-vuln-uptime.nse,scope review,,Uptime alone cannot establish installed patches.
 smtp-ntlm-info,retained/nse/smtp-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
 smtp-open-relay,retained/nse/smtp-open-relay.nse,scope review,,Original tests message handling across endpoints. A greeting is insufficient.
-smtp-strangeport,nse/smtp-strangeport.nse,protocol review,,Review SMTP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+smtp-strangeport,nse/smtp-strangeport.nse,native observation,scribe/smtp-strangeport.lua,Compares a supplied SMTP-family service label against the three conventional mail ports on open TCP. Sends zero requests.
 sniffer-detect,retained/nse/sniffer-detect.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
 snmp-info,nse/snmp-info.nse,protocol review,,Review SNMP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 snmp-interfaces,retained/nse/snmp-interfaces.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.

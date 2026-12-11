@@ -37,13 +37,13 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"hbase-master-info", "hbase-region-info", "hadoop-secondary-namenode-info",
 		"http-methods", "http-internal-ip-disclosure", "http-webdav-scan",
 		"http-apache-negotiation", "http-referer-checker", "flume-master-info", "http-auth-finder",
-		"http-devframework", "unusual-port",
+		"http-devframework", "unusual-port", "smtp-strangeport", "http-errors", "http-comments-displayer",
 	}
 	expected := map[string]int{
 		"GET /master.jsp":             1,
 		"GET /dfshealth.jsp":          1,
 		"GET /jobtracker.jsp":         1,
-		"GET /":                       7,
+		"GET /":                       9,
 		"HEAD /":                      4,
 		"GET /robots.txt":             1,
 		"GET /server-status":          1,

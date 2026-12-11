@@ -512,7 +512,10 @@ local function validate_spec(spec)
         error("unknown observation limit: " .. tostring(k))
       end
       local minimum = 1
-      if k == "max_requests" and spec.transport == "any" then minimum, ceiling = 0, 0 end
+      if k == "max_requests" and #cap_list == 0 then
+        minimum = 0
+        if spec.transport == "any" then ceiling = 0 end
+      end
       if not is_integer(v) or v < minimum or v > ceiling then
         error("limit '" .. k .. "' must be an integer in " .. minimum .. ".." .. ceiling)
       end
@@ -755,7 +758,7 @@ local function evaluate_dispatch(cfg, target, args)
         allow = false,
         mode = mode,
         code = "identity_mismatch",
-        detail = "Supplied service '" .. sanitize_text(service, 64) .. "' does not match declared identity filter.",
+        detail = "Supplied service does not match the declared identity filter.",
       }
     end
     if has_products and known_product and not product_matched then
@@ -763,7 +766,7 @@ local function evaluate_dispatch(cfg, target, args)
         allow = false,
         mode = mode,
         code = "identity_mismatch",
-        detail = "Supplied product '" .. sanitize_text(product, 64) .. "' does not match declared identity filter.",
+        detail = "Supplied product does not match the declared identity filter.",
       }
     end
     if cfg.identity.require_service and not service_matched then

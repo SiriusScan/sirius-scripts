@@ -1,6 +1,6 @@
 # Scribe
 
-Native Sirius modules live directly in this directory. The following HTTP observations use the [shared authoring template](authoring/README.md). All requests are credential-free and stay on the selected endpoint. The cross-domain policy module reads up to two documents. Each other module below sends at most one request. Their default dispatch mode includes endpoints with missing or conflicting service labels and endpoints on nonstandard ports.
+Native Sirius modules live directly in this directory. The following HTTP observations use the [shared authoring template](authoring/README.md). All requests are credential-free and stay on the selected endpoint. The cross-domain policy module can request two documents. Each other HTTP observation makes at most one GET or HEAD call. The host HTTP transport can retry a request if a reused connection drops. Their default dispatch mode includes endpoints with missing or conflicting service labels and endpoints on nonstandard ports.
 
 | Module | Evidence and interpretation |
 | --- | --- |
@@ -26,12 +26,15 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [flume-master-info](flume-master-info.lua) | Identifies the legacy Apache Flume Master role from `/flumemaster.jsp`. Reports the numeric version when available. Environment and configuration pages stay outside its scope. |
 | [http-auth-finder](http-auth-finder.lua) | Counts forms with password inputs on GET `/` and records whether a 401 or 407 includes a challenge. Login, registration and reset forms can all contain password inputs. |
 | [http-devframework](http-devframework.lua) | Records recognized software families named by a generator declaration in the root page’s HTML head. Versions are omitted and runtime identity stays unconfirmed. |
+| [http-errors](http-errors.lua) | Records the HTTP status and class of the root resource. A 4xx or 5xx on GET `/` records an HTTP error at that resource. |
+| [http-comments-displayer](http-comments-displayer.lua) | Counts complete HTML markup comments in the first 16 KiB returned by GET `/`. A partial count is a lower bound. Comment text stays private. |
 
-The following module compares existing endpoint facts and sends zero requests.
+The following modules compare existing endpoint facts and send zero requests.
 
 | Module | Evidence and interpretation |
 | --- | --- |
 | [unusual-port](unusual-port.lua) | Compares a supplied service label with a versioned map of 29 TCP and 10 UDP ports. A recognized service and a supplied confidence of at least 0.7 are required for a match or difference. An unmapped port, unknown label or missing score is inconclusive. The draft Community runner supplies no measurement confidence. |
+| [smtp-strangeport](smtp-strangeport.lua) | Reports whether a supplied SMTP-family label on open TCP uses port 25, 465 or 587. This comparison describes the caller’s label. It does not establish that SMTP is running. |
 
 When invoking a module with Scribe, set `dispatch_mode` to `identity-filtered` to require matching service or product hints, or to `disabled` to skip before sending. Each module's [fixtures and authoring spec](tests/) document its evidence and limits.
 
