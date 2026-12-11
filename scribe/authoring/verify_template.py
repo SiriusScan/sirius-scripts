@@ -664,6 +664,28 @@ local MODULE_SPEC = {
                       and expected_error in recs[0].get("error", "") and http_srv.get_count() == 0,
                       "reject an incompatible " + label + " before contacting the endpoint")
 
+            # Stock CLIs omit optional embedder fields. Check the adapter with a
+            # representative host response, including a prefix shorter than its cap.
+            view_assertions = """
+local limits = { max_read_bytes = 4 }
+local tls = { subject = string.rep("s", 2048), issuer = string.rep("i", 2049) }
+local view = build_http_view({ status = 200, body = "abc", truncated = true, tls = tls }, limits)
+local subject, state = view.certificate_name("subject")
+assert(subject == tls.subject and state == "complete")
+local issuer, issuer_state = view.certificate_name("issuer")
+assert(issuer == nil and issuer_state == "oversized")
+assert(view.body_truncated and view.body_slice == "abc")
+local http = build_http_view({ status = 200, body = "abc" }, limits)
+local absent, absent_state = http.certificate_name("subject")
+assert(absent == nil and absent_state == "unavailable")
+assert(not http.body_truncated)
+"""
+            view_fixture = write_fixture("http-view.lua", view_assertions + fact_spec)
+            rc, recs, _ = run_scribe(scribe_cli, ["--script", str(view_fixture), "--dialect", "sirius",
+                                                  *endpoint, "--protocol", "tcp"])
+            check("http-host-metadata", rc == 0 and recs[0]["status"] == "completed",
+                  "preserve host truncation and expose only complete bounded certificate names")
+
             # --- 5. Guardrail & clear-failure fixtures ---
             bad_post = write_fixture(
                 "bad-post.lua",

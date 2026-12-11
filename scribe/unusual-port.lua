@@ -879,7 +879,7 @@ local function build_http_view(response, limits)
   local raw_headers = type(response.headers) == "table" and response.headers or {}
   local raw_body = type(response.body) == "string" and response.body or ""
   local body_bytes = #raw_body
-  local body_truncated = body_bytes > limits.max_read_bytes
+  local body_truncated = response.truncated == true or body_bytes > limits.max_read_bytes
   local body_slice = body_truncated and raw_body:sub(1, limits.max_read_bytes) or raw_body
 
   -- The HTTP capability already canonicalizes keys to lowercase. Most hooks read
@@ -894,6 +894,16 @@ local function build_http_view(response, limits)
     body_bytes = body_bytes,
     body_truncated = body_truncated,
     body_slice = body_slice,
+    certificate_name = function(field)
+      if field ~= "subject" and field ~= "issuer" then return nil, "unavailable" end
+      local tls = response.tls
+      if type(tls) ~= "table" or type(tls[field]) ~= "string" then
+        return nil, "unavailable"
+      end
+      local name = tls[field]
+      if #name > 2048 then return nil, "oversized" end
+      return name, "complete"
+    end,
     has_header = function(name)
       local entries = values(name)
       return entries ~= nil and #entries > 0

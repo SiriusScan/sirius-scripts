@@ -131,7 +131,7 @@ class SyntheticHTTPServer:
             if path == "/malformed-non-utf8":
                 raw_resp = (
                     b"HTTP/1.1 200 OK\r\n"
-                    b"Access-Control-Allow-Origin: https://bad\xff\xfe.example\r\n"
+                    b"Access-Control-Allow-Origin: https://invalid-origin-sentinel\xff\xfe.example\r\n"
                     b"Content-Length: 2\r\n"
                     b"Connection: close\r\n\r\n"
                     + (b"" if method == "HEAD" else b"ok")
@@ -571,7 +571,7 @@ class HttpCorsScribeTest(unittest.TestCase):
         rec_u, stdout_u, conns_u, reqs_u = self.run_against_fixture("/malformed-non-utf8")
         self.assertEqual(conns_u, 1)
         self.assert_passive_request_hygiene(reqs_u, "GET")
-        self.assert_inventory_and_privacy(rec_u, stdout_u, ["bad", ".example"])
+        self.assert_inventory_and_privacy(rec_u, stdout_u, ["invalid-origin-sentinel", ".example"])
         self.assertEqual(rec_u["output"]["data"]["assessment"]["outcome"], "unavailable")
         self.assertEqual(rec_u["output"]["data"]["io"]["requests_failed"], 1)
         self.assertEqual(self.extract_obs(rec_u)["cors_state"], "request_failed")

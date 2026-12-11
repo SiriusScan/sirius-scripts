@@ -61,6 +61,14 @@ host HTTP client's response-size limit governs bytes read from the network.
 Request budgets count calls to the host. Its HTTP transport can replay an
 idempotent request when a reused connection breaks.
 
+On hosts that return TLS metadata, `response.certificate_name("subject")` and
+`response.certificate_name("issuer")` expose the negotiated leaf certificate’s
+distinguished names for local classification. The second return value is
+`complete` for a string of at most 2048 bytes, `oversized` for a longer
+field, or `unavailable` when the host omitted it. The latter two return
+`nil` as the value. Keep raw names out of module output. Body truncation
+includes both the host’s truncation flag and the per-module read limit.
+
 Return `identity` with observed signals, `assessment` with an explicit verdict,
 outcome and confidence, and `reason` when evidence is inconclusive. Output
 contains the supplied identity separately, including a positive supplied score
