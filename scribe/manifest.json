@@ -447,6 +447,49 @@
         ]
       }
     },
+    "http-proxy-release": {
+      "id": "http-proxy-release",
+      "path": "scribe/http-proxy-release.lua",
+      "sha256": "770d854fc002a68ca778dfe6da43dca6dab6014c90aeab0a5b3ec00c9c5c254d",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP proxy upstream release lifecycle",
+      "description": "Evaluates Squid and HAProxy upstream security support from one attributable selected-origin response.",
+      "severity": "medium",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.haproxy.org/#down",
+        "https://www.squid-cache.org/Versions/"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "services": [
+          "http-proxy",
+          "https-proxy",
+          "http",
+          "https",
+          "ssl/http",
+          "ssl/http-proxy"
+        ]
+      },
+      "policy_args": {
+        "proxy_role": {
+          "type": "enum",
+          "values": [
+            "forward-proxy",
+            "reverse-proxy"
+          ]
+        },
+        "proxy_release_header": {
+          "type": "identifier"
+        }
+      }
+    },
     "http-referer-checker": {
       "id": "http-referer-checker",
       "path": "scribe/http-referer-checker.lua",
