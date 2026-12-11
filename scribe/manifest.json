@@ -1107,6 +1107,89 @@
           "tcp"
         ]
       }
+    },
+    "cleartext-services": {
+      "id": "cleartext-services",
+      "path": "scribe/cleartext-services.lua",
+      "sha256": "05543ef0b85a8620233860e445fa514035f6bf31476a5b9f896e8e5de802e794",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Legacy Cleartext Services Policy",
+      "description": "Evaluates unencrypted Telnet, rexecd, and XDMCP protocol posture using bounded, zero-credential probes without retaining raw banners, usernames, or hostnames.",
+      "capabilities": [
+        "net.legacy_probe"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "service": {
+          "type": "enum",
+          "values": [
+            "telnet",
+            "rexec",
+            "xdmcp"
+          ]
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp",
+          "udp"
+        ]
+      }
+    },
+    "ntp-mdns-exposure": {
+      "id": "ntp-mdns-exposure",
+      "path": "scribe/ntp-mdns-exposure.lua",
+      "sha256": "05751710a3c7f0af5ec3d40034c2dd32686b6511006852d1babbbf831887c1d6",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "NTP Mode 6 and Routed mDNS Exposure Policy",
+      "description": "Evaluates unauthenticated NTP mode 6 control replies and unicast mDNS responses across a confirmed routed boundary without retaining NTP control variable values, mDNS record names, or hostnames.",
+      "capabilities": [
+        "net.legacy_probe"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "service": {
+          "type": "enum",
+          "values": [
+            "ntp_mode6",
+            "mdns_routed"
+          ]
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "outside_local_segment": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "udp"
+        ]
+      }
     }
   }
 }
