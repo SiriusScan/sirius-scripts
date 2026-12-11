@@ -322,7 +322,7 @@
     "http-cross-domain": {
       "id": "http-cross-domain",
       "path": "scribe/http-cross-domain.lua",
-      "sha256": "7c8fe3117335406edbf81df9614e6fe2c382b7fe4d8fbefd40a0d310515391e9",
+      "sha256": "63a75f1db81a45a6d5ae3d6112eda57730055f860be34366e494ff602c56783a",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Cross-Domain Policy Assessment",
@@ -337,37 +337,26 @@
         ]
       },
       "policy_args": {
-        "type": "object",
-        "description": "Restrictive deployment policy passed as args.policy. Without it the module is inventory-only and emits no findings.",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Named deployment policy identifier recorded as policy_id in finding metadata."
-          },
-          "vantage_class": {
-            "type": "string",
-            "enum": [
-              "internal",
-              "external",
-              "loopback"
-            ],
-            "description": "Vantage class the policy was evaluated from, recorded in finding metadata."
-          },
-          "require_no_wildcard_origins": {
-            "type": "boolean",
-            "description": "Must be true for effective wildcard grants to emit findings."
-          }
+        "policy_id": {
+          "type": "identifier"
         },
-        "required": [
-          "id",
-          "vantage_class"
-        ]
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "require_no_wildcard_origins": {
+          "type": "boolean"
+        }
       }
     },
     "http-cross-domain-policy": {
       "id": "http-cross-domain-policy",
       "path": "scribe/http-cross-domain-policy.lua",
-      "sha256": "b5095ea28c15fa6c53a61778914af1b6c195cec356e1d1b5451aeea754a7a321",
+      "sha256": "fd4425e4687dda68fc543407739f04e88334dafe3bfb5f52f35c93f32ee4aa5d",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Cross-Domain Policy Collector",

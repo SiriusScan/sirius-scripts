@@ -2564,6 +2564,7 @@ local function validate_crossdomain_policy(parsed_xml)
   local site_control_all_detected = false
   local insecure_transport_allowed = false
   local site_control = nil
+  local site_control_count = 0
   local identity_policy_count = 0
 
   for _, child in ipairs(root.children) do
@@ -2629,7 +2630,7 @@ local function validate_crossdomain_policy(parsed_xml)
         subdomain_wildcard_detected = true
         add_unique_bounded(all_sub_wildcards, seen_doc_sub_wildcards, norm_domain, MAX_RECORDED_WILDCARDS)
       end
-      if wtype == "any" then
+      if norm_domain == "*" and entry.to_ports == nil then
         wildcard_grant_count = wildcard_grant_count + 1
       end
       add_unique_bounded(all_domains, seen_doc_domains, norm_domain, MAX_XML_ELEMENTS)
@@ -2722,6 +2723,7 @@ local function validate_crossdomain_policy(parsed_xml)
           detail = "<site-control> has missing or unrecognized permitted-cross-domain-policies attribute.",
         }
       end
+      site_control_count = site_control_count + 1
       site_control = perm
       if perm == "all" then
         site_control_all_detected = true
@@ -2749,7 +2751,7 @@ local function validate_crossdomain_policy(parsed_xml)
     subdomain_wildcard_detected = subdomain_wildcard_detected,
     wildcard_header_detected = wildcard_header_detected,
     wildcard_port_detected = wildcard_port_detected,
-    wildcard_grant_count = wildcard_grant_count,
+    wildcard_grant_count = (site_control ~= "none" and site_control_count <= 1) and wildcard_grant_count or 0,
     site_control_all_detected = site_control_all_detected,
     insecure_transport_allowed = insecure_transport_allowed,
     site_control = site_control,
@@ -3294,6 +3296,12 @@ local function inspect_policy_document(ctx, path, kind)
     doc.detail = "Validated /clientaccesspolicy.xml policy (" .. tostring(validated.entry_count) .. " domain entry/entries across " .. tostring(validated.policy_count) .. " policy block(s))."
   end
 
+  -- A response-level Flash meta-policy can override the XML grant. Leave
+  -- that grant unconfirmed when present or incomplete.
+  if kind == "crossdomain" and (resp.has_header("x-permitted-cross-domain-policies")
+      or resp.header_truncated("x-permitted-cross-domain-policies")) then
+    validated.wildcard_grant_count = 0
+  end
   return doc, true, false, validated
 end
 

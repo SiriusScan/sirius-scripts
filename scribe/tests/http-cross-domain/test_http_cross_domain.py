@@ -8,7 +8,7 @@ Exercises the actual scribe-cli --dialect sirius binary against loopback
 Covers the two catalog conditions
 SCRIBE-HTTP-CROSS-DOMAIN-FLASH-WILDCARD and
 SCRIBE-HTTP-CROSS-DOMAIN-SILVERLIGHT-WILDCARD: affirmative findings only
-under an explicit restrictive args.policy, inventory-only/unknown without
+under an explicit restrictive profile policy, inventory-only/unknown without
 it, and negatives for scoped domains, commented-out wildcards,
 header-only wildcards, and Silverlight wildcard/grant in disjoint policy
 blocks.
@@ -23,6 +23,7 @@ import pathlib
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 
@@ -35,7 +36,7 @@ AUTHORING_DIR = REPO_ROOT / "scribe" / "authoring"
 SCRIBE_CLI = pathlib.Path(os.environ.get("SCRIBE_CLI", REPO_ROOT.parent / "scribe-cli"))
 
 ALLOWED_PATHS = {"/crossdomain.xml", "/clientaccesspolicy.xml"}
-POLICY = {"id": "legacy-browser-policy", "vantage_class": "external", "require_no_wildcard_origins": True}
+POLICY = {"policy_id": "legacy-browser-policy", "vantage_class": "external", "require_no_wildcard_origins": True}
 
 sys.path.insert(0, str(AUTHORING_DIR))
 import compose  # noqa: E402
@@ -147,7 +148,7 @@ NOT_FOUND = {"status": 404, "reason": "Not Found", "headers": [["Content-Type", 
 FLASH_WILDCARD = """<?xml version="1.0" encoding="UTF-8"?>
 <cross-domain-policy>
   <site-control permitted-cross-domain-policies="all"/>
-  <allow-access-from domain="*" to-ports="*" secure="false"/>
+  <allow-access-from domain="*" secure="false"/>
 </cross-domain-policy>
 """
 
@@ -219,17 +220,34 @@ class HttpCrossDomainScribeTest(unittest.TestCase):
         entry = manifest["http-cross-domain"]
         self.assertEqual(entry["path"], "scribe/http-cross-domain.lua")
         self.assertEqual(entry["sha256"], hashlib.sha256(SCRIPT_PATH.read_bytes()).hexdigest())
-        self.assertIn("policy_args", entry)
+        self.assertEqual(entry["policy_args"], {
+            "policy_id": {"type": "identifier"},
+            "vantage_class": {"type": "enum", "values": ["internal", "external", "loopback"]},
+            "require_no_wildcard_origins": {"type": "boolean"},
+        })
         # Exact catalog IDs via the documented mapper formula.
         self.assertEqual(mapped_id("http-cross-domain", "flash-wildcard"),
                          "SCRIBE-HTTP-CROSS-DOMAIN-FLASH-WILDCARD")
         self.assertEqual(mapped_id("http-cross-domain", "silverlight-wildcard"),
                          "SCRIBE-HTTP-CROSS-DOMAIN-SILVERLIGHT-WILDCARD")
 
+    @unittest.skipUnless(os.environ.get("SCRIBE_APP_SCANNER"), "set SCRIBE_APP_SCANNER to test Community profile admission")
+    def test_saved_community_profile(self):
+        scanner = pathlib.Path(os.environ["SCRIBE_APP_SCANNER"]).resolve()
+        with tempfile.TemporaryDirectory() as tmp:
+            overlay = pathlib.Path(tmp) / "overlay.json"
+            replacement = {str(scanner / "internal/scan/catalog_cross_domain_test.go"): str(TEST_DIR / "community_test.go")}
+            overlay.write_text(json.dumps({"Replace": replacement}))
+            subprocess.run(
+                ["go", "test", "-race", "-mod=readonly", "-overlay", str(overlay), "-count=1",
+                 "-run", "^TestCrossDomainSavedProfile$", "./internal/scan"],
+                cwd=scanner, env={**os.environ, "CROSS_DOMAIN_REPO": str(REPO_ROOT), "DB_HOST": tmp}, check=True,
+            )
+
     def test_02_restrictive_policy_both_wildcards_emit_findings(self):
         routes = {"/crossdomain.xml": xml_route(FLASH_WILDCARD),
                   "/clientaccesspolicy.xml": xml_route(SILVERLIGHT_WILDCARD)}
-        rec, stdout, reqs = self.run_scribe(routes, {"policy": POLICY})
+        rec, stdout, reqs = self.run_scribe(routes, POLICY)
         self.assertEqual([r["path"] for r in reqs], ["/crossdomain.xml", "/clientaccesspolicy.xml"])
         self.assertNotIn("CVE-", stdout)
         self.assertEqual(rec["verdict"], "vulnerable")
@@ -255,8 +273,8 @@ class HttpCrossDomainScribeTest(unittest.TestCase):
     def test_03_no_policy_retains_inventory_only(self):
         routes = {"/crossdomain.xml": xml_route(FLASH_WILDCARD),
                   "/clientaccesspolicy.xml": xml_route(SILVERLIGHT_WILDCARD)}
-        for args in (None, {}, {"policy": {"id": "p", "vantage_class": "external"}},
-                     {"policy": {"id": "p", "vantage_class": "external", "require_no_wildcard_origins": False}}):
+        for args in (None, {}, {"policy_id": "p", "vantage_class": "external"},
+                     {**POLICY, "require_no_wildcard_origins": False}):
             with self.subTest(args=args):
                 rec, _, _ = self.run_scribe(routes, args)
                 self.assertEqual(rec["verdict"], "unknown")
@@ -267,17 +285,27 @@ class HttpCrossDomainScribeTest(unittest.TestCase):
         restrictive = """<?xml version="1.0"?>
 <cross-domain-policy>
   <site-control permitted-cross-domain-policies="none"/>
+  <allow-access-from domain="*"/>
 </cross-domain-policy>
 """
         rec, _, _ = self.run_scribe({"/crossdomain.xml": xml_route(restrictive),
-                                     "/clientaccesspolicy.xml": NOT_FOUND}, {"policy": POLICY})
+                                     "/clientaccesspolicy.xml": NOT_FOUND}, POLICY)
         self.assertEqual(self.findings(rec), [])
         self.assertEqual(rec["output"]["data"]["assessment"]["outcome"], "observed")
 
         rec, _, _ = self.run_scribe({"/crossdomain.xml": NOT_FOUND,
-                                     "/clientaccesspolicy.xml": NOT_FOUND}, {"policy": POLICY})
+                                     "/clientaccesspolicy.xml": NOT_FOUND}, POLICY)
         self.assertEqual(self.findings(rec), [])
         self.assertEqual(rec["output"]["data"]["assessment"]["outcome"], "not_matched")
+
+    def test_flash_meta_policy_or_socket_only_grant_is_unconfirmed(self):
+        header = xml_route(FLASH_WILDCARD)
+        header["headers"].append(["X-Permitted-Cross-Domain-Policies", "none"])
+        socket_only = xml_route(FLASH_WILDCARD.replace('domain="*"', 'domain="*" to-ports="8001"'))
+        duplicate = xml_route(FLASH_WILDCARD.replace('<allow-access-from', '<site-control permitted-cross-domain-policies="none"/><allow-access-from'))
+        for route in (header, socket_only, duplicate):
+            rec, _, _ = self.run_scribe({"/crossdomain.xml": route, "/clientaccesspolicy.xml": NOT_FOUND}, POLICY)
+            self.assertEqual(self.findings(rec), [])
 
     def test_05_scoped_and_commented_wildcards_no_findings(self):
         body = """<?xml version="1.0"?>
@@ -289,7 +317,7 @@ class HttpCrossDomainScribeTest(unittest.TestCase):
 </cross-domain-policy>
 """
         rec, _, _ = self.run_scribe({"/crossdomain.xml": xml_route(body),
-                                     "/clientaccesspolicy.xml": NOT_FOUND}, {"policy": POLICY})
+                                     "/clientaccesspolicy.xml": NOT_FOUND}, POLICY)
         self.assertEqual(self.findings(rec), [])
 
     def test_06_flash_header_only_wildcard_no_finding(self):
@@ -299,7 +327,7 @@ class HttpCrossDomainScribeTest(unittest.TestCase):
 </cross-domain-policy>
 """
         rec, _, _ = self.run_scribe({"/crossdomain.xml": xml_route(body),
-                                     "/clientaccesspolicy.xml": NOT_FOUND}, {"policy": POLICY})
+                                     "/clientaccesspolicy.xml": NOT_FOUND}, POLICY)
         self.assertEqual(self.findings(rec), [])
 
     def test_07_silverlight_requires_grant_in_same_policy(self):
@@ -309,7 +337,7 @@ class HttpCrossDomainScribeTest(unittest.TestCase):
 </policy></cross-domain-access></access-policy>
 """
         rec, _, _ = self.run_scribe({"/crossdomain.xml": NOT_FOUND,
-                                     "/clientaccesspolicy.xml": xml_route(no_grant)}, {"policy": POLICY})
+                                     "/clientaccesspolicy.xml": xml_route(no_grant)}, POLICY)
         self.assertEqual(self.findings(rec), [])
 
         disjoint = """<?xml version="1.0"?>
@@ -320,7 +348,7 @@ class HttpCrossDomainScribeTest(unittest.TestCase):
 </cross-domain-access></access-policy>
 """
         rec, _, _ = self.run_scribe({"/crossdomain.xml": NOT_FOUND,
-                                     "/clientaccesspolicy.xml": xml_route(disjoint)}, {"policy": POLICY})
+                                     "/clientaccesspolicy.xml": xml_route(disjoint)}, POLICY)
         self.assertEqual(self.findings(rec), [])
 
     def test_08_silverlight_scheme_wildcards_count(self):
@@ -331,7 +359,7 @@ class HttpCrossDomainScribeTest(unittest.TestCase):
 </policy></cross-domain-access></access-policy>
 """
         rec, _, _ = self.run_scribe({"/crossdomain.xml": NOT_FOUND,
-                                     "/clientaccesspolicy.xml": xml_route(body)}, {"policy": POLICY})
+                                     "/clientaccesspolicy.xml": xml_route(body)}, POLICY)
         finds = self.findings(rec)
         self.assertEqual([f["id"] for f in finds], ["silverlight-wildcard"])
         self.assertEqual(finds[0]["metadata"]["applicable_grant_count"], 2)
@@ -344,7 +372,7 @@ class HttpCrossDomainScribeTest(unittest.TestCase):
                   '  <allow-access-from domain="*"/>',
                   "</cross-domain-policy>"]
         rec, _, _ = self.run_scribe({"/crossdomain.xml": xml_route("\n".join(lines)),
-                                     "/clientaccesspolicy.xml": NOT_FOUND}, {"policy": POLICY})
+                                     "/clientaccesspolicy.xml": NOT_FOUND}, POLICY)
         finds = self.findings(rec)
         self.assertEqual([f["id"] for f in finds], ["flash-wildcard"])
         self.assertEqual(finds[0]["metadata"]["applicable_grant_count"], 2)
@@ -354,8 +382,7 @@ class HttpCrossDomainScribeTest(unittest.TestCase):
         self.server.configure(routes)
         cmd = [str(SCRIBE_CLI), "--dialect", "sirius", "--script", str(SCRIPT_PATH),
                "--host", "127.0.0.1", "--port", str(self.server.port), "--protocol", "tcp",
-               "--args", json.dumps({"policy": {"id": "p", "vantage_class": "sideways",
-                                                 "require_no_wildcard_origins": True}})]
+               "--args", json.dumps({**POLICY, "vantage_class": "sideways"})]
         proc = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15, check=False)
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         rec = json.loads(proc.stdout.splitlines()[0])

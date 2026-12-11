@@ -1581,8 +1581,8 @@ end
 -- Assessment is policy-gated. Without an explicit applicable restrictive
 -- policy this module retains the inventory-only behavior of
 -- http-cross-domain-policy (verdict "unknown", no findings). When the caller
--- supplies args.policy = { id = ..., vantage_class = ..., 
--- require_no_wildcard_origins = true }, a valid effective wildcard grant emits
+-- supplies policy_id, vantage_class and require_no_wildcard_origins = true,
+-- a valid effective wildcard grant emits
 -- one finding per document kind:
 --   * id "flash-wildcard"       -> SCRIBE-HTTP-CROSS-DOMAIN-FLASH-WILDCARD
 --   * id "silverlight-wildcard" -> SCRIBE-HTTP-CROSS-DOMAIN-SILVERLIGHT-WILDCARD
@@ -1606,7 +1606,7 @@ end
 -- Supported arguments (args):
 --   * args.dispatch_mode: "permissive" (default), "identity-filtered", or
 --     "disabled" (zero-request skip), as in the inventory collector.
---   * args.policy: optional restrictive policy object (see above). Malformed
+--   * policy_id, vantage_class, require_no_wildcard_origins: profile scalars. Malformed
 --     values fail validate_args before any network I/O.
 --   * Unsupported legacy/expansion arguments (truthy domain-lookup, custom
 --     path/paths/url, truthy follow_redirects) fail validate_args.
@@ -2574,6 +2574,7 @@ local function validate_crossdomain_policy(parsed_xml)
   local site_control_all_detected = false
   local insecure_transport_allowed = false
   local site_control = nil
+  local site_control_count = 0
   local identity_policy_count = 0
 
   for _, child in ipairs(root.children) do
@@ -2639,7 +2640,7 @@ local function validate_crossdomain_policy(parsed_xml)
         subdomain_wildcard_detected = true
         add_unique_bounded(all_sub_wildcards, seen_doc_sub_wildcards, norm_domain, MAX_RECORDED_WILDCARDS)
       end
-      if wtype == "any" then
+      if norm_domain == "*" and entry.to_ports == nil then
         wildcard_grant_count = wildcard_grant_count + 1
       end
       add_unique_bounded(all_domains, seen_doc_domains, norm_domain, MAX_XML_ELEMENTS)
@@ -2732,6 +2733,7 @@ local function validate_crossdomain_policy(parsed_xml)
           detail = "<site-control> has missing or unrecognized permitted-cross-domain-policies attribute.",
         }
       end
+      site_control_count = site_control_count + 1
       site_control = perm
       if perm == "all" then
         site_control_all_detected = true
@@ -2759,7 +2761,7 @@ local function validate_crossdomain_policy(parsed_xml)
     subdomain_wildcard_detected = subdomain_wildcard_detected,
     wildcard_header_detected = wildcard_header_detected,
     wildcard_port_detected = wildcard_port_detected,
-    wildcard_grant_count = wildcard_grant_count,
+    wildcard_grant_count = (site_control ~= "none" and site_control_count <= 1) and wildcard_grant_count or 0,
     site_control_all_detected = site_control_all_detected,
     insecure_transport_allowed = insecure_transport_allowed,
     site_control = site_control,
@@ -3304,6 +3306,12 @@ local function inspect_policy_document(ctx, path, kind)
     doc.detail = "Validated /clientaccesspolicy.xml policy (" .. tostring(validated.entry_count) .. " domain entry/entries across " .. tostring(validated.policy_count) .. " policy block(s))."
   end
 
+  -- A response-level Flash meta-policy can override the XML grant. Leave
+  -- that grant unconfirmed when present or incomplete.
+  if kind == "crossdomain" and (resp.has_header("x-permitted-cross-domain-policies")
+      or resp.header_truncated("x-permitted-cross-domain-policies")) then
+    validated.wildcard_grant_count = 0
+  end
   return doc, true, false, validated
 end
 
@@ -3319,25 +3327,9 @@ end
 
 local POLICY_VANTAGES = { internal = true, external = true, loopback = true }
 
-local function selected_policy(args)
-  local policy = args.policy
-  if type(policy) ~= "table" then
-    return nil
-  end
-  if type(policy.id) ~= "string" or #policy.id > 64
-    or not policy.id:match("^[a-zA-Z0-9][a-zA-Z0-9_.%-]*$")
-    or not POLICY_VANTAGES[policy.vantage_class] then
-    return nil
-  end
-  return policy
-end
-
 local function observe_http_cross_domain(ctx)
-  local tls = ctx.target.tls == true
-  local service_name = tls and "https" or "http"
-  local policy = selected_policy(ctx.args)
-  local restrictive = policy ~= nil and policy.require_no_wildcard_origins == true
-
+  local policy = ctx.args
+  local restrictive = policy.require_no_wildcard_origins == true
   local cd_doc, cd_http_ok, cd_fatal, cd_val = inspect_policy_document(ctx, CROSSDOMAIN_PATH, "crossdomain")
   local ca_doc, ca_http_ok, ca_val
   if cd_fatal then
@@ -3392,7 +3384,7 @@ local function observe_http_cross_domain(ctx)
           document_type = "crossdomain",
           wildcard_origin = true,
           applicable_grant_count = flash_grants,
-          policy_id = policy.id,
+          policy_id = policy.policy_id,
           vantage_class = policy.vantage_class,
           policy_match = true,
         },
@@ -3412,7 +3404,7 @@ local function observe_http_cross_domain(ctx)
           document_type = "clientaccesspolicy",
           wildcard_origin = true,
           applicable_grant_count = silverlight_grants,
-          policy_id = policy.id,
+          policy_id = policy.policy_id,
           vantage_class = policy.vantage_class,
           policy_match = true,
         },
@@ -3459,14 +3451,14 @@ local function observe_http_cross_domain(ctx)
     },
   }
   if restrictive then
-    obs.policy_id = policy.id
+    obs.policy_id = policy.policy_id
     obs.vantage_class = policy.vantage_class
   end
 
   if #findings > 0 then
     return {
       identity = {
-        service = service_name,
+        service = "http",
         confidence = "high",
         signals = id_signals,
         basis = "Endpoint returned HTTP 200 with validated XML cross-domain policy document(s).",
@@ -3491,7 +3483,7 @@ local function observe_http_cross_domain(ctx)
     local assess_conf = (ambiguous_count == 0 and failed_count == 0) and "high" or "medium"
     return {
       identity = {
-        service = service_name,
+        service = "http",
         confidence = "high",
         signals = id_signals,
         basis = "Endpoint returned HTTP 200 with validated XML cross-domain policy document(s).",
@@ -3513,7 +3505,7 @@ local function observe_http_cross_domain(ctx)
   if not_found_count == 2 then
     return {
       identity = {
-        service = service_name,
+        service = "http",
         confidence = "medium",
         signals = id_signals,
         basis = "Endpoint returned HTTP responses for /crossdomain.xml and /clientaccesspolicy.xml.",
@@ -3567,7 +3559,7 @@ local function observe_http_cross_domain(ctx)
   local identity_block
   if http_responses > 0 then
     identity_block = {
-      service = service_name,
+      service = "http",
       confidence = "medium",
       signals = id_signals,
       basis = "Endpoint returned HTTP response(s) that did not contain validated XML policy documents.",
@@ -3662,15 +3654,16 @@ local MODULE_SPEC = {
       return false, "follow_redirects is unsupported: redirects are never followed"
     end
     if args.policy ~= nil then
-      local policy = args.policy
-      if type(policy) ~= "table"
-        or type(policy.id) ~= "string" or #policy.id > 64
-        or not policy.id:match("^[a-zA-Z0-9][a-zA-Z0-9_.%-]*$")
-        or not POLICY_VANTAGES[policy.vantage_class] then
-        return false, "args.policy must be an object with id and vantage_class (internal, external or loopback)"
+      return false, "use the individual policy arguments"
+    end
+    if args.policy_id ~= nil or args.vantage_class ~= nil or args.require_no_wildcard_origins ~= nil then
+      if type(args.policy_id) ~= "string" or #args.policy_id > 64
+        or not args.policy_id:match("^[a-zA-Z0-9][a-zA-Z0-9_.%-]*$")
+        or not POLICY_VANTAGES[args.vantage_class] then
+        return false, "policy_id and a supported vantage_class are required together"
       end
-      if policy.require_no_wildcard_origins ~= nil and type(policy.require_no_wildcard_origins) ~= "boolean" then
-        return false, "args.policy.require_no_wildcard_origins must be a boolean"
+      if args.require_no_wildcard_origins ~= nil and type(args.require_no_wildcard_origins) ~= "boolean" then
+        return false, "require_no_wildcard_origins must be a boolean"
       end
     end
     return true

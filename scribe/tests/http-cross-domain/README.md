@@ -11,7 +11,7 @@ standalone module by `scribe/authoring/compose.py`); neither duplicates it.
 - Fetches only `GET /crossdomain.xml` and `GET /clientaccesspolicy.xml` on the
   caller-supplied TCP endpoint, live in this run. No redirects, credentials,
   external DNS, or other hosts.
-- Without `args.policy`, or without `require_no_wildcard_origins = true`,
+- Without a named deployment policy, or without `require_no_wildcard_origins = true`,
   returns `verdict = "unknown"` with no findings (inventory-only).
 - With an explicit restrictive policy and a valid effective wildcard grant,
   emits exactly one finding per document kind:
@@ -26,6 +26,23 @@ standalone module by `scribe/authoring/compose.py`); neither duplicates it.
   `policy_args` descriptor for the Community profile `scribe_policy_args`
   contract keyed by module ID.
 
+A saved Community profile selects this module and supplies scalar policy settings.
+
+```json
+{
+  "enabled_scripts": ["scribe:http-cross-domain"],
+  "scribe_policy_args": {
+    "http-cross-domain": {
+      "policy_id": "legacy-browser-policy",
+      "vantage_class": "external",
+      "require_no_wildcard_origins": true
+    }
+  }
+}
+```
+
+The corresponding CLI `--args` object is the inner object. The scanner validates its keys and types against the hash-matched catalog entry. Flash confirmation requires a literal wildcard for web access. A disabled XML meta-policy, conflicting declarations or a response-level meta-policy suppresses that confirmation.
+
 ## Regeneration & Verification
 
 ```sh
@@ -34,6 +51,8 @@ python3 scribe/authoring/compose.py \
   --output scribe/http-cross-domain.lua \
   --check-with /path/to/scribe-cli
 
-SCRIBE_CLI=/path/to/scribe-cli \
+SCRIBE_APP_SCANNER=/path/to/app-scanner SCRIBE_CLI=/path/to/scribe-cli \
 python3 scribe/tests/http-cross-domain/test_http_cross_domain.py
 ```
+
+With the scanner profile adapter present, the optional Go fixture admits the saved profile, runs the registered module against loopback and checks both mapped VIDs and typed per-finding fields.
