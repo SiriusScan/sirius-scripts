@@ -468,11 +468,11 @@
     "http-response-policy": {
       "id": "http-response-policy",
       "path": "scribe/http-response-policy.lua",
-      "sha256": "ae6890d6289125424cb02f66aca0d1589fb6c5772f7e8c278934f581c92a544d",
+      "sha256": "294be31676e0fc525731a2fa54f46ab9e1affbd52bd6cec1263cf397de8f2ffa",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Response Policy",
-      "description": "Evaluates selected policy headers on one ordinary GET of the selected HTTP origin.",
+      "description": "Evaluates response headers and active HTTP declarations from one ordinary GET of the selected HTTP origin.",
       "capabilities": [
         "http.get"
       ],
@@ -500,6 +500,12 @@
         },
         "require_script_enforcement": {
           "type": "boolean"
+        },
+        "require_no_mixed_active": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "path"
         }
       },
       "target_hints": {

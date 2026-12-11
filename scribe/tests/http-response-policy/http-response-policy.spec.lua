@@ -4,6 +4,7 @@ local REFERENCES = {
   frame = "https://www.rfc-editor.org/rfc/rfc7034.html",
   nosniff = "https://fetch.spec.whatwg.org/#x-content-type-options-header",
   csp = "https://www.w3.org/TR/CSP3/",
+  mixed = "https://www.w3.org/TR/mixed-content/",
 }
 local VANTAGES = { internal = true, external = true, loopback = true }
 
@@ -194,11 +195,21 @@ local function report_only_state(resp, enforcing)
 end
 
 local function observe(ctx)
-  local resp = ctx.http_get_selected_origin("/")
+  local policy = selected_policy(ctx.args)
+  local path = policy and policy.path or "/"
+  if type(path) ~= "string" or #path > 256 or path:sub(1, 1) ~= "/"
+      or path:sub(1, 2) == "//" or path:find("[?#\\%z\1-\32\127]") then
+    return {
+      assessment = { verdict = "unknown", outcome = "unavailable",
+        summary = "The selected response policy route is invalid." },
+      reason = { code = "invalid_policy_path" },
+    }
+  end
+  local check_mixed = policy and policy.require_no_mixed_active == true
+  local resp = check_mixed and ctx.http_get_mixed_active(path) or ctx.http_get_selected_origin(path)
   local findings, states = {}, {}
   local scope_known = resp.ok and resp.headers_complete and resp.origin_scheme and resp.origin_class
     and resp.status >= 200 and resp.status <= 599 and resp.status ~= 421
-  local policy = selected_policy(ctx.args)
 
   local function add(id, title, state, directive, reference, required_policy)
     local metadata = {
@@ -223,6 +234,7 @@ local function observe(ctx)
   states.frame = "unknown"
   states.nosniff = "unknown"
   states.csp_report_only = "unknown"
+  states.mixed_active = "unknown"
 
   if scope_known and resp.origin_scheme == "https" and resp.origin_class == "dns" then
     local state = hsts_state(resp)
@@ -242,6 +254,15 @@ local function observe(ctx)
   end
 
   if scope_known and policy and resp.status == 200 then
+    if check_mixed and resp.origin_scheme == "https" then
+      local counts
+      states.mixed_active, counts = resp.mixed_active()
+      if states.mixed_active == "declared" then
+        add("mixed-active", "HTTPS document declares active HTTP references",
+          "declared", "mixed-active", REFERENCES.mixed, true)
+        findings[#findings].metadata.reference_counts = counts
+      end
+    end
     if policy.require_nosniff == true then
       states.nosniff = protection_state(resp, "x-content-type-options", { nosniff = true })
       if states.nosniff == "absent" or states.nosniff == "invalid" then
@@ -274,8 +295,8 @@ local function observe(ctx)
       verdict = "unknown",
       outcome = #findings > 0 and "matched" or "inconclusive",
       confidence = #findings > 0 and "high" or "none",
-      summary = #findings > 0 and "Matched response policy conditions on GET /."
-        or "No response policy finding established on GET /.",
+      summary = #findings > 0 and "Matched policy conditions on the selected GET response."
+        or "No policy finding established on the selected GET response.",
       observations = { conditions = states, response_status = resp.status, origin_class = resp.origin_class,
         response_scheme = resp.origin_scheme },
     },

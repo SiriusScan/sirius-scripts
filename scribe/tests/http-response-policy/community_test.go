@@ -168,7 +168,8 @@ func TestPublishedHTTPResponsePolicy(t *testing.T) {
 				"response": map[string]any{"status": 200, "tls": true, "origin_class": "dns",
 					"headers": map[string]any{"strict-transport-security": []any{"max-age=0"}}},
 				"raw_evidence": sentinel,
-				"method":       "TRACE", "path": "//other.invalid/", "body": sentinel,
+				"mixed_active": map[string]any{"state": "declared", "counts": map[string]any{"script": 9}},
+				"method":       "TRACE", "body": sentinel,
 				"headers": map[string]any{"Authorization": sentinel, "X-Injected": sentinel},
 			}
 			if tc.set {

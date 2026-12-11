@@ -883,6 +883,7 @@ end
 
 local function build_http_view(response, limits)
   local origin = type(response.origin) == "table" and response.origin or {}
+  local mixed = type(response.mixed_active) == "table" and response.mixed_active or {}
   local raw_headers = type(response.headers) == "table" and response.headers or {}
   local raw_body = type(response.body) == "string" and response.body or ""
   local body_bytes = #raw_body
@@ -901,6 +902,20 @@ local function build_http_view(response, limits)
     origin_scheme = origin.scheme == "http" and "http" or origin.scheme == "https" and "https" or nil,
     origin_class = origin.host_class == "dns" and "dns" or origin.host_class == "ip" and "ip" or nil,
     headers_complete = type(response.headers) == "table" and origin.headers_complete == true,
+    mixed_active = function()
+      if mixed.state == "absent" or mixed.state == "upgraded" then return mixed.state end
+      if mixed.state ~= "declared" or type(mixed.counts) ~= "table" then return "unknown" end
+      local counts = {}
+      for _, category in ipairs({ "script", "stylesheet", "frame" }) do
+        local count = mixed.counts[category]
+        if count ~= nil then
+          if not is_integer(count) or count < 1 or count > 16384 then return "unknown" end
+          counts[category] = count
+        end
+      end
+      if next(counts) == nil then return "unknown" end
+      return "declared", counts
+    end,
     body_bytes = body_bytes,
     body_available = type(response.body) == "string",
     body_truncated = body_truncated,
@@ -971,7 +986,7 @@ local function make_context(cfg, target, args, mode)
     return true
   end
 
-  local function do_http(cap_name, path, headers, selected_origin)
+  local function do_http(cap_name, path, headers, mode)
     require_cap(cap_name)
     if target.protocol ~= "tcp" or not is_integer(target.port) or target.port < 1 then
       error(cap_name .. " requires an explicit TCP endpoint")
@@ -986,8 +1001,8 @@ local function make_context(cfg, target, args, mode)
       }
     end
     local ok, response
-    if selected_origin then
-      ok, response = pcall(sirius.call, cap_name, path, "selected-origin")
+    if mode then
+      ok, response = pcall(sirius.call, cap_name, path, mode)
     elseif clean_headers then
       ok, response = pcall(sirius.call, cap_name, path, clean_headers)
     else
@@ -1035,7 +1050,10 @@ local function make_context(cfg, target, args, mode)
       return do_http("http.get", path, headers)
     end,
     http_get_selected_origin = function(path)
-      return do_http("http.get", path, nil, true)
+      return do_http("http.get", path, nil, "selected-origin")
+    end,
+    http_get_mixed_active = function(path)
+      return do_http("http.get", path, nil, "selected-origin-mixed-content")
     end,
     http_head = function(path, headers)
       return do_http("http.head", path, headers)

@@ -877,6 +877,7 @@ end
 
 local function build_http_view(response, limits)
   local origin = type(response.origin) == "table" and response.origin or {}
+  local mixed = type(response.mixed_active) == "table" and response.mixed_active or {}
   local raw_headers = type(response.headers) == "table" and response.headers or {}
   local raw_body = type(response.body) == "string" and response.body or ""
   local body_bytes = #raw_body
@@ -895,6 +896,20 @@ local function build_http_view(response, limits)
     origin_scheme = origin.scheme == "http" and "http" or origin.scheme == "https" and "https" or nil,
     origin_class = origin.host_class == "dns" and "dns" or origin.host_class == "ip" and "ip" or nil,
     headers_complete = type(response.headers) == "table" and origin.headers_complete == true,
+    mixed_active = function()
+      if mixed.state == "absent" or mixed.state == "upgraded" then return mixed.state end
+      if mixed.state ~= "declared" or type(mixed.counts) ~= "table" then return "unknown" end
+      local counts = {}
+      for _, category in ipairs({ "script", "stylesheet", "frame" }) do
+        local count = mixed.counts[category]
+        if count ~= nil then
+          if not is_integer(count) or count < 1 or count > 16384 then return "unknown" end
+          counts[category] = count
+        end
+      end
+      if next(counts) == nil then return "unknown" end
+      return "declared", counts
+    end,
     body_bytes = body_bytes,
     body_available = type(response.body) == "string",
     body_truncated = body_truncated,
@@ -965,7 +980,7 @@ local function make_context(cfg, target, args, mode)
     return true
   end
 
-  local function do_http(cap_name, path, headers, selected_origin)
+  local function do_http(cap_name, path, headers, mode)
     require_cap(cap_name)
     if target.protocol ~= "tcp" or not is_integer(target.port) or target.port < 1 then
       error(cap_name .. " requires an explicit TCP endpoint")
@@ -980,8 +995,8 @@ local function make_context(cfg, target, args, mode)
       }
     end
     local ok, response
-    if selected_origin then
-      ok, response = pcall(sirius.call, cap_name, path, "selected-origin")
+    if mode then
+      ok, response = pcall(sirius.call, cap_name, path, mode)
     elseif clean_headers then
       ok, response = pcall(sirius.call, cap_name, path, clean_headers)
     else
@@ -1029,7 +1044,10 @@ local function make_context(cfg, target, args, mode)
       return do_http("http.get", path, headers)
     end,
     http_get_selected_origin = function(path)
-      return do_http("http.get", path, nil, true)
+      return do_http("http.get", path, nil, "selected-origin")
+    end,
+    http_get_mixed_active = function(path)
+      return do_http("http.get", path, nil, "selected-origin-mixed-content")
     end,
     http_head = function(path, headers)
       return do_http("http.head", path, headers)
@@ -1580,6 +1598,7 @@ local REFERENCES = {
   frame = "https://www.rfc-editor.org/rfc/rfc7034.html",
   nosniff = "https://fetch.spec.whatwg.org/#x-content-type-options-header",
   csp = "https://www.w3.org/TR/CSP3/",
+  mixed = "https://www.w3.org/TR/mixed-content/",
 }
 local VANTAGES = { internal = true, external = true, loopback = true }
 
@@ -1770,11 +1789,21 @@ local function report_only_state(resp, enforcing)
 end
 
 local function observe(ctx)
-  local resp = ctx.http_get_selected_origin("/")
+  local policy = selected_policy(ctx.args)
+  local path = policy and policy.path or "/"
+  if type(path) ~= "string" or #path > 256 or path:sub(1, 1) ~= "/"
+      or path:sub(1, 2) == "//" or path:find("[?#\\%z\1-\32\127]") then
+    return {
+      assessment = { verdict = "unknown", outcome = "unavailable",
+        summary = "The selected response policy route is invalid." },
+      reason = { code = "invalid_policy_path" },
+    }
+  end
+  local check_mixed = policy and policy.require_no_mixed_active == true
+  local resp = check_mixed and ctx.http_get_mixed_active(path) or ctx.http_get_selected_origin(path)
   local findings, states = {}, {}
   local scope_known = resp.ok and resp.headers_complete and resp.origin_scheme and resp.origin_class
     and resp.status >= 200 and resp.status <= 599 and resp.status ~= 421
-  local policy = selected_policy(ctx.args)
 
   local function add(id, title, state, directive, reference, required_policy)
     local metadata = {
@@ -1799,6 +1828,7 @@ local function observe(ctx)
   states.frame = "unknown"
   states.nosniff = "unknown"
   states.csp_report_only = "unknown"
+  states.mixed_active = "unknown"
 
   if scope_known and resp.origin_scheme == "https" and resp.origin_class == "dns" then
     local state = hsts_state(resp)
@@ -1818,6 +1848,15 @@ local function observe(ctx)
   end
 
   if scope_known and policy and resp.status == 200 then
+    if check_mixed and resp.origin_scheme == "https" then
+      local counts
+      states.mixed_active, counts = resp.mixed_active()
+      if states.mixed_active == "declared" then
+        add("mixed-active", "HTTPS document declares active HTTP references",
+          "declared", "mixed-active", REFERENCES.mixed, true)
+        findings[#findings].metadata.reference_counts = counts
+      end
+    end
     if policy.require_nosniff == true then
       states.nosniff = protection_state(resp, "x-content-type-options", { nosniff = true })
       if states.nosniff == "absent" or states.nosniff == "invalid" then
@@ -1850,8 +1889,8 @@ local function observe(ctx)
       verdict = "unknown",
       outcome = #findings > 0 and "matched" or "inconclusive",
       confidence = #findings > 0 and "high" or "none",
-      summary = #findings > 0 and "Matched response policy conditions on GET /."
-        or "No response policy finding established on GET /.",
+      summary = #findings > 0 and "Matched policy conditions on the selected GET response."
+        or "No policy finding established on the selected GET response.",
       observations = { conditions = states, response_status = resp.status, origin_class = resp.origin_class,
         response_scheme = resp.origin_scheme },
     },
