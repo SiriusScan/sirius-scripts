@@ -3,6 +3,53 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
+    "mqtt-policy": {
+      "id": "mqtt-policy",
+      "path": "scribe/mqtt-policy.lua",
+      "sha256": "e695ca8380b026c76da65f743f187c94c777934905f97a12d8de2dd2f3924f47",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "MQTT Anonymous Connection Policy",
+      "description": "Checks an MQTT endpoint for credentialless CONNECT acceptance when deployment policy requires client authentication.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "require_authentication": {
+          "type": "boolean"
+        },
+        "protocol_level": {
+          "type": "integer",
+          "min": 4,
+          "max": 5
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "directory-policy": {
       "id": "directory-policy",
       "path": "scribe/directory-policy.lua",
