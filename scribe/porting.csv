@@ -112,7 +112,7 @@ http-referer-checker,retained/nse/http-referer-checker.nse,native observation,sc
 http-robots.txt,nse/http-robots.txt.nse,native observation,scribe/http-robots-txt.lua,Directive inventory from /robots.txt. Listed resources are never fetched.
 http-robtex-reverse-ip,retained/nse/http-robtex-reverse-ip.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 http-robtex-shared-ns,retained/nse/http-robtex-shared-ns.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
-http-sitemap-generator,retained/nse/http-sitemap-generator.nse,scope review,,Original builds a site map by following links. robots.txt metadata covers only declared references.
+http-sitemap-generator,retained/nse/http-sitemap-generator.nse,native observation,scribe/http-sitemap-generator.lua,Counts structurally complete entries in the Sitemaps 0.9 document at /sitemap.xml. Reads one document and omits all locations.
 http-svn-enum,retained/nse/http-svn-enum.nse,scope review,,Original enumerates contributors from repository history.
 http-svn-info,nse/http-svn-info.nse,scope review,,Original needs WebDAV repository properties absent from a normal HTTP response.
 http-trace,nse/http-trace.nse,scope review,,An advertised TRACE token does not establish TRACE behavior.

@@ -483,6 +483,24 @@
         ]
       }
     },
+    "http-sitemap-generator": {
+      "id": "http-sitemap-generator",
+      "path": "scribe/http-sitemap-generator.lua",
+      "sha256": "11153acd50663f7408fca43f1237870ab8f56d4f9f6bf67ea399ea2c2af44226",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Declared Sitemap Inventory",
+      "description": "Counts structurally complete entries in the Sitemaps 0.9 document at /sitemap.xml. Reads one document and omits all locations.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "http-webdav-scan": {
       "id": "http-webdav-scan",
       "path": "scribe/http-webdav-scan.lua",
