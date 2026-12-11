@@ -529,11 +529,11 @@
     "http-runtime-release": {
       "id": "http-runtime-release",
       "path": "scribe/http-runtime-release.lua",
-      "sha256": "ae93fdffcf8e343c9c770f039c1d361b57f517f4e25114d96b7bbb337d722cc5",
+      "sha256": "a02c8d9b91a4629e9dba29b21f12f95565a9f07997a4b1f06344a8c6766d0c7f",
       "dialect": "sirius",
       "min_api_version": 1,
-      "title": "HTTP application runtime lifecycle",
-      "description": "Observes attributable PHP or Node.js runtime declarations on a selected application resource and evaluates upstream security support.",
+      "title": "HTTP runtime release declarations and lifecycle",
+      "description": "Compares declared PHP releases with the upstream security calendar and treats Node.js runtime attribution as inconclusive.",
       "severity": "medium",
       "capabilities": [
         "http.get"
@@ -541,8 +541,7 @@
       "enabled_by_default": false,
       "references": [
         "https://www.php.net/eol.php",
-        "https://www.php.net/supported-versions.php",
-        "https://github.com/nodejs/Release/blob/main/schedule.json"
+        "https://www.php.net/supported-versions.php"
       ],
       "target_hints": {
         "protocols": [

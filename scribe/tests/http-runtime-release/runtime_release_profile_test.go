@@ -22,7 +22,6 @@ func TestRegisteredHTTPRuntimeReleaseProfile(t *testing.T) {
 	const phpRole = "php-application"
 	const nodeRole = "nodejs-application"
 	const phpVID = "SCRIBE-HTTP-RUNTIME-RELEASE-PHP-RUNTIME-EOL"
-	const nodeVID = "SCRIBE-HTTP-RUNTIME-RELEASE-NODE-JS-EOL"
 
 	ctx := context.Background()
 	catalog := scribe.NewCatalog(os.Getenv("SIRIUS_RUNTIME_RELEASE_CATALOG"), nil)
@@ -52,11 +51,11 @@ func TestRegisteredHTTPRuntimeReleaseProfile(t *testing.T) {
 		tls, forgedHint                 bool
 		vid, version, published, cutoff string
 	}{
-		{name: "PHP", role: phpRole, headers: http.Header{"X-Powered-By": {"PHP/8.1.34"}},
-			vid: phpVID, version: "8.1.34", published: "2025-12-18", cutoff: "2025-12-31"},
-		{name: "Node over TLS", role: nodeRole, tls: true,
-			headers: http.Header{"X-Nodejs-Runtime": {"Node.js/v25.0.0"}, "Date": {"Sat, 01 Jan 2000 00:00:00 GMT"}},
-			vid:     nodeVID, version: "25.0.0", published: "2025-10-15", cutoff: "2026-06-01"},
+		{name: "declared PHP over TLS", role: phpRole, tls: true,
+			headers: http.Header{"X-Powered-By": {"PHP/8.1.34"}, "Date": {"Sat, 01 Jan 2000 00:00:00 GMT"}},
+			vid:     phpVID, version: "8.1.34", published: "2025-12-18", cutoff: "2025-12-31"},
+		{name: "literal custom Node header", role: nodeRole,
+			headers: http.Header{"X-Nodejs-Runtime": {"Node.js/v25.0.0"}}},
 		{name: "Express and client bundle", role: nodeRole,
 			headers: http.Header{"X-Powered-By": {"Express"}}, body: `<script src="/node-v25.0.0.js"></script> Node.js/v25.0.0`},
 		{name: "hidden PHP", role: phpRole, body: "<html>Application</html>"},
@@ -67,7 +66,7 @@ func TestRegisteredHTTPRuntimeReleaseProfile(t *testing.T) {
 		{name: "fabricated patch", role: phpRole, headers: http.Header{"X-Powered-By": {"PHP/8.1.999"}}},
 		{name: "duplicate declaration", role: phpRole, headers: http.Header{"X-Powered-By": {"PHP/8.1.34", "PHP/8.1.34"}}},
 		{name: "intermediary", role: phpRole, headers: http.Header{"X-Powered-By": {"PHP/8.1.34"}, "Via": {"1.1 cache"}}},
-		{name: "supported branch", role: nodeRole, headers: http.Header{"X-Nodejs-Runtime": {"Node.js/v24.0.0"}}},
+		{name: "supported PHP branch", role: phpRole, headers: http.Header{"X-Powered-By": {"PHP/8.6.0"}}},
 		{name: "redirect", role: phpRole, headers: http.Header{"X-Powered-By": {"PHP/8.1.34"}, "Location": {"/other"}}, status: http.StatusFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -118,11 +117,18 @@ func TestRegisteredHTTPRuntimeReleaseProfile(t *testing.T) {
 			if len(records) != 1 || records[0].VID != tc.vid || records[0].CVEID != "" {
 				t.Fatalf("expected only %s, got %+v", tc.vid, records)
 			}
+			if records[0].Title != "Declared PHP release is past its upstream security support cutoff" ||
+				records[0].Confidence != 0.5 {
+				t.Fatalf("unexpected declaration title or confidence %+v", records[0])
+			}
 			meta, ok := records[0].Metadata["finding_metadata"].(map[string]any)
 			if !ok || meta["release"] != tc.version || meta["release_published_date"] != tc.published ||
 				meta["end_of_support_date"] != tc.cutoff ||
 				meta["support_tier"] != "upstream_security" || meta["deployment_support_state"] != "unknown" ||
-				meta["upstream_eol"] != true || meta["evidence_class"] != "lifecycle" {
+				meta["upstream_eol"] != true || meta["evidence_class"] != "lifecycle" ||
+				meta["source_kind"] != "php_version_declaration_header" || meta["release_scope"] != "declared_version" ||
+				meta["edition"] != "unknown" || meta["packaging"] != "unknown" ||
+				meta["patch_state"] != "unknown" || meta["prerequisites_verified"] != false {
 				t.Fatalf("unexpected typed lifecycle metadata %+v", meta)
 			}
 			evaluated, _ := meta["evaluated_at"].(string)
