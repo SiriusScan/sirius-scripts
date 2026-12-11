@@ -3,6 +3,40 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
+    "directory-policy": {
+      "id": "directory-policy",
+      "path": "scribe/directory-policy.lua",
+      "sha256": "f7df49cc57f6b37d8a301ff1dba8688f4e79b5d2eba1208cdb299434b554ef7b",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "LDAP Directory Policy",
+      "description": "Checks the selected cleartext LDAP Root DSE for a SASL PLAIN advertisement disallowed by policy.",
+      "capabilities": [
+        "ldap.rootdse"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "disallow_plain_sasl": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "cve-2026-142748": {
       "id": "cve-2026-142748",
       "path": "scribe/cve-2026-142748.lua",
@@ -159,6 +193,59 @@
       "enabled_by_default": false,
       "target_hints": {
         "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "email-domain-policy": {
+      "id": "email-domain-policy",
+      "path": "scribe/email-domain-policy.lua",
+      "sha256": "b33c3978614a29ba3896327351c0b9729c8c52450550bf5b31039e4a2db51ba4",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Email Domain Policy",
+      "description": "Evaluates authoritative non-recursive TXT (SPF duplicate, reachable +all, configured-sender absence), _dmarc TXT (monitoring-only and RFC 9989 policy discovery), <selector>._domainkey TXT (DKIM RSA key length), and MX (null MX conflict) RRsets for an operator-designated mail domain.",
+      "capabilities": [
+        "dns.query"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "mail_domain": {
+          "type": "host"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "check_spf": {
+          "type": "boolean"
+        },
+        "check_mx": {
+          "type": "boolean"
+        },
+        "require_spf": {
+          "type": "boolean"
+        },
+        "require_dmarc": {
+          "type": "boolean"
+        },
+        "require_dmarc_enforcement": {
+          "type": "boolean"
+        },
+        "dkim_selector": {
+          "type": "identifier"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "udp",
           "tcp"
         ]
       }
