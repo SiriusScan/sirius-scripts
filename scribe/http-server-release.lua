@@ -1572,15 +1572,18 @@ end
 -- Makes exactly ONE ordinary bounded HTTP HEAD (or GET by explicit policy)
 -- request to the single selected service on EVERY assessment, derives live
 -- identity and release exclusively from that response, and evaluates vendor-
--- sourced Apache HTTP Server rules locally (via Scribe's pure Go release
--- helper when present, with an identical pure numeric fallback for older
--- runtimes).
+-- sourced Apache HTTP Server rules locally via Scribe's shared pure Go
+-- `release` library (failing closed to unknown when that runtime library is
+-- unavailable; no duplicate Lua version matcher).
 --
+-- Affected-release advisory signals are emitted as distinct zero-risk review
+-- findings (`review = true`, `evidence_class = "affected_release"`,
+-- `related_cve = "CVE-..."`) that Community maps to `SIRIUS-REVIEW-CVE-*`
+-- Needs-review records rather than canonical CVE rows. Upstream EOL branches
+-- emit the non-CVE lifecycle fact (`SCRIBE-HTTP-SERVER-RELEASE-APACHE-HTTP-SERVER-EOL`).
 -- Never uses target.product, target.version, inventory, saved scan data, or
 -- caller-supplied version args as evidence. Never claims exploitation or
--- verified runtime impact. Missing, redacted, ambiguous, prerelease, dev-
--- branch, vendor-backported, or prerequisite-gated releases yield unknown
--- with zero affirmative CVE findings.
+-- verified runtime impact.
 
 local DEFAULT_PATH = "/"
 local MAX_PATH_BYTES = 256
@@ -2009,136 +2012,6 @@ local function has_downstream_token(lower_text)
   return false
 end
 
--- Pure numeric Apache HTTP Server 3-component parser & matcher fallback for
--- older Scribe runtimes that do not yet expose the shared pure Go `release`
--- library. Uses integer component tuples only (never lexical ordering).
-local function parse_apache_tuple(raw)
-  if type(raw) ~= "string" or #raw == 0 or #raw > 64 then
-    return nil, "invalid_release"
-  end
-  local a, b, c = raw:match("^(%d+)%.(%d+)%.(%d+)$")
-  if not a then
-    return nil, "invalid_release"
-  end
-  if (#a > 1 and a:sub(1, 1) == "0") or (#b > 1 and b:sub(1, 1) == "0") or (#c > 1 and c:sub(1, 1) == "0") then
-    return nil, "leading_zero"
-  end
-  local na, nb, nc = tonumber(a), tonumber(b), tonumber(c)
-  if not na or not nb or not nc then
-    return nil, "invalid_release"
-  end
-  local branch_class = "unknown"
-  if na == 2 then
-    branch_class = (nb % 2 == 0) and "ga" or "development"
-  elseif na == 1 then
-    branch_class = (nb == 3) and "ga" or "legacy"
-  end
-  return {
-    canonical = raw,
-    branch = a .. "." .. b,
-    branch_class = branch_class,
-    components = { na, nb, nc },
-  }, nil
-end
-
-local function compare_tuples(t1, t2)
-  for i = 1, 3 do
-    if t1[i] < t2[i] then
-      return -1
-    elseif t1[i] > t2[i] then
-      return 1
-    end
-  end
-  return 0
-end
-
-local function range_matches_tuple(comps, rng)
-  if rng.exact then
-    local ex = parse_apache_tuple(rng.exact)
-    return ex ~= nil and compare_tuples(comps, ex.components) == 0
-  end
-  if rng.min then
-    local mn = parse_apache_tuple(rng.min)
-    if not mn then
-      return false
-    end
-    local c = compare_tuples(comps, mn.components)
-    if c < 0 or (c == 0 and rng.min_exclusive) then
-      return false
-    end
-  end
-  if rng.max then
-    local mx = parse_apache_tuple(rng.max)
-    if not mx then
-      return false
-    end
-    local c = compare_tuples(comps, mx.components)
-    if c > 0 or (c == 0 and rng.max_exclusive) then
-      return false
-    end
-  end
-  return true
-end
-
-local function fallback_match_rules(ver_token, rules, opts)
-  local parsed, perr = parse_apache_tuple(ver_token)
-  if not parsed then
-    return nil, perr
-  end
-  local platform = (opts.platform or "unknown"):lower()
-  local backport_risk = opts.backport_risk == true
-  local out = {
-    release = parsed,
-    matched_count = 0,
-    not_matched_count = 0,
-    unknown_count = 0,
-    in_range_count = 0,
-    results = {},
-  }
-  for i = 1, #rules do
-    local rule = rules[i]
-    local rm
-    if rule.branch and parsed.branch ~= rule.branch then
-      rm = { id = rule.id, outcome = "not_matched", in_range = false, reason = "branch_mismatch" }
-    elseif parsed.branch_class == "development" then
-      rm = { id = rule.id, outcome = "unknown", in_range = false, reason = "development_branch" }
-    else
-      local matched_range = 0
-      for j = 1, #rule.ranges do
-        if range_matches_tuple(parsed.components, rule.ranges[j]) then
-          matched_range = j
-          break
-        end
-      end
-      if matched_range == 0 then
-        rm = { id = rule.id, outcome = "not_matched", in_range = false, reason = "release_outside_range" }
-      elseif rule.require_platform and platform ~= "" and platform ~= "unknown" and platform ~= rule.require_platform then
-        rm = { id = rule.id, outcome = "not_matched", in_range = true, matched_range = matched_range, reason = "platform_mismatch" }
-      elseif backport_risk then
-        rm = { id = rule.id, outcome = "unknown", in_range = true, matched_range = matched_range, reason = "vendor_backport_unverified" }
-      elseif rule.require_platform and (platform == "" or platform == "unknown") then
-        rm = { id = rule.id, outcome = "unknown", in_range = true, matched_range = matched_range, reason = "platform_unknown" }
-      elseif rule.has_unverified_prerequisites then
-        rm = { id = rule.id, outcome = "unknown", in_range = true, matched_range = matched_range, reason = "prerequisites_unverified" }
-      else
-        rm = { id = rule.id, outcome = "matched", in_range = true, matched_range = matched_range, reason = "release_in_range" }
-      end
-    end
-    out.results[i] = rm
-    if rm.in_range then
-      out.in_range_count = out.in_range_count + 1
-    end
-    if rm.outcome == "matched" then
-      out.matched_count = out.matched_count + 1
-    elseif rm.outcome == "not_matched" then
-      out.not_matched_count = out.not_matched_count + 1
-    else
-      out.unknown_count = out.unknown_count + 1
-    end
-  end
-  return out, nil
-end
-
 -- Parse a live HTTP Server header into an explicit Apache HTTP Server
 -- observation. Never trusts target facts or inventory.
 local function parse_live_apache_server_header(values)
@@ -2222,7 +2095,7 @@ local function parse_live_apache_server_header(values)
   -- Inspect parenthetical OS / distribution comment(s) and trailing tokens.
   -- Fail closed: only exact allowlisted upstream OS tokens (Unix, Win32, Win64)
   -- clear vendor-backport risk; any other parenthetical comment or downstream
-  -- token marks backport_risk = true so no affirmative CVE is emitted.
+  -- token marks backport_risk = true so no advisory signal is emitted.
   local platform = "unknown"
   local backport_risk = false
   local vendor_qualifier = nil
@@ -2268,17 +2141,18 @@ local function parse_live_apache_server_header(values)
   }
 end
 
+-- Requires Scribe's shared pure Go `release` built-in library (no duplicate
+-- Lua matcher). Fails closed to unknown when the host runtime omits it.
 local function evaluate_apache_rules(ver_token, opts)
-  if type(release) == "table" and type(release.match_rules) == "function" then
-    local res, err = release.match_rules(ver_token, ENGINE_MATCH_RULES, {
-      scheme = "apache-httpd",
-      platform = opts.platform,
-      backport_risk = opts.backport_risk,
-    })
-    return res, err, "scribe.release"
+  if type(release) ~= "table" or type(release.match_rules) ~= "function" then
+    return nil, "release_matcher_unavailable", "unavailable"
   end
-  local res, err = fallback_match_rules(ver_token, ENGINE_MATCH_RULES, opts)
-  return res, err, "lua_numeric_fallback"
+  local res, err = release.match_rules(ver_token, ENGINE_MATCH_RULES, {
+    scheme = "apache-httpd",
+    platform = opts.platform,
+    backport_risk = opts.backport_risk,
+  })
+  return res, err, "scribe.release"
 end
 
 local MODULE_SPEC = {
@@ -2555,6 +2429,7 @@ local MODULE_SPEC = {
       backport_risk = parsed.backport_risk,
     })
     if not batch then
+      local unavailable = (merr == "release_matcher_unavailable")
       return {
         identity = {
           service = service_name,
@@ -2562,26 +2437,31 @@ local MODULE_SPEC = {
           version = parsed.release,
           confidence = "medium",
           signals = { "http_status_" .. tostring(res.status), "server_header_apache_release" },
-          basis = "Observed Apache HTTP Server release token that failed numeric release parsing.",
+          basis = "Observed Apache HTTP Server " .. parsed.release .. " in live HTTP Server header.",
         },
         assessment = {
           verdict = "unknown",
-          outcome = "inconclusive",
+          outcome = unavailable and "unavailable" or "inconclusive",
           confidence = "none",
-          summary = "Observed Apache HTTP Server release could not be parsed under explicit Apache HTTP Server semantics.",
+          summary = unavailable
+            and "Live HTTP Server header reported Apache HTTP Server " .. parsed.release .. ", but this Scribe runtime does not expose the required pure Go 'release' matcher library."
+            or "Observed Apache HTTP Server release could not be parsed under explicit Apache HTTP Server semantics.",
           observations = {
             checked_path = path,
             http_method = method,
             http_status = res.status,
-            classification = "release_parse_failed",
+            classification = unavailable and "release_matcher_unavailable" or "release_parse_failed",
             product = "Apache HTTP Server",
             release = parsed.release,
+            source_kind = "http_server_header",
             matcher_engine = engine_used,
           },
         },
         reason = {
-          code = "release_parse_failed",
-          detail = tostring(merr or "release parsing failed"),
+          code = unavailable and "release_matcher_unavailable" or "release_parse_failed",
+          detail = unavailable
+            and "Scribe runtime lacks the required pure Go 'release' built-in library (SiriusScan/scribe PR #29); failing closed to unknown with zero findings."
+            or tostring(merr or "release parsing failed"),
         },
       }
     end
@@ -2671,8 +2551,8 @@ local MODULE_SPEC = {
           findings[#findings + 1] = {
             id = rule.id,
             title = rule.title,
-            severity = rule.severity,
-            evidence = "Live HTTP " .. method .. " " .. path .. " reported upstream Apache HTTP Server " .. parsed.release .. " (branch " .. obs.branch .. "), which reached upstream end of security support on " .. eol_date .. ". Downstream support is not evaluated.",
+            severity = "info",
+            evidence = "Live HTTP " .. method .. " " .. path .. " reported upstream Apache HTTP Server " .. parsed.release .. " (branch " .. obs.branch .. "), which reached upstream end of security support on " .. eol_date .. ". Downstream or extended support is not evaluated.",
             references = { APACHE_RELEASE_URL, APACHE_EOL_REF_URL },
             metadata = {
               schema_version = 1,
@@ -2685,7 +2565,7 @@ local MODULE_SPEC = {
               platform = parsed.platform,
               source_kind = "http_server_header",
               patch_state = "upstream_eol_branch",
-              prerequisites_verified = true,
+              prerequisites_verified = false,
               release_in_range = true,
               applicability_state = "upstream_eol_observed",
               support_tier = "upstream_eol",
@@ -2695,29 +2575,34 @@ local MODULE_SPEC = {
             },
           }
         else
+          -- Emit a distinct zero-risk review finding (never a canonical CVE ID):
+          -- Community maps this to SIRIUS-REVIEW-<CVE> with review=true,
+          -- risk_score=0, CVEID="", related_cve=<CVE>, tag "patch-review".
           findings[#findings + 1] = {
-            id = rule.id,
-            title = rule.title,
-            severity = rule.severity,
-            evidence = "Live HTTP " .. method .. " " .. path .. " reported upstream Apache HTTP Server " .. parsed.release .. ", within vendor-affected range " .. rule.range_label .. " (fixed in " .. rule.fixed_in .. "). Affected-release observation only; runtime impact and exploitation were not verified.",
+            id = "review-" .. rule.id:lower(),
+            title = rule.title .. ": needs review",
+            severity = "info",
+            evidence = "Live HTTP " .. method .. " " .. path .. " reported Apache HTTP Server " .. parsed.release .. ", within vendor-affected range " .. rule.range_label .. " (fixed in " .. rule.fixed_in .. "). Needs review: banner alone cannot prove unbackported binary or deployment configuration; exploitation not tested.",
             references = { APACHE_SEC_24_URL, "https://nvd.nist.gov/vuln/detail/" .. rule.id },
             metadata = {
               schema_version = 1,
               evidence_class = "affected_release",
-              decision_scope = "affected_release_observation",
+              review = true,
+              related_cve = rule.id,
+              advisory_id = rule.id,
+              decision_scope = "affected_release_review_signal",
               product = "Apache HTTP Server",
               release = parsed.release,
               branch = obs.branch,
               platform = parsed.platform,
               source_kind = "http_server_header",
-              advisory_id = rule.id,
               vendor_severity = rule.vendor_severity,
               fixed_in = rule.fixed_in,
               affected_range = rule.range_label,
-              patch_state = "upstream_release_observed",
-              prerequisites_verified = true,
+              patch_state = "upstream_release_observed_unverified",
+              prerequisites_verified = false,
               release_in_range = true,
-              applicability_state = "affected_release_observed",
+              applicability_state = "affected_release_review_candidate",
               exploitation_verified = false,
               impact_verified = false,
               impact_note = rule.impact_note,

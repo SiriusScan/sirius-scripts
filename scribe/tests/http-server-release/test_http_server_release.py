@@ -7,6 +7,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 
@@ -17,18 +18,17 @@ MODULE_PATH = SCRIBE_DIR / "http-server-release.lua"
 SPEC_PATH = TESTS_DIR / "http-server-release.spec.lua"
 AUTHORING_DIR = SCRIBE_DIR / "authoring"
 SCRIBE_CLI = pathlib.Path(os.environ.get("SCRIBE_CLI", REPO_ROOT.parent / "scribe-cli"))
+SCRIBE_OLD_CLI = os.environ.get("SCRIBE_OLD_CLI", "")
 SCRIBE_GO_DIR = REPO_ROOT.parent / "scribe"
 
 
-def scribe_cmd(*extra_args: str) -> list[str]:
-    if SCRIBE_CLI.is_file() and os.access(SCRIBE_CLI, os.X_OK):
-        return [str(SCRIBE_CLI), *extra_args]
-    return ["go", "run", "./cmd/scribe", *extra_args]
-
-
-def run_scribe(extra_args: list[str]) -> tuple[subprocess.CompletedProcess[str], list[dict]]:
-    cmd = scribe_cmd(*extra_args)
-    cwd = str(SCRIBE_GO_DIR) if cmd[0] == "go" else str(REPO_ROOT)
+def run_scribe_with(cli_path: pathlib.Path | None, extra_args: list[str]) -> tuple[subprocess.CompletedProcess[str], list[dict]]:
+    if cli_path is not None and cli_path.is_file() and os.access(cli_path, os.X_OK):
+        cmd = [str(cli_path), *extra_args]
+        cwd = str(REPO_ROOT)
+    else:
+        cmd = ["go", "run", "./cmd/scribe", *extra_args]
+        cwd = str(SCRIBE_GO_DIR)
     proc = subprocess.run(
         cmd,
         cwd=cwd,
@@ -43,6 +43,10 @@ def run_scribe(extra_args: list[str]) -> tuple[subprocess.CompletedProcess[str],
         if line:
             records.append(json.loads(line))
     return proc, records
+
+
+def run_scribe(extra_args: list[str]) -> tuple[subprocess.CompletedProcess[str], list[dict]]:
+    return run_scribe_with(SCRIBE_CLI, extra_args)
 
 
 class LoopbackFixtureServer:
@@ -62,7 +66,6 @@ class LoopbackFixtureServer:
             sys_version = ""
 
             def send_response(self, code: int, message: str | None = None) -> None:
-                # Omit BaseHTTPRequestHandler's default Server header so tests control it exactly.
                 self.log_request(code)
                 self.send_response_only(code, message)
                 self.send_header("Date", self.date_time_string())
@@ -120,6 +123,7 @@ class TestHttpServerReleaseApache(unittest.TestCase):
         args_obj: dict | None = None,
         facts_override: dict | None = None,
         allow_nonzero: bool = False,
+        cli_override: pathlib.Path | None = None,
     ) -> dict:
         target_host = host if host is not None else (server.host if server else "127.0.0.1")
         target_port = port if port is not None else (server.port if server else 0)
@@ -130,8 +134,6 @@ class TestHttpServerReleaseApache(unittest.TestCase):
             str(MODULE_PATH),
         ]
         if facts_override is not None:
-            import tempfile
-
             with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
                 json.dump([facts_override], tf)
                 facts_path = tf.name
@@ -157,7 +159,7 @@ class TestHttpServerReleaseApache(unittest.TestCase):
         if args_obj is not None:
             cli_args.extend(["--args", json.dumps(args_obj)])
 
-        proc, records = run_scribe(cli_args)
+        proc, records = run_scribe_with(cli_override or SCRIBE_CLI, cli_args)
         if not allow_nonzero:
             self.assertEqual(proc.returncode, 0, msg=f"stderr={proc.stderr} stdout={proc.stdout}")
         self.assertEqual(len(records), 1, msg=f"expected 1 JSONL record, got {records} stderr={proc.stderr}")
@@ -186,13 +188,12 @@ class TestHttpServerReleaseApache(unittest.TestCase):
             sys.dont_write_bytecode = prev_bytecode
         self.assertEqual(MODULE_PATH.read_text(encoding="utf-8"), expected)
 
-    def test_02_upstream_2449_unix_emits_typed_affected_release_findings(self) -> None:
+    def test_02_upstream_2449_unix_emits_distinct_review_signals_not_canonical_cves(self) -> None:
         with LoopbackFixtureServer(200, [("Server", "Apache/2.4.49 (Unix) OpenSSL/1.1.1l")]) as srv:
             rec = self._exec(srv, service="http")
             self.assertEqual(srv.requests, [("HEAD", "/")])
             self.assertEqual(srv.auth_headers_seen, [])
             self.assertEqual(rec["status"], "completed")
-            # Affected-release observation NEVER claims confirmed exploitation verdict.
             self.assertEqual(rec["verdict"], "unknown")
             out = rec["output"]
             data = out["data"]
@@ -201,44 +202,49 @@ class TestHttpServerReleaseApache(unittest.TestCase):
             self.assertEqual(data["identity"]["observed"]["product"], "Apache HTTP Server")
             self.assertEqual(data["identity"]["observed"]["version"], "2.4.49")
             obs = data["assessment"]["observations"]
+            self.assertEqual(obs["matcher_engine"], "scribe.release")
             self.assertEqual(obs["platform"], "unix")
             self.assertEqual(obs["backport_risk"], False)
             self.assertGreaterEqual(obs["prerequisite_gated_in_range"], 1)
 
+            expected_cves = [
+                "CVE-2021-41773",
+                "CVE-2021-42013",
+                "CVE-2022-22720",
+                "CVE-2023-38709",
+                "CVE-2024-38476",
+                "CVE-2024-42516",
+            ]
             ids = [f["id"] for f in out["findings"]]
-            self.assertEqual(
-                ids,
-                [
-                    "CVE-2021-41773",
-                    "CVE-2021-42013",
-                    "CVE-2022-22720",
-                    "CVE-2023-38709",
-                    "CVE-2024-38476",
-                    "CVE-2024-42516",
-                ],
-            )
-            for finding in out["findings"]:
+            self.assertEqual(ids, ["review-" + c.lower() for c in expected_cves])
+            for finding, cve in zip(out["findings"], expected_cves):
+                # Never emit a canonical CVE ID or non-zero severity for a bare version signal.
+                self.assertFalse(finding["id"].upper().startswith("CVE-"))
+                self.assertEqual(finding["severity"], "info")
+                self.assertIn("needs review", finding["title"].lower())
                 meta = finding["metadata"]
                 self.assertEqual(meta["schema_version"], 1)
                 self.assertEqual(meta["evidence_class"], "affected_release")
-                self.assertEqual(meta["decision_scope"], "affected_release_observation")
+                self.assertEqual(meta["review"], True)
+                self.assertEqual(meta["related_cve"], cve)
+                self.assertEqual(meta["advisory_id"], cve)
+                self.assertEqual(meta["decision_scope"], "affected_release_review_signal")
                 self.assertEqual(meta["product"], "Apache HTTP Server")
                 self.assertEqual(meta["release"], "2.4.49")
                 self.assertEqual(meta["release_in_range"], True)
-                self.assertEqual(meta["prerequisites_verified"], True)
+                self.assertEqual(meta["prerequisites_verified"], False)
                 self.assertEqual(meta["exploitation_verified"], False)
                 self.assertEqual(meta["impact_verified"], False)
 
     def test_03_windows_platform_gating_and_2468_prerequisites(self) -> None:
-        # 2.4.68 on Win64: CVE-2026-59685 matches; module-gated 2026 CVEs stay unknown.
         with LoopbackFixtureServer(200, [("Server", "Apache/2.4.68 (Win64)")]) as srv:
             rec = self._exec(srv)
             self.assertEqual(srv.requests, [("HEAD", "/")])
             ids = [f["id"] for f in rec["output"]["findings"]]
-            self.assertEqual(ids, ["CVE-2026-59685"])
+            self.assertEqual(ids, ["review-cve-2026-59685"])
+            self.assertEqual(rec["output"]["findings"][0]["metadata"]["related_cve"], "CVE-2026-59685")
             self.assertEqual(rec["output"]["data"]["assessment"]["observations"]["platform"], "windows")
 
-        # 2.4.68 on Unix: CVE-2026-59685 does NOT match; remaining in-range rules are prereq-gated -> unknown, 0 findings.
         with LoopbackFixtureServer(200, [("Server", "Apache/2.4.68 (Unix)")]) as srv:
             rec = self._exec(srv)
             self.assertEqual(srv.requests, [("HEAD", "/")])
@@ -247,14 +253,13 @@ class TestHttpServerReleaseApache(unittest.TestCase):
             self.assertEqual(rec["output"]["data"]["reason"]["code"], "prerequisites_unverified")
             self.assertEqual(rec["output"].get("findings") or [], [])
 
-        # 2.4.68 with NO OS token (ServerTokens Minimal): Windows platform unknown -> 0 findings.
         with LoopbackFixtureServer(200, [("Server", "Apache/2.4.68")]) as srv:
             rec = self._exec(srv)
             self.assertEqual(srv.requests, [("HEAD", "/")])
             self.assertEqual(rec["verdict"], "unknown")
             self.assertEqual(rec["output"].get("findings") or [], [])
 
-    def test_04_upstream_eol_branches_never_fire_24_cves(self) -> None:
+    def test_04_upstream_eol_branches_keep_lifecycle_identity_and_never_fire_24_cves(self) -> None:
         for header, expected_date, expected_branch in [
             ("Apache/2.2.34 (Unix)", "2017-07-11", "2.2"),
             ("Apache/2.0.65 (Unix)", "2013-07-10", "2.0"),
@@ -265,11 +270,13 @@ class TestHttpServerReleaseApache(unittest.TestCase):
                 self.assertEqual(srv.requests, [("HEAD", "/")])
                 findings = rec["output"]["findings"]
                 self.assertEqual([f["id"] for f in findings], ["apache-http-server-eol"])
+                self.assertEqual(findings[0]["severity"], "info")
                 meta = findings[0]["metadata"]
                 self.assertEqual(meta["catalog_condition_id"], "SCRIBE-HTTP-SERVER-RELEASE-APACHE-HTTP-SERVER-EOL")
                 self.assertEqual(meta["evidence_class"], "lifecycle")
                 self.assertEqual(meta["end_of_support_date"], expected_date)
                 self.assertEqual(meta["branch"], expected_branch)
+                self.assertEqual(meta["prerequisites_verified"], False)
                 self.assertEqual(meta["exploitation_verified"], False)
 
     def test_05_patched_release_and_exact_2461_slice(self) -> None:
@@ -283,9 +290,12 @@ class TestHttpServerReleaseApache(unittest.TestCase):
         with LoopbackFixtureServer(200, [("Server", "Apache/2.4.61 (Unix)")]) as srv:
             rec = self._exec(srv)
             self.assertEqual(srv.requests, [("HEAD", "/")])
-            self.assertEqual([f["id"] for f in rec["output"]["findings"]], ["CVE-2024-40725", "CVE-2024-42516"])
+            self.assertEqual(
+                [f["id"] for f in rec["output"]["findings"]],
+                ["review-cve-2024-40725", "review-cve-2024-42516"],
+            )
 
-    def test_06_hidden_redacted_ambiguous_and_vendor_backports_emit_zero_cves(self) -> None:
+    def test_06_hidden_redacted_ambiguous_and_vendor_backports_emit_zero_findings(self) -> None:
         unknown_cases = [
             ("missing_server", [], "missing_server_header"),
             ("redacted_prod", [("Server", "Apache")], "release_redacted"),
@@ -321,7 +331,6 @@ class TestHttpServerReleaseApache(unittest.TestCase):
                 self.assertEqual(rec["output"].get("findings") or [], [])
 
     def test_07_deliberately_conflicting_target_facts_never_override_live_wire(self) -> None:
-        # 1) Target facts claim vulnerable Apache 2.4.49, live service hides Server header -> unknown, 0 findings.
         with LoopbackFixtureServer(200, []) as srv:
             rec = self._exec(
                 srv,
@@ -341,7 +350,6 @@ class TestHttpServerReleaseApache(unittest.TestCase):
             self.assertEqual(rec["output"]["data"]["reason"]["code"], "missing_server_header")
             self.assertEqual(rec["output"].get("findings") or [], [])
 
-        # 2) Target facts claim vulnerable Apache 2.4.49, live service is patched 2.4.72 -> not_matched, 0 findings.
         with LoopbackFixtureServer(200, [("Server", "Apache/2.4.72 (Unix)")]) as srv:
             rec = self._exec(
                 srv,
@@ -361,7 +369,6 @@ class TestHttpServerReleaseApache(unittest.TestCase):
             self.assertEqual(rec["output"]["data"]["assessment"]["outcome"], "not_matched")
             self.assertEqual(rec["output"].get("findings") or [], [])
 
-        # 3) Target facts claim nginx 1.24.0, live service serves upstream Apache/2.4.49 (Unix) -> live Apache findings emitted!
         with LoopbackFixtureServer(200, [("Server", "Apache/2.4.49 (Unix)")]) as srv:
             rec = self._exec(
                 srv,
@@ -379,15 +386,14 @@ class TestHttpServerReleaseApache(unittest.TestCase):
             self.assertEqual(srv.requests, [("HEAD", "/")])
             self.assertEqual(rec["output"]["data"]["identity"]["supplied"]["product"], "nginx")
             self.assertEqual(rec["output"]["data"]["identity"]["observed"]["product"], "Apache HTTP Server")
-            self.assertIn("CVE-2021-41773", [f["id"] for f in rec["output"]["findings"]])
+            self.assertIn("review-cve-2021-41773", [f["id"] for f in rec["output"]["findings"]])
 
     def test_08_routing_policy_args_and_forbidden_fact_injection_rejected(self) -> None:
         with LoopbackFixtureServer(200, [("Server", "Apache/2.4.49 (Unix)")]) as srv:
             rec = self._exec(srv, args_obj={"method": "GET", "path": "/health"})
             self.assertEqual(srv.requests, [("GET", "/health")])
-            self.assertIn("CVE-2021-41773", [f["id"] for f in rec["output"]["findings"]])
+            self.assertIn("review-cve-2021-41773", [f["id"] for f in rec["output"]["findings"]])
 
-        # Reject caller-supplied versions/banners/inventory args with 0 network requests.
         for bad_args in [
             {"version": "2.4.49"},
             {"release": "2.4.49"},
@@ -402,7 +408,6 @@ class TestHttpServerReleaseApache(unittest.TestCase):
                 self.assertEqual(rec["status"], "error")
                 self.assertEqual(rec["verdict"], "unknown")
 
-        # Disabled / skip / UDP / closed send 0 requests.
         for skip_kwargs in [
             dict(args_obj={"dispatch_mode": "disabled"}),
             dict(args_obj={"enabled": False}),
@@ -414,6 +419,21 @@ class TestHttpServerReleaseApache(unittest.TestCase):
                 self.assertEqual(srv.requests, [])
                 self.assertEqual(rec["status"], "skipped")
                 self.assertEqual(rec["verdict"], "unknown")
+
+    def test_09_fails_closed_unknown_when_release_library_unavailable(self) -> None:
+        if not SCRIBE_OLD_CLI:
+            self.skipTest("SCRIBE_OLD_CLI not set")
+        old_cli = pathlib.Path(SCRIBE_OLD_CLI)
+        with LoopbackFixtureServer(200, [("Server", "Apache/2.4.49 (Unix)")]) as srv:
+            rec = self._exec(srv, cli_override=old_cli)
+            self.assertEqual(srv.requests, [("HEAD", "/")])
+            self.assertEqual(rec["status"], "completed")
+            self.assertEqual(rec["verdict"], "unknown")
+            data = rec["output"]["data"]
+            self.assertEqual(data["assessment"]["outcome"], "unavailable")
+            self.assertEqual(data["reason"]["code"], "release_matcher_unavailable")
+            self.assertEqual(data["assessment"]["observations"]["matcher_engine"], "unavailable")
+            self.assertEqual(rec["output"].get("findings") or [], [])
 
 
 if __name__ == "__main__":

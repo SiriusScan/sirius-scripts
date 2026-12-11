@@ -486,11 +486,11 @@
     "http-server-release": {
       "id": "http-server-release",
       "path": "scribe/http-server-release.lua",
-      "sha256": "21dcca8f5273e36a6d170d3aa0f0f852fd969ee37441b0a6c321e066f9ae693a",
+      "sha256": "36bc0dcaa9b9d8692f489a7d5db7110e3afda0cfb3ce69113fdec27fe4a9f159",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Server Release Advisory and Lifecycle Observer",
-      "description": "Sends one bounded HEAD or GET to derive live HTTP Server identity and release, then evaluates vendor-sourced Apache HTTP Server advisory and upstream EOL rules locally without claiming exploitation.",
+      "description": "Sends one bounded HEAD or GET to derive live HTTP Server identity and release, then evaluates vendor-sourced Apache HTTP Server advisory review signals and upstream EOL lifecycle rules locally via Scribe's pure Go release library.",
       "cve": [
         "CVE-2021-41773",
         "CVE-2021-42013",
@@ -501,7 +501,7 @@
         "CVE-2024-42516",
         "CVE-2026-59685"
       ],
-      "severity": "critical",
+      "severity": "info",
       "capabilities": [
         "http.head",
         "http.get"
@@ -522,6 +522,12 @@
           8080,
           8443
         ]
+      },
+      "runtime_requirements": {
+        "libraries": [
+          "release"
+        ],
+        "scribe_revision": "3f7096026a88"
       },
       "policy_args": {
         "path": {

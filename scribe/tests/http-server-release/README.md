@@ -1,41 +1,48 @@
 # `http-server-release` — Apache HTTP Server Family Slice
 
-Read-only native Scribe module (`scribe/http-server-release.lua`) that performs **one ordinary bounded HTTP `HEAD` (or `GET` via explicit policy)** to the single selected service on every assessment, derives live product and release identity exclusively from that response's `Server` header, and evaluates independently sourced vendor release rules locally via Scribe's pure Go `release` helper (with an identical numeric tuple fallback on older runtimes).
+Read-only native Scribe module (`scribe/http-server-release.lua`) that performs **one ordinary bounded HTTP `HEAD` (or `GET` via explicit policy)** to the single selected service on every assessment, derives live product and release identity exclusively from that response's `Server` header, and evaluates independently sourced vendor release rules locally via Scribe's shared pure Go `release` library.
 
-## Evidence & Truthfulness Guarantees
+## Runtime Dependency & Reproducible Pin
+
+- **Required Scribe runtime library:** built-in pure Go `release` library (`release.match_rules`, `SiriusScan/scribe` PR #29, commit `3f7096026a88`).
+- **No duplicate Lua matcher:** If executed on an older Scribe runtime without `release`, the module still performs its single live HTTP acquisition and fails closed to `verdict = "unknown"`, `outcome = "unavailable"`, `reason.code = "release_matcher_unavailable"` with **zero findings**.
+- **Reproducible pin path:** `SiriusScan/app-scanner` PR #36 pins `github.com/SiriusScan/scribe v1.140.1-0.20261211154440-3f7096026a88` in `go.mod` / `go.sum`.
+
+## Evidence & Community Mapping Semantics
 
 - **Live acquisition on every run:** `limits.max_requests = 1`. Never reads `target.product`, `target.version`, asset inventory, saved scan data, or caller-supplied version arguments as evidence (unknown/fact-injection args are rejected by `validate_args`).
-- **Distinguishes affected-release observation from verified impact:** Emits typed findings with `verdict = "unknown"`, `evidence_class = "affected_release"` (or `"lifecycle"`), `exploitation_verified = false`, and `impact_verified = false`. Community scanner maps these with `confidence = 0.5` rather than verified-exploitation confidence (`0.9`).
-- **Fail-closed on ambiguity and backports:** Missing `Server` header, redacted `Server: Apache`, truncated `Apache/2` or `Apache/2.4`, prereleases (`-rc1`, `-dev`), odd development branches (`2.3.x`), conflicting multi-server headers, or any downstream distro/vendor qualifier outside the allowlisted upstream OS tokens (`Unix`, `Win32`, `Win64`) — including `(Ubuntu)`, `(Debian)`, `(Red Hat Enterprise Linux)`, `(CentOS)`, `-deb*`, `.el*`, or unrecognized `(...)` qualifiers — return `unknown` with **zero affirmative CVE or EOL findings**.
+- **Distinct Needs-review records for affected-release signals (never canonical CVEs):** A bare upstream `Server` header cannot prove optional configuration, distro provenance, or unbackported binaries. Each matched affected-release advisory emits a zero-risk review finding (`id = "review-cve-..."`, `severity = "info"`, `metadata.review = true`, `metadata.evidence_class = "affected_release"`, `metadata.related_cve = "CVE-..."`, `prerequisites_verified = false`, `exploitation_verified = false`, `impact_verified = false`). Community `app-scanner` (PR #36) maps each to a distinct **`SIRIUS-REVIEW-CVE-*`** record with `CVEID = ""`, `RiskScore = 0`, `CVSSScore = 0`, `Severity = "informational"`, `Confidence = 0.3`, `Tags = ["scribe", "patch-review"]`, `Metadata.review = true`, `Metadata.related_cve = "CVE-..."`, `Metadata.evidence_class = "affected_release"`, preserving exact deterministic order and endpoint context (`port`, `protocol`, `service`, `service_info`). Canonical `CVE-*` rows are never created and NVD/CVE enrichment is never triggered.
+- **Accurately named upstream lifecycle fact:** Upstream EOL branches emit `id = "apache-http-server-eol"` (`severity = "info"`, `evidence_class = "lifecycle"`, `support_tier = "upstream_eol"`), mapped to the exact catalog non-CVE VID **`SCRIBE-HTTP-SERVER-RELEASE-APACHE-HTTP-SERVER-EOL`** (`CVEID = ""`, `RiskScore = 0`, `review = false`).
+- **Fail-closed on ambiguity and backports:** Missing `Server` header, redacted `Server: Apache`, truncated `Apache/2` or `Apache/2.4`, prereleases (`-rc1`, `-dev`), odd development branches (`2.3.x`), conflicting multi-server headers, or any downstream distro/vendor qualifier outside allowlisted upstream OS tokens (`Unix`, `Win32`, `Win64`) yield `unknown` with **zero findings**.
 - **Branch-scoped numeric comparison:** Never uses lexical ordering; `2.4.x` advisories are strictly scoped to branch `2.4` so EOL `2.2.34` never falsely matches `2.4.x` CVEs.
 
-## Covered Apache HTTP Server Condition IDs (Verified Slice)
+## Covered Apache HTTP Server Condition IDs (82/82 Accounted)
 
 Reconciled against `https://httpd.apache.org/security/vulnerabilities_24.html`, `https://httpd.apache.org/dev/release.html`, and `https://endoflife.date/apache-http-server`.
 
-### Affirmative-Capable Rules (9 IDs)
+### Distinct Emitted Record IDs (9 IDs: 1 Lifecycle + 8 Affected-Release Review Signals)
 
-| Catalog / Finding ID | Type | Vendor-Verified Range | Fixed In | Notes |
-| --- | --- | --- | --- | --- |
-| `SCRIBE-HTTP-SERVER-RELEASE-APACHE-HTTP-SERVER-EOL` (`apache-http-server-eol`) | Lifecycle | `2.2.x` (2017-07-11), `2.0.x` (2013-07-10), `1.3.x` (2010-02-03) | `2.4.x` | Upstream EOL only; downstream extended support yields `unknown`. |
-| `CVE-2021-41773` | Core affected release (KEV) | `== 2.4.49` | `2.4.50` | Disclosure/RCE depends on `Alias`/directory/CGI config (not verified). |
-| `CVE-2021-42013` | Core affected release (KEV) | `2.4.49` \| `2.4.50` | `2.4.51` | Disclosure/RCE depends on `Alias`/directory/CGI config (not verified). |
-| `CVE-2022-22720` | Core affected release | `>= 2.4.0` and `< 2.4.53` | `2.4.53` | Core HTTP request smuggling on body-discard error. |
-| `CVE-2023-38709` | Core affected release | `>= 2.4.0` and `< 2.4.59` | `2.4.59` | Core HTTP response splitting (incomplete fix -> `CVE-2024-42516`). |
-| `CVE-2024-38476` | Core affected release | `>= 2.4.0` and `< 2.4.60` | `2.4.60` | Core internal redirect handler invocation from backend headers. |
-| `CVE-2024-40725` | Core affected release | `2.4.60` \| `2.4.61` | `2.4.62` | Core regression with legacy `AddType` handlers. |
-| `CVE-2024-42516` | Core affected release | `>= 2.4.0` and `< 2.4.64` | `2.4.64` | Core HTTP response splitting (complete fix for `CVE-2023-38709`). |
-| `CVE-2026-59685` | Core Windows affected release | `>= 2.4.0` and `< 2.4.69` (`Win32`/`Win64`) | `2.4.69` | Requires live Windows OS token (`Win32`/`Win64`); Unix -> `not_matched`, missing OS -> `unknown`. |
+| Emitted Community VID | Lua Finding ID | Related CVE | Evidence Class | Vendor-Verified Range | Fixed In | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `SCRIBE-HTTP-SERVER-RELEASE-APACHE-HTTP-SERVER-EOL` | `apache-http-server-eol` | `""` | `lifecycle` | `2.2.x` (2017-07-11), `2.0.x` (2013-07-10), `1.3.x` (2010-02-03) | `2.4.x` | Upstream lifecycle fact only; downstream support unverified (`risk = 0`). |
+| `SIRIUS-REVIEW-CVE-2021-41773` | `review-cve-2021-41773` | `CVE-2021-41773` (KEV) | `affected_release` | `== 2.4.49` | `2.4.50` | Needs review (`risk = 0`, `review = true`); Alias/directory/CGI config unverified. |
+| `SIRIUS-REVIEW-CVE-2021-42013` | `review-cve-2021-42013` | `CVE-2021-42013` (KEV) | `affected_release` | `2.4.49` \| `2.4.50` | `2.4.51` | Needs review (`risk = 0`, `review = true`); Alias/directory/CGI config unverified. |
+| `SIRIUS-REVIEW-CVE-2022-22720` | `review-cve-2022-22720` | `CVE-2022-22720` | `affected_release` | `>= 2.4.0` and `< 2.4.53` | `2.4.53` | Needs review (`risk = 0`, `review = true`); binary provenance/exploitation unverified. |
+| `SIRIUS-REVIEW-CVE-2023-38709` | `review-cve-2023-38709` | `CVE-2023-38709` | `affected_release` | `>= 2.4.0` and `< 2.4.59` | `2.4.59` | Needs review (`risk = 0`, `review = true`); backend Content-Type control unverified. |
+| `SIRIUS-REVIEW-CVE-2024-38476` | `review-cve-2024-38476` | `CVE-2024-38476` | `affected_release` | `>= 2.4.0` and `< 2.4.60` | `2.4.60` | Needs review (`risk = 0`, `review = true`); backend header output unverified. |
+| `SIRIUS-REVIEW-CVE-2024-40725` | `review-cve-2024-40725` | `CVE-2024-40725` | `affected_release` | `2.4.60` \| `2.4.61` | `2.4.62` | Needs review (`risk = 0`, `review = true`); legacy `AddType` config unverified. |
+| `SIRIUS-REVIEW-CVE-2024-42516` | `review-cve-2024-42516` | `CVE-2024-42516` | `affected_release` | `>= 2.4.0` and `< 2.4.64` | `2.4.64` | Needs review (`risk = 0`, `review = true`); backend Content-Type control unverified. |
+| `SIRIUS-REVIEW-CVE-2026-59685` | `review-cve-2026-59685` | `CVE-2026-59685` | `affected_release` | `>= 2.4.0` and `< 2.4.69` (`Win32`/`Win64`) | `2.4.69` | Needs review (`risk = 0`, `review = true`); requires live Windows OS token (`Win32`/`Win64`). |
 
-### Tracked Prerequisite-Gated Rules (12 IDs — Always `unknown`, Never Affirmative CVE)
+### Tracked Prerequisite-Gated Rules (12 IDs — Always `unknown`, Zero Emitted Findings)
 
-Evaluated locally in the same matcher batch to record `prerequisite_gated_in_range` truthfully while emitting zero affirmative CVEs:
+Evaluated locally in the same matcher batch to record `prerequisite_gated_in_range` truthfully while emitting zero findings:
 
 `CVE-2023-25690`, `CVE-2024-38472`, `CVE-2024-38475` (KEV), `CVE-2024-38477`, `CVE-2024-40898`, `CVE-2025-23048`, `CVE-2025-53020`, `CVE-2026-119618`, `CVE-2026-42356` (vendor range `2.4.60..2.4.68`), `CVE-2026-47360` (vendor range `2.4.0..2.4.68`), `CVE-2026-56449` (vendor range `2.4.68` only), `CVE-2026-57941` (vendor range `2.4.17..2.4.68`).
 
 ### Uncovered Catalog Rows (61 IDs from `conditions.csv`)
 
-Excluded from affirmative emission because each requires optional Apache modules, platform-specific components, or non-default directives that cannot be established from one ordinary read-only HTTP request:
+Excluded because each requires optional Apache modules, platform-specific components, or non-default directives that cannot be established from one ordinary read-only HTTP request:
 
 - **`mod_proxy_ajp` (6):** `CVE-2022-26377`, `CVE-2022-36760`, `CVE-2026-28780`, `CVE-2026-33857`, `CVE-2026-34032`, `CVE-2026-34059`
 - **`mod_auth_digest` / `mod_authn_socache` (6):** `CVE-2020-35452`, `CVE-2026-33006`, `CVE-2026-33007`, `CVE-2026-48005`, `CVE-2026-73636`, `CVE-2026-73637`
@@ -55,5 +62,6 @@ python3 scribe/authoring/compose.py \
   --spec scribe/tests/http-server-release/http-server-release.spec.lua \
   --output scribe/http-server-release.lua --check-with "$SCRIBE_CLI"
 
-SCRIBE_CLI="$SCRIBE_CLI" python3 scribe/tests/http-server-release/test_http_server_release.py
+SCRIBE_CLI="$SCRIBE_CLI" SCRIBE_OLD_CLI="$SCRIBE_OLD_CLI" \
+  python3 scribe/tests/http-server-release/test_http_server_release.py
 ```
