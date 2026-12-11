@@ -29,6 +29,25 @@
         "min": 1
       }
     },
+    "mysql-greeting": {
+      "id": "mysql-greeting",
+      "path": "scribe/mysql-greeting.lua",
+      "sha256": "6558d4501f7d07d93bbf1ad743ca7758a5d419db10a85d7e4d081a746e446919",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "MySQL and MariaDB Server Upstream Lifecycle",
+      "description": "Evaluates upstream security maintenance for an attributable release train from a live classic protocol greeting.",
+      "severity": "info",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "cups-info": {
       "id": "cups-info",
       "path": "scribe/cups-info.lua",
