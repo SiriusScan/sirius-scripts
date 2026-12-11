@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Verify the generated MongoDB status observer against loopback HTTP fixtures."""
 
+from contextlib import contextmanager
+import errno
 import json
 import os
 from pathlib import Path
@@ -106,6 +108,23 @@ class FixtureHandler(StreamRequestHandler):
         self.wfile.write(self.server.response)
 
 
+@contextmanager
+def loopback_listeners():
+    # TCP and UDP allocate ephemeral ports independently.
+    for _ in range(16):
+        with TCPServer(("127.0.0.1", 0), FixtureHandler) as server, \
+                socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+            try:
+                udp.bind(server.server_address)
+            except OSError as error:
+                if error.errno != errno.EADDRINUSE:
+                    raise
+                continue
+            yield server, udp
+            return
+    raise RuntimeError("Could not bind a loopback TCP and UDP listener on the same port")
+
+
 class MongoDBStatusTest(unittest.TestCase):
     def fixture(self, body, *, version=None, reason="missing_status_evidence", status=200,
                 media=MEDIA, framing="length", args=None, expected="completed", tls=False, **facts):
@@ -122,12 +141,9 @@ class MongoDBStatusTest(unittest.TestCase):
         if status in (401, 403):
             headers += 'WWW-Authenticate: Basic realm="fixture-private-realm"\r\n'
 
-        with TCPServer(("127.0.0.1", 0), FixtureHandler) as server, \
-                socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp, \
-                tempfile.TemporaryDirectory() as directory:
+        with loopback_listeners() as (server, udp), tempfile.TemporaryDirectory() as directory:
             host, port = server.server_address
             self.assertGreater(port, 1024)
-            udp.bind((host, port))
             env = None
             if tls:
                 config = Path(directory) / "openssl.cnf"
