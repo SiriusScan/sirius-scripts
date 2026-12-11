@@ -35,14 +35,14 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"http-cross-domain-policy", "hadoop-datanode-info", "hadoop-tasktracker-info",
 		"http-cors", "http-ls", "hadoop-jobtracker-info", "hadoop-namenode-info",
 		"hbase-master-info", "hbase-region-info", "hadoop-secondary-namenode-info",
-		"http-methods", "http-internal-ip-disclosure",
+		"http-methods", "http-internal-ip-disclosure", "http-webdav-scan",
 	}
 	expected := map[string]int{
 		"GET /master.jsp":             1,
 		"GET /dfshealth.jsp":          1,
 		"GET /jobtracker.jsp":         1,
 		"GET /":                       4,
-		"HEAD /":                      2,
+		"HEAD /":                      3,
 		"GET /robots.txt":             1,
 		"GET /server-status":          1,
 		"GET /crossdomain.xml":        1,
@@ -91,6 +91,7 @@ func TestPublishedObservationProfile(t *testing.T) {
 		case "/":
 			if r.Method == http.MethodHead {
 				w.Header().Set("Allow", "GET, HEAD")
+				w.Header().Set("DAV", "1, 3")
 				w.Header().Set("Location", "/landing")
 				w.WriteHeader(http.StatusFound)
 				return

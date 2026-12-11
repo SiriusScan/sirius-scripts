@@ -27,7 +27,7 @@
       "status": 200,
       "reason": "OK",
       "headers": [
-        ["Allow", "GET, get, Post, HEAD, X-CUSTOM-SECRET-999, BEARER_INTERNAL_TOKEN, DELETE"],
+        ["Allow", "GET, get, Post, HEAD, X-CUSTOM-SECRET-999-EXTENSION-WITH-A-LONG-BUT-WELL-FORMED-HTTP-METHOD-TOKEN, BEARER_INTERNAL_TOKEN, DELETE"],
         ["Set-Cookie", "c=CASE_COOKIE_SECRET"]
       ],
       "body": "ok"

@@ -20,6 +20,7 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [hadoop-secondary-namenode-info](hadoop-secondary-namenode-info.lua) | Reads `/status.jsp` for the secondary NameNode role, build information and checkpoint statistics. Directory lists contribute counts only. |
 | [http-methods](http-methods.lua) | Records standard methods advertised in `Allow` on a HEAD or GET of `/`. An absent field leaves the method policy unknown. |
 | [http-internal-ip-disclosure](http-internal-ip-disclosure.lua) | Classifies the address scope declared in an ordinary redirect from `/`. Only scope and comparison metadata are returned. The module sends HEAD by default and accepts GET. |
+| [http-webdav-scan](http-webdav-scan.lua) | Reads declared WebDAV compliance classes from the `DAV` header on HEAD `/`. A missing header leaves WebDAV support unknown. |
 
 When invoking a module with Scribe, set `dispatch_mode` to `identity-filtered` to require matching service or product hints, or to `disabled` to skip before sending. Each module's [fixtures and authoring spec](tests/) document its evidence and limits.
 

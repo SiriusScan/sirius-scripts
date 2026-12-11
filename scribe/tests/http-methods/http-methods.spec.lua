@@ -22,7 +22,6 @@
 -- scribe: {"match":{"protocols":["tcp"]}}
 
 local FIXED_PATH = "/"
-local MAX_TOKEN_BYTES = 64
 
 local REDIRECT_STATUSES = {
   [301] = true,
@@ -98,7 +97,7 @@ local function has_invalid_bytes(s)
 end
 
 local function is_valid_token(s)
-  if type(s) ~= "string" or #s == 0 or #s > MAX_TOKEN_BYTES then
+  if #s == 0 then
     return false
   end
   for i = 1, #s do
