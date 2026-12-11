@@ -30,6 +30,7 @@ local VALID_TLS_POLICIES = {
 local READ_ONLY_CAPABILITIES = {
   ["http.get"] = "tcp",
   ["http.head"] = "tcp",
+  ["tcp.exchange"] = "tcp",
 }
 
 local VALID_VERDICTS = {
@@ -1011,6 +1012,31 @@ local function make_context(cfg, target, args, mode)
     return build_http_view(response, limits)
   end
 
+  -- Each public accessor fixes both the request and its response framing.
+  local function fixed_tcp_request(payload, framing)
+    require_cap("tcp.exchange")
+    if target.protocol ~= "tcp" or not is_integer(target.port) or target.port < 1 or target.tls == true then
+      error("plaintext TCP observation requires an explicit plaintext TCP endpoint")
+    end
+    if not consume_budget() then
+      return { ok = false, error_code = "request_budget_exceeded" }
+    end
+    local ok, response = pcall(sirius.call, "tcp.exchange", payload, framing)
+    if not ok or type(response) ~= "table" or type(response.data) ~= "string" then
+      io_state.requests_failed = io_state.requests_failed + 1
+      return { ok = false, error_code = "transport_error" }
+    end
+    io_state.requests_succeeded = io_state.requests_succeeded + 1
+    local data = response.data
+    io_state.bytes_received = io_state.bytes_received + #data
+    if response.truncated == true or #data > limits.max_read_bytes
+      or (framing == -1 and response.eof ~= true)
+      or (framing == "\n" and data:sub(-1) ~= "\n") then
+      return { ok = false, error_code = "response_incomplete" }
+    end
+    return { ok = true, data = data }
+  end
+
   local target_copy = {
     host = target.host,
     confidence = target.confidence,
@@ -1039,6 +1065,12 @@ local function make_context(cfg, target, args, mode)
     end,
     http_head = function(path, headers)
       return do_http("http.head", path, headers)
+    end,
+    gopher_root = function()
+      return fixed_tcp_request("\r\n", -1)
+    end,
+    uptime_agent_version = function()
+      return fixed_tcp_request("ver\n", "\n")
     end,
     sanitize_text = function(raw, max_len)
       local cap = max_len or limits.max_string_bytes

@@ -64,6 +64,8 @@ host HTTP client's response-size limit governs bytes read from the network.
 Request budgets count calls to the host. Its HTTP transport can replay an
 idempotent request when a reused connection breaks.
 
+For plaintext TCP modules declaring `tcp.exchange`, `ctx.gopher_root()` sends the two-byte empty selector and reads to EOF. `ctx.uptime_agent_version()` sends `ver` followed by LF and reads through the first LF. Both accessors take zero arguments, consume one request from the invocation budget and enforce the module’s read limit on the returned data. The host caps each read at 64 KiB.
+
 On hosts that return TLS metadata, `response.certificate_name("subject")` and
 `response.certificate_name("issuer")` expose the negotiated leaf certificate’s
 distinguished names for local classification. The second return value is

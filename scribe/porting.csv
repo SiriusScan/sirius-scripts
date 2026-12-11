@@ -71,7 +71,7 @@ finger,retained/nse/finger.nse,separate profile,,"Operator, application, account
 flume-master-info,retained/nse/flume-master-info.nse,native observation,scribe/flume-master-info.lua,Legacy Flume Master role and public numeric version. Environment and configuration pages are omitted.
 ftp-anon,retained/nse/ftp-anon.nse,separate profile,,"Sends anonymous FTP login credentials. Retain for an anonymous-access profile, outside strict zero-auth."
 giop-info,nse/giop-info.nse,protocol review,,Review GIOP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
-gopher-ls,retained/nse/gopher-ls.nse,protocol review,,Review Gopher evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+gopher-ls,retained/nse/gopher-ls.nse,native observation,scribe/gopher-ls.lua,"Counts selectable text, directory and other entries in a complete Gopher root menu. Menu links are never followed."
 gpsd-info,retained/nse/gpsd-info.nse,protocol review,,Review GPSD evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 hadoop-datanode-info,nse/hadoop-datanode-info.nse,native observation,scribe/hadoop-datanode-info.lua,"Legacy DataNode page, with schema and summary counts."
 hadoop-jobtracker-info,retained/nse/hadoop-jobtracker-info.nse,native observation,scribe/hadoop-jobtracker-info.lua,"Legacy JobTracker status page, omitting job and peer lists."
@@ -239,7 +239,7 @@ tor-consensus-checker,retained/nse/tor-consensus-checker.nse,separate profile,,E
 ubiquiti-discovery,retained/nse/ubiquiti-discovery.nse,scope review,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
 unusual-port,retained/nse/unusual-port.nse,native observation,scribe/unusual-port.lua,Compares supplied TCP or UDP service facts with a limited common-port map. Requires a supplied confidence of at least 0.7 and sends zero requests.
 upnp-info,retained/nse/upnp-info.nse,scope review,,Original combines SSDP and a description URL. Verify endpoint ownership before treating these as one observation.
-uptime-agent-info,retained/nse/uptime-agent-info.nse,scope review,,Useful exposure metadata. Scope collection and minimize returned management or filesystem detail; verify the uncredentialed transport before inclusion.
+uptime-agent-info,retained/nse/uptime-agent-info.nse,native observation,scribe/uptime-agent-info.lua,Reads the public agent version line with the fixed ver command. The module reports the numeric version and product.
 vulners,retained/nse/vulners.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 vuze-dht-info,nse/vuze-dht-info.nse,protocol review,,Review Vuze DHT evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 wdb-version,retained/nse/wdb-version.nse,protocol review,,Review WDB evidence and transport support. The shared template currently exposes HTTP GET and HEAD.

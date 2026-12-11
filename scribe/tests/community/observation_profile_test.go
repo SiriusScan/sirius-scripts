@@ -1,8 +1,10 @@
 package scan
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -73,15 +75,6 @@ func TestPublishedObservationProfile(t *testing.T) {
 	defer runner.Close()
 	logger := &observationFixtureLogger{}
 	manager := &ScanManager{logger: logger, scribe: &scribeRuntime{catalog: catalog, runner: runner}}
-	profile := Template{}
-	for _, id := range ids {
-		profile.EnabledScripts = append(profile.EnabledScripts, "scribe:"+id)
-	}
-	plan := admit(t, profile, manager.scribeResolver())
-	if !slices.Equal(plan.scribeSelection, ids) || len(plan.droppedScribe) != 0 || len(plan.scriptSelection) != 0 {
-		t.Fatalf("admission: selected=%v dropped=%v NSE=%v", plan.scribeSelection, plan.droppedScribe, plan.scriptSelection)
-	}
-	manager.scribeSelection = plan.scribeSelection
 	var mu sync.Mutex
 	seen := map[string]int{}
 	page, err := os.ReadFile(filepath.Join(root, "scribe/tests/http-apache-server-status/fixtures/positive_basic.html"))
@@ -146,7 +139,90 @@ Checkpoint Transactions: 500</pre></html>`)
 		}
 	}))
 	defer srv.Close()
-	ip, portText, err := net.SplitHostPort(srv.Listener.Addr().String())
+	runObservationProfile(t, manager, logger, ids, srv.Listener.Addr())
+	mu.Lock()
+	if !maps.Equal(seen, expected) {
+		t.Errorf("HTTP requests = %v, want %v", seen, expected)
+	}
+	t.Logf("HTTP requests: %v", seen)
+	mu.Unlock()
+
+	t.Run("plaintext_TCP", func(t *testing.T) {
+		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		requests := map[string]int{}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				conn, err := listener.AcceptTCP()
+				if err != nil {
+					return
+				}
+				request, err := answerObservationRequest(conn)
+				requests[request]++
+				if err != nil {
+					t.Error(err)
+				}
+			}
+		}()
+		t.Cleanup(func() {
+			listener.Close()
+			<-done
+			if !maps.Equal(requests, map[string]int{"\r\n": 1, "ver\n": 1}) {
+				t.Errorf("TCP requests = %q", requests)
+			}
+		})
+		runObservationProfile(t, manager, logger, []string{"gopher-ls", "uptime-agent-info"}, listener.Addr())
+	})
+}
+
+func answerObservationRequest(conn *net.TCPConn) (string, error) {
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		return "", err
+	}
+	reader := bufio.NewReader(io.LimitReader(conn, 256))
+	request, err := reader.ReadString('\n')
+	if err != nil {
+		return request, err
+	}
+	var reply string
+	switch request {
+	case "\r\n":
+		reply = "0Example\texample.txt\tmenu.invalid\t70\r\n1Directory\tdir\tmenu.invalid\t70\r\n.\r\n"
+	case "ver\n":
+		reply = "up.time agent 6.0.0  linux\n"
+	default:
+		return request, fmt.Errorf("unexpected TCP request %q", request)
+	}
+	if _, err := io.WriteString(conn, reply); err != nil {
+		return request, err
+	}
+	if err := conn.CloseWrite(); err != nil {
+		return request, err
+	}
+	if _, err := reader.ReadByte(); err != io.EOF {
+		return request, fmt.Errorf("expected EOF after %q, got trailing data or read error %v", request, err)
+	}
+	return request, nil
+}
+
+func runObservationProfile(t *testing.T, manager *ScanManager, logger *observationFixtureLogger, ids []string, addr net.Addr) {
+	t.Helper()
+	profile := Template{}
+	for _, id := range ids {
+		profile.EnabledScripts = append(profile.EnabledScripts, "scribe:"+id)
+	}
+	plan := admit(t, profile, manager.scribeResolver())
+	if !slices.Equal(plan.scribeSelection, ids) || len(plan.droppedScribe) != 0 || len(plan.scriptSelection) != 0 {
+		t.Fatalf("admission: selected=%v dropped=%v NSE=%v", plan.scribeSelection, plan.droppedScribe, plan.scriptSelection)
+	}
+	manager.scribeSelection = plan.scribeSelection
+	logger.result = nil
+	ip, portText, err := net.SplitHostPort(addr.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,11 +231,9 @@ Checkpoint Transactions: 500</pre></html>`)
 		t.Fatal(err)
 	}
 	manager.runScribePhase(context.Background(), ip, sirius.Host{}, nil, []int{port}, nil)
-	mu.Lock()
-	defer mu.Unlock()
-	t.Logf("admitted=%v summary=%v requests=%v", plan.scribeSelection, logger.result, seen)
+	t.Logf("admitted=%v summary=%v", plan.scribeSelection, logger.result)
 	if logger.result["completed"] != len(ids) || logger.result["failed"] != 0 || logger.result["skipped"] != 0 ||
-		logger.result["cancelled"] != 0 || logger.result["records"] != 0 || !maps.Equal(seen, expected) {
+		logger.result["cancelled"] != 0 || logger.result["records"] != 0 {
 		t.Fatal("unexpected phase result")
 	}
 }
