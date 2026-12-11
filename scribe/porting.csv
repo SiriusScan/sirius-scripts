@@ -43,7 +43,7 @@ citrix-enum-apps,nse/citrix-enum-apps.nse,protocol review,,Review Citrix ICA evi
 citrix-enum-apps-xml,nse/citrix-enum-apps-xml.nse,scope review,,Original queries Citrix XML for application inventory and ACLs.
 citrix-enum-servers,nse/citrix-enum-servers.nse,protocol review,,Review Citrix ICA evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 citrix-enum-servers-xml,nse/citrix-enum-servers-xml.nse,scope review,,Original queries Citrix XML for server-farm membership.
-clock-skew,retained/nse/clock-skew.nse,scan facts,,"Uses Nmap service, host or scan-wide facts. Review the corresponding Community fact source and scoring separately."
+clock-skew,retained/nse/clock-skew.nse,scan facts,,Requires service timestamp samples paired with scanner times and timing uncertainty. The current endpoint facts contain no samples.
 coap-resources,nse/coap-resources.nse,protocol review,,Review CoAP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 couchdb-databases,retained/nse/couchdb-databases.nse,scope review,,"Original lists database names. Evaluate an aggregate, identifier-free observation."
 cups-info,nse/cups-info.nse,protocol review,,Review IPP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
@@ -64,11 +64,11 @@ dns-service-discovery,retained/nse/dns-service-discovery.nse,protocol review,,Re
 dns-srv-enum,retained/nse/dns-srv-enum.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 dns-zeustracker,retained/nse/dns-zeustracker.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 dns-zone-transfer,retained/nse/dns-zone-transfer.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
-duplicates,retained/nse/duplicates.nse,scan facts,,"Uses Nmap service, host or scan-wide facts. Review the corresponding Community fact source and scoring separately."
+duplicates,retained/nse/duplicates.nse,scan facts,,"Requires a post-scan comparison of previously observed certificate or SSH key fingerprints, NetBIOS names or MAC addresses. An endpoint invocation sees no cross-host registry."
 eap-info,retained/nse/eap-info.nse,segment discovery,,"Limit to the intended network, discovery phase and interface. Preserve for an explicit on-link discovery profile."
 eppc-enum-processes,retained/nse/eppc-enum-processes.nse,separate profile,,"Operator, application, account or session enumeration belongs in a separate scoped profile."
 finger,retained/nse/finger.nse,separate profile,,"Operator, application, account or session enumeration belongs in a separate scoped profile."
-flume-master-info,retained/nse/flume-master-info.nse,candidate,,Recognize the master status page. Keep environment and configuration dumps outside the observation.
+flume-master-info,retained/nse/flume-master-info.nse,native observation,scribe/flume-master-info.lua,Legacy Flume Master role and public numeric version. Environment and configuration pages are omitted.
 ftp-anon,retained/nse/ftp-anon.nse,separate profile,,"Sends anonymous FTP login credentials. Retain for an anonymous-access profile, outside strict zero-auth."
 giop-info,nse/giop-info.nse,protocol review,,Review GIOP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 gopher-ls,retained/nse/gopher-ls.nse,protocol review,,Review Gopher evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
@@ -84,16 +84,16 @@ hbase-region-info,retained/nse/hbase-region-info.nse,native observation,scribe/h
 hostmap-bfk,retained/nse/hostmap-bfk.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 hostmap-crtsh,retained/nse/hostmap-crtsh.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 hostmap-robtex,retained/nse/hostmap-robtex.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
-http-apache-negotiation,nse/http-apache-negotiation.nse,candidate,,Examine negotiation metadata volunteered on one response. Additional resource discovery is a separate behavior.
+http-apache-negotiation,nse/http-apache-negotiation.nse,native observation,scribe/http-apache-negotiation.lua,Negotiation declarations from HEAD /. Resource guessing and Apache module attribution are omitted.
 http-apache-server-status,nse/http-apache-server-status.nse,native observation,scribe/http-apache-server-status.lua,Apache status schema. Optional private-status policy finding.
 http-auth,nse/http-auth.nse,native observation,scribe/http-auth.lua,Advertised authentication challenges on one response.
-http-auth-finder,retained/nse/http-auth-finder.nse,candidate,,HTTP challenge observation already exists in http-auth. A narrow form-presence observation would cover part of the remaining behavior.
+http-auth-finder,retained/nse/http-auth-finder.nse,native observation,scribe/http-auth-finder.lua,Root-page password-form counts and HTTP challenge presence. The page is never crawled and forms are never submitted.
 http-bigip-cookie,nse/http-bigip-cookie.nse,native observation,scribe/http-bigip-cookie.lua,Persistence cookie format and address scope counts. Backend endpoints are omitted.
 http-comments-displayer,retained/nse/http-comments-displayer.nse,scope review,,Original outputs page comments. Define the purpose of a count-only or redacted observation before porting.
 http-cors,nse/http-cors.nse,native observation,scribe/http-cors.lua,CORS headers from an ordinary response. Preflight behavior is outside the native observation.
 http-cross-domain-policy,retained/nse/http-cross-domain-policy.nse,native observation,scribe/http-cross-domain-policy.lua,"Declared legacy browser policies from two documents, without third-party lookup."
 http-csrf,retained/nse/http-csrf.nse,scope review,,Form markup alone cannot prove how a server enforces request integrity.
-http-devframework,retained/nse/http-devframework.nse,candidate,,Recognize declared generator markers on one page. Multi-page technology discovery has broader coverage.
+http-devframework,retained/nse/http-devframework.nse,native observation,scribe/http-devframework.lua,Self-declared generator families in root-page HTML metadata. No fingerprint callbacks or extra paths.
 http-dombased-xss,retained/nse/http-dombased-xss.nse,scope review,,Client-side pattern matching alone cannot establish whether untrusted input reaches an executable context.
 http-drupal-enum,retained/nse/http-drupal-enum.nse,scope review,,"Original enumerates components, which exceeds a single-page product observation."
 http-errors,retained/nse/http-errors.nse,scope review,,Original crawls pages to collect errors. A response status alone has different coverage.
@@ -108,7 +108,7 @@ http-methods,retained/nse/http-methods.nse,native observation,scribe/http-method
 http-ntlm-info,retained/nse/http-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
 http-open-proxy,retained/nse/http-open-proxy.nse,scope review,,Forwarding requires evidence beyond an ordinary response from one endpoint.
 http-open-redirect,retained/nse/http-open-redirect.nse,scope review,,An ordinary redirect cannot establish caller control of the destination.
-http-referer-checker,retained/nse/http-referer-checker.nse,candidate,,Count external script references on one page without contacting referenced sites.
+http-referer-checker,retained/nse/http-referer-checker.nse,native observation,scribe/http-referer-checker.lua,Counts cross-origin script references in the root page. No referenced script is fetched.
 http-robots.txt,nse/http-robots.txt.nse,native observation,scribe/http-robots-txt.lua,Directive inventory from /robots.txt. Listed resources are never fetched.
 http-robtex-reverse-ip,retained/nse/http-robtex-reverse-ip.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 http-robtex-shared-ns,retained/nse/http-robtex-shared-ns.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
@@ -182,13 +182,13 @@ ovs-agent-version,retained/nse/ovs-agent-version.nse,scope review,,Original comb
 p2p-conficker,retained/nse/p2p-conficker.nse,separate profile,,"Malware service identification for incident response. Evidence is specific to the infection protocol, not generic port reachability."
 path-mtu,retained/nse/path-mtu.nse,scope review,,"Constrain the supplementary scan phase, protocol exchanges and output to approved scope. Do not infer patch level from approximate evidence."
 pop3-ntlm-info,retained/nse/pop3-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
-port-states,retained/nse/port-states.nse,scan facts,,"Uses Nmap service, host or scan-wide facts. Review the corresponding Community fact source and scoring separately."
+port-states,retained/nse/port-states.nse,scan facts,,"Requires the full per-host state table. Community currently sends only open TCP and UDP endpoints, so closed and filtered ranges cannot be reconstructed."
 profinet-cm-lookup,retained/nse/profinet-cm-lookup.nse,segment discovery,,"Use an authorized ICS segment, bounded read-only operations and the correct target protocol or device class."
 qscan,retained/nse/qscan.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
 rdp-ntlm-info,retained/nse/rdp-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
 redis-info,retained/nse/redis-info.nse,protocol review,,Review Redis evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 resolveall,retained/nse/resolveall.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
-reverse-index,retained/nse/reverse-index.nse,scan facts,,"Uses Nmap service, host or scan-wide facts. Review the corresponding Community fact source and scoring separately."
+reverse-index,retained/nse/reverse-index.nse,scan facts,,Requires a scan-wide grouping of existing host observations by port or service. The current Scribe phase runs once per host.
 rmi-dumpregistry,retained/nse/rmi-dumpregistry.nse,protocol review,,Review RMI evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 rpc-grind,retained/nse/rpc-grind.nse,protocol review,,Review RPC evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 rpcap-info,retained/nse/rpcap-info.nse,protocol review,,Review RPCAP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
@@ -237,7 +237,7 @@ targets-xml,retained/nse/targets-xml.nse,separate profile,,Produces or expands t
 telnet-ntlm-info,retained/nse/telnet-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
 tor-consensus-checker,retained/nse/tor-consensus-checker.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 ubiquiti-discovery,retained/nse/ubiquiti-discovery.nse,scope review,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
-unusual-port,retained/nse/unusual-port.nse,scan facts,,"Uses Nmap service, host or scan-wide facts. Review the corresponding Community fact source and scoring separately."
+unusual-port,retained/nse/unusual-port.nse,scan facts,,Compare a measured service label and its confidence with a versioned transport and port mapping. The draft Community runner supplies labels without their Nmap identification confidence.
 upnp-info,retained/nse/upnp-info.nse,scope review,,Original combines SSDP and a description URL. Verify endpoint ownership before treating these as one observation.
 uptime-agent-info,retained/nse/uptime-agent-info.nse,scope review,,Useful exposure metadata. Scope collection and minimize returned management or filesystem detail; verify the uncredentialed transport before inclusion.
 vulners,retained/nse/vulners.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.

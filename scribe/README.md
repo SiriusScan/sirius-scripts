@@ -21,10 +21,15 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [http-methods](http-methods.lua) | Records standard methods advertised in `Allow` on a HEAD or GET of `/`. An absent field leaves the method policy unknown. |
 | [http-internal-ip-disclosure](http-internal-ip-disclosure.lua) | Classifies the address scope declared in an ordinary redirect from `/`. Only scope and comparison metadata are returned. The module sends HEAD by default and accepts GET. |
 | [http-webdav-scan](http-webdav-scan.lua) | Reads declared WebDAV compliance classes from the `DAV` header on HEAD `/`. A missing header leaves WebDAV support unknown. |
+| [http-apache-negotiation](http-apache-negotiation.lua) | Reads negotiation headers on HEAD `/`. A standard `TCN` response type declares transparent negotiation. `Vary: Negotiate` alone records only the cache key. |
+| [http-referer-checker](http-referer-checker.lua) | Counts cross-origin script references in the HTML returned by GET `/`. Counts describe static markup and cover only the inspected prefix when parsing reaches a limit. |
+| [flume-master-info](flume-master-info.lua) | Identifies the legacy Apache Flume Master role from `/flumemaster.jsp`. Reports the numeric version when available. Environment and configuration pages stay outside its scope. |
+| [http-auth-finder](http-auth-finder.lua) | Counts forms with password inputs on GET `/` and records whether a 401 or 407 includes a challenge. Login, registration and reset forms can all contain password inputs. |
+| [http-devframework](http-devframework.lua) | Records recognized software families named by a generator declaration in the root page’s HTML head. Versions are omitted and runtime identity stays unconfirmed. |
 
 When invoking a module with Scribe, set `dispatch_mode` to `identity-filtered` to require matching service or product hints, or to `disabled` to skip before sending. Each module's [fixtures and authoring spec](tests/) document its evidence and limits.
 
-The [native port ledger](porting.csv) covers the 251 NSE originals added in this restoration. Each row links a port to its original and describes the evidence it preserves. Candidate and review rows identify outstanding work. Segment discovery, scan-wide facts, and separate profiles have their own rows so their prerequisites are visible. The [retention ledger](../nse/retention.csv) records catalog membership for all 612 legacy IDs.
+The [native port ledger](porting.csv) covers the 251 NSE originals added in this restoration. Each completed row links the native module to its original and describes the evidence it preserves. The remaining rows identify protocol and scope reviews, segment discovery, scan-fact requirements and separate profiles. The [retention ledger](../nse/retention.csv) records catalog membership for all 612 legacy IDs.
 
 ## Community profile verification
 

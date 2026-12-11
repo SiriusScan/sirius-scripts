@@ -36,13 +36,15 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"http-cors", "http-ls", "hadoop-jobtracker-info", "hadoop-namenode-info",
 		"hbase-master-info", "hbase-region-info", "hadoop-secondary-namenode-info",
 		"http-methods", "http-internal-ip-disclosure", "http-webdav-scan",
+		"http-apache-negotiation", "http-referer-checker", "flume-master-info", "http-auth-finder",
+		"http-devframework",
 	}
 	expected := map[string]int{
 		"GET /master.jsp":             1,
 		"GET /dfshealth.jsp":          1,
 		"GET /jobtracker.jsp":         1,
-		"GET /":                       4,
-		"HEAD /":                      3,
+		"GET /":                       7,
+		"HEAD /":                      4,
 		"GET /robots.txt":             1,
 		"GET /server-status":          1,
 		"GET /crossdomain.xml":        1,
@@ -51,6 +53,7 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"GET /browseDirectory.jsp":    1,
 		"GET /rs-status":              1,
 		"GET /status.jsp":             1,
+		"GET /flumemaster.jsp":        1,
 	}
 	catalog := scribe.NewCatalog(root, nil)
 	if err := catalog.Refresh(context.Background()); err != nil {
@@ -92,6 +95,7 @@ func TestPublishedObservationProfile(t *testing.T) {
 			if r.Method == http.MethodHead {
 				w.Header().Set("Allow", "GET, HEAD")
 				w.Header().Set("DAV", "1, 3")
+				w.Header().Set("TCN", "choice")
 				w.Header().Set("Location", "/landing")
 				w.WriteHeader(http.StatusFound)
 				return
@@ -111,6 +115,9 @@ func TestPublishedObservationProfile(t *testing.T) {
 		case "/rs-status":
 			w.Header().Set("Content-Type", "text/html")
 			fmt.Fprint(w, `<html><title>HBase RegionServer</title><h1>RegionServer</h1><h2>Online Regions</h2></html>`)
+		case "/flumemaster.jsp":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<html><title>Flume Master</title><b>ServerID:</b> 1<br><h2>Node status</h2></html>`)
 		case "/status.jsp":
 			w.Header().Set("Content-Type", "text/html")
 			fmt.Fprint(w, `<html><title>Hadoop SecondaryNameNode</title><pre>Checkpoint Period: 3600 seconds
