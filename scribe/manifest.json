@@ -409,9 +409,14 @@
       "min_api_version": 1,
       "title": "NemesIIS (CVE-2026-142748) ASP.NET Carrier Probe",
       "description": "Active marker probe and passive classic ASP.NET triage for NemesIIS (CVE-2026-142748) on IIS endpoints.",
-      "cve": ["CVE-2026-142748"],
+      "cve": [
+        "CVE-2026-142748"
+      ],
       "severity": "critical",
-      "capabilities": ["http.get", "tcp.exchange"],
+      "capabilities": [
+        "http.get",
+        "tcp.exchange"
+      ],
       "enabled_by_default": true,
       "references": [
         "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748",
@@ -419,8 +424,17 @@
         "https://www.slcyber.io/research/nemesiis-writeup"
       ],
       "target_hints": {
-        "protocols": ["tcp"],
-        "ports": [80, 443, 8080, 8443, 8530, 8531]
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          80,
+          443,
+          8080,
+          8443,
+          8530,
+          8531
+        ]
       },
       "review": {
         "path": "confidence.stack.score",
@@ -998,6 +1012,52 @@
         "http.head"
       ],
       "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "tomcat-release": {
+      "id": "tomcat-release",
+      "path": "scribe/tomcat-release.lua",
+      "sha256": "36815cf216589395a6566cec54be6c0dd48286fc4870b47b24e179c32806bf1d",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Apache Tomcat Release Review",
+      "description": "Inspects a single endpoint-bound HTTP GET response for an explicit upstream Apache Tomcat release banner or header and maps matched release branches to informational SIRIUS-REVIEW-CVE patch-review findings without claiming exploitation or relying on caller-supplied target metadata.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://tomcat.apache.org/security.html",
+        "https://tomcat.apache.org/security-11.html",
+        "https://tomcat.apache.org/security-10.html",
+        "https://tomcat.apache.org/security-9.html",
+        "https://tomcat.apache.org/security-8.html"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "path": {
+          "type": "path"
+        },
+        "platform": {
+          "type": "enum",
+          "values": [
+            "windows",
+            "linux",
+            "unknown"
+          ]
+        }
+      },
       "target_hints": {
         "protocols": [
           "tcp"
