@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from select import select
 import socket
-from socketserver import StreamRequestHandler, TCPServer
+from socketserver import StreamRequestHandler
 import struct
 import subprocess
 import sys
@@ -17,6 +17,9 @@ import unittest
 
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from loopback_listeners import paired_loopback_listeners
+
 SCRIBE = HERE.parents[1]
 SCRIPT = SCRIBE / "uptime-agent-info.lua"
 CLI = os.environ.get("SCRIBE_CLI", "scribe")
@@ -91,12 +94,10 @@ class UptimeAgentTest(unittest.TestCase):
 
     def run_fixture(self, response=SOURCE_LINE, *, expected="completed", args=None,
                     keep_write_open=False, reset=False, **facts):
-        with TCPServer(("127.0.0.1", 0), VersionHandler) as server, \
-                socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp, \
+        with paired_loopback_listeners(VersionHandler) as (server, udp), \
                 socket.socket(socket.AF_INET, socket.SOCK_STREAM) as peer:
             host, port = server.server_address
             self.assertNotEqual(port, 9998)
-            udp.bind((host, port))
             peer.bind((host, 0))
             peer.listen()
             if callable(response):

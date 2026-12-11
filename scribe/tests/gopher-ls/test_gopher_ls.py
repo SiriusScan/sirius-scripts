@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from select import select
 import socket
-from socketserver import StreamRequestHandler, TCPServer
+from socketserver import StreamRequestHandler
 import subprocess
 import sys
 import tempfile
@@ -16,6 +16,9 @@ import unittest
 
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from loopback_listeners import paired_loopback_listeners
+
 SCRIBE = HERE.parents[1]
 SCRIPT = SCRIBE / "gopher-ls.lua"
 CLI = os.environ.get("SCRIBE_CLI", "scribe")
@@ -47,15 +50,13 @@ class GopherHandler(StreamRequestHandler):
 
 class GopherInventoryTest(unittest.TestCase):
     def run_fixture(self, response, *, expected="completed", args=None, **facts):
-        with TCPServer(("127.0.0.1", 0), GopherHandler) as server, \
-                socket.socket(socket.AF_INET, socket.SOCK_STREAM) as secondary, \
-                socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        with paired_loopback_listeners(GopherHandler) as (server, udp), \
+                socket.socket(socket.AF_INET, socket.SOCK_STREAM) as secondary:
             host, port = server.server_address
             self.assertGreater(port, 1024)
             secondary.bind((host, 0))
             secondary.listen()
             secondary_port = secondary.getsockname()[1]
-            udp.bind((host, port))
             fragments = response(secondary_port) if callable(response) else response
             server.fragments = (fragments,) if isinstance(fragments, bytes) else fragments
             server.requests = []

@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from select import select
 import socket
-from socketserver import BaseRequestHandler, TCPServer
+from socketserver import BaseRequestHandler
 import subprocess
 import sys
 import tempfile
@@ -16,6 +16,9 @@ import unittest
 
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from loopback_listeners import paired_loopback_listeners
+
 SCRIBE = HERE.parents[1]
 SCRIPT = SCRIBE / "gpsd-info.lua"
 SPEC = HERE / "gpsd-info.spec.lua"
@@ -58,11 +61,9 @@ class GreetingHandler(BaseRequestHandler):
 class GPSDGreetingTest(unittest.TestCase):
     def run_fixture(self, response, *, expected="completed", args=None, send_eof=True,
                     script=SCRIPT, **facts):
-        with TCPServer(("127.0.0.1", 0), GreetingHandler) as server, \
-                socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp, \
+        with paired_loopback_listeners(GreetingHandler) as (server, udp), \
                 tempfile.TemporaryDirectory() as directory:
             host, port = server.server_address
-            udp.bind((host, port))
             server.fragments = (response,) if isinstance(response, bytes) else response
             server.send_eof = send_eof
             server.connections = []

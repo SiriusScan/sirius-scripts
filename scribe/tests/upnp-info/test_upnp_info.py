@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """Verify the native UPnP document inventory with the CLI and loopback fixtures."""
-from contextlib import contextmanager
-from errno import EADDRINUSE
 import json
 import os
 from pathlib import Path
 from select import select
-import socket
 from socketserver import StreamRequestHandler, TCPServer
 import subprocess
 import sys
@@ -16,6 +13,9 @@ import unittest
 
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from loopback_listeners import paired_loopback_listeners
+
 SCRIBE = HERE.parents[1]
 MODULE = SCRIBE / "upnp-info.lua"
 CLI = os.environ.get("SCRIBE_CLI", str(SCRIBE.parent.parent / "scribe-cli"))
@@ -53,27 +53,9 @@ class FixtureHandler(StreamRequestHandler):
         self.wfile.write(self.server.response)
 
 
-@contextmanager
-def loopback():
-    # TCP and UDP allocate ports independently. Retry if only one is available.
-    for _ in range(10):
-        with TCPServer(("127.0.0.1", 0), FixtureHandler) as server, socket.socket(
-            socket.AF_INET, socket.SOCK_DGRAM
-        ) as udp:
-            try:
-                udp.bind(server.server_address)
-            except OSError as error:
-                if error.errno != EADDRINUSE:
-                    raise
-                continue
-            yield server, udp
-            return
-    raise RuntimeError("could not bind the same ephemeral loopback port for TCP and UDP")
-
-
 class UpnpInfoTest(unittest.TestCase):
     def fixture(self, http_response, *, expected="completed", args=None, plan=None, **facts):
-        with loopback() as (server, udp):
+        with paired_loopback_listeners(FixtureHandler) as (server, udp):
             host, port = server.server_address
             self.assertGreater(port, 1024)
             server.requests = []

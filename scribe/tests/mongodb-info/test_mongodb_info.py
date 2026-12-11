@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
 """Verify the generated MongoDB status observer against loopback HTTP fixtures."""
 
-from contextlib import contextmanager
-import errno
 import json
 import os
 from pathlib import Path
 from select import select
-import socket
-from socketserver import StreamRequestHandler, TCPServer
+from socketserver import StreamRequestHandler
 import ssl
 import subprocess
 import sys
@@ -18,6 +15,9 @@ import unittest
 
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from loopback_listeners import paired_loopback_listeners
+
 SCRIBE = HERE.parents[1]
 SPEC = HERE / "mongodb-info.spec.lua"
 MODULE = SCRIBE / "mongodb-info.lua"
@@ -108,23 +108,6 @@ class FixtureHandler(StreamRequestHandler):
         self.wfile.write(self.server.response)
 
 
-@contextmanager
-def loopback_listeners():
-    # TCP and UDP allocate ephemeral ports independently.
-    for _ in range(16):
-        with TCPServer(("127.0.0.1", 0), FixtureHandler) as server, \
-                socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
-            try:
-                udp.bind(server.server_address)
-            except OSError as error:
-                if error.errno != errno.EADDRINUSE:
-                    raise
-                continue
-            yield server, udp
-            return
-    raise RuntimeError("Could not bind a loopback TCP and UDP listener on the same port")
-
-
 class MongoDBStatusTest(unittest.TestCase):
     def fixture(self, body, *, version=None, reason="missing_status_evidence", status=200,
                 media=MEDIA, framing="length", args=None, expected="completed", tls=False, **facts):
@@ -141,7 +124,7 @@ class MongoDBStatusTest(unittest.TestCase):
         if status in (401, 403):
             headers += 'WWW-Authenticate: Basic realm="fixture-private-realm"\r\n'
 
-        with loopback_listeners() as (server, udp), tempfile.TemporaryDirectory() as directory:
+        with paired_loopback_listeners(FixtureHandler) as (server, udp), tempfile.TemporaryDirectory() as directory:
             host, port = server.server_address
             self.assertGreater(port, 1024)
             env = None

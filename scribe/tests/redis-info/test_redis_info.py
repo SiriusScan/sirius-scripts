@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from select import select
 import socket
-from socketserver import BaseRequestHandler, TCPServer
+from socketserver import BaseRequestHandler
 import subprocess
 import sys
 import tempfile
@@ -16,6 +16,9 @@ import unittest
 
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from loopback_listeners import paired_loopback_listeners
+
 SCRIBE = HERE.parents[1]
 SCRIPT = SCRIBE / "redis-info.lua"
 CLI = os.environ.get("SCRIBE_CLI", "scribe")
@@ -91,10 +94,8 @@ class RedisInfoTest(unittest.TestCase):
 
     def fixture(self, reply=bulk(SECTION), *, keep_open=False, args=None, status="completed",
                 timeout="2s", expect_wire=None, **facts):
-        with TCPServer(("127.0.0.1", 0), InfoHandler) as server, \
-                socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        with paired_loopback_listeners(InfoHandler) as (server, udp):
             host, port = server.server_address
-            udp.bind((host, port))
             server.fragments = (reply,) if isinstance(reply, bytes) else reply
             server.keep_open = keep_open
             server.requests = []
