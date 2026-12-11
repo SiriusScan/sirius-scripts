@@ -246,6 +246,20 @@
         ]
       }
     },
+    "http-app-release": {
+      "id": "http-app-release",
+      "path": "scribe/http-app-release.lua",
+      "sha256": "6c474a333a4f9903d2879e1827b6db5efa6e6aadb2f437631f1277aa15bc0772",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Application Release Lifecycle",
+      "description": "Evaluates Elasticsearch upstream security maintenance from one selected-origin root response.",
+      "capabilities": ["http.get"],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": ["tcp"]
+      }
+    },
     "http-auth-finder": {
       "id": "http-auth-finder",
       "path": "scribe/http-auth-finder.lua",
