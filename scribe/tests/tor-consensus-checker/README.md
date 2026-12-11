@@ -13,9 +13,13 @@ attestation. Keep the file stable while the scanner loads it. The reader loads
 one immutable copy at scanner startup from a regular file, with a 16 MiB file
 limit and a 16 KiB line limit. Restart the scanner to use a replacement.
 It expects a raw consensus with the directory footer used by consensus methods
-9 and later and the signature objects in the document. It checks framing and
-primary address records and relies on Tor for cryptographic verification and
-the meaning of ancillary fields. [Tor Directory Protocol, vote and consensus
+9 and later. It recognizes the standard preamble and router-status fields
+used by the fixtures below. An unfamiliar extension can make the snapshot
+inconclusive. The reader requires at least one complete signature block.
+A cut within a block is detectable. Removing a whole trailing block can
+still leave a structurally valid document. Keep the Tor-verified file intact
+through loading. The scanner relies on Tor for cryptographic verification
+and uses its own parser for framing and primary addresses. [Tor Directory Protocol, vote and consensus
 status document formats](https://spec.torproject.org/dir-spec/consensus-formats.html)
 
 At each lookup the scanner checks the interval `valid-after <= now < valid-until`
