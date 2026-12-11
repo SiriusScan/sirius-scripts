@@ -553,6 +553,61 @@
         ]
       }
     },
+    "tls-negotiation": {
+      "id": "tls-negotiation",
+      "path": "scribe/tls-negotiation.lua",
+      "sha256": "34666054600a68e70703ff3af182367ca21463a7a5a80d732ae86f89d8fe5e87",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "TLS Protocol Negotiation Observer",
+      "description": "Performs one ordinary standard-library TLS handshake on an explicitly selected TLS endpoint under an operator minimum-version policy and records only the negotiated TLS protocol version.",
+      "severity": "medium",
+      "capabilities": [
+        "tls.negotiation"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc8996.html"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "external",
+            "internal",
+            "scanner",
+            "loopback"
+          ]
+        },
+        "min_tls_version": {
+          "type": "enum",
+          "values": [
+            "tls1.1",
+            "tls1.2",
+            "tls1.3"
+          ]
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "sni": {
+          "type": "host"
+        }
+      }
+    },
     "unusual-port": {
       "id": "unusual-port",
       "path": "scribe/unusual-port.lua",
