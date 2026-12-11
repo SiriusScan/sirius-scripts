@@ -1107,6 +1107,37 @@
           "tcp"
         ]
       }
+    },
+    "vcenter-release": {
+      "id": "vcenter-release",
+      "path": "scribe/vcenter-release.lua",
+      "sha256": "3c3171ad4d60de612c7f4bcf3c0ea4f60d99350bfcc83a47481415daf0a491aa",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "VMware vCenter Server Release Advisory Review",
+      "description": "Queries a single credential-free read-only RetrieveServiceContent SOAP descriptor on /sdk, requires VirtualCenter and vpx attribution, and evaluates 23 verified VMware vCenter Server affected-release advisories without claiming confirmed exploitation.",
+      "capabilities": [
+        "http.post"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
