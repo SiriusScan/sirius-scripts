@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "name": "sirius-scripts",
+  "version": "1.0.0",
+  "modules": {
+    "cve-2026-142748": {
+      "id": "cve-2026-142748",
+      "path": "scribe/cve-2026-142748.lua",
+      "sha256": "7e86c2f91bc608c7a5749a54fdef5910a177b73a85f607475e17d1cc2ce135cb",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "NemesIIS (CVE-2026-142748) ASP.NET Carrier Probe",
+      "description": "Active marker probe and passive classic ASP.NET triage for NemesIIS (CVE-2026-142748) on IIS endpoints.",
+      "cve": ["CVE-2026-142748"],
+      "severity": "critical",
+      "capabilities": ["http.get", "tcp.exchange"],
+      "enabled_by_default": true,
+      "references": [
+        "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748",
+        "https://www.vulncheck.com/blog/cve-2026-142748-nemesiis",
+        "https://www.slcyber.io/research/nemesiis-writeup"
+      ],
+      "target_hints": {
+        "protocols": ["tcp"],
+        "ports": [80, 443, 8080, 8443, 8530, 8531]
+      },
+      "review": {
+        "path": "confidence.stack.score",
+        "min": 1
+      }
+    }
+  }
+}
