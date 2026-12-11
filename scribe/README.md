@@ -19,6 +19,8 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 
 When invoking a module with Scribe, set `dispatch_mode` to `identity-filtered` to require matching service or product hints, or to `disabled` to skip before sending. Each module's [fixtures and authoring spec](tests/) document its evidence and limits.
 
+The [native port ledger](porting.csv) covers the 251 NSE originals added in this restoration. Each row links a port to its original and describes the evidence it preserves. Candidate and review rows identify outstanding work. Segment discovery, scan-wide facts, and separate profiles have their own rows so their prerequisites are visible. The [retention ledger](../nse/retention.csv) records catalog membership for all 612 legacy IDs.
+
 ## Community profile verification
 
 From this checkout, run the fixture against an app-scanner checkout with the Scribe phase. It admits an explicit Community profile and runs it on one ephemeral loopback endpoint with no service label. The fixture checks request counts and vulnerability record counts. Its local database socket is intentionally unused. This exercises the scan phase independently of profile storage, deployment, or a live network scan.
