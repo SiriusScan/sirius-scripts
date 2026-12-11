@@ -445,6 +445,24 @@
         ]
       }
     },
+    "http-grep": {
+      "id": "http-grep",
+      "path": "scribe/http-grep.lua",
+      "sha256": "c590f3c0a0ad82c2cdc0a042fa447c57b8e6463a0c3441141058c174a701e57a",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Root IPv4 Token Count",
+      "description": "Counts distinct canonical IPv4 tokens in the complete root HTML or plaintext response. Only the count is reported.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "http-internal-ip-disclosure": {
       "id": "http-internal-ip-disclosure",
       "path": "scribe/http-internal-ip-disclosure.lua",
