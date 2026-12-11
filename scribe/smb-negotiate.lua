@@ -642,16 +642,18 @@ return {
     if type(obs.signing_algorithm) == "string" and obs.signing_algorithm ~= "" then
       observations.signing_algorithm = sanitize_text(obs.signing_algorithm, 32)
     end
-    if signing_policy_active then
-      observations.policy_id = signing_policy_id
+    if any_policy_active then
       observations.vantage_class = args.vantage_class
+    end
+    if signing_policy_active then
+      observations.signing_policy_id = signing_policy_id
     end
     if encryption_policy_active then
       observations.encryption_policy_id = encryption_policy_id
-      observations.vantage_class = args.vantage_class
-      if observations.policy_id == nil then
-        observations.policy_id = encryption_policy_id
-      end
+    end
+    -- The generic result can name one policy only when the active IDs agree.
+    if not (signing_policy_active and encryption_policy_active and signing_policy_id ~= encryption_policy_id) then
+      observations.policy_id = observations.signing_policy_id or observations.encryption_policy_id
     end
 
     local signals = { "smb2_negotiate_response", "dialect_" .. dialect }
@@ -801,7 +803,9 @@ return {
     end
 
     if #findings > 0 then
-      observations.policy_match = true
+      if observations.policy_id then
+        observations.policy_match = true
+      end
       local reason_code
       local summary
       if conditions.signing_optional == "matched" and conditions.smb_encryption_unsupported == "matched" then
@@ -864,7 +868,9 @@ return {
       )
     end
 
-    observations.policy_match = false
+    if observations.policy_id then
+      observations.policy_match = false
+    end
     local reason_code
     local summary
     if signing_policy_active and encryption_policy_active then

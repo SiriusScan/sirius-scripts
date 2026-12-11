@@ -16,6 +16,8 @@ Native Sirius Scribe module for the `smb-negotiate` collector, implementing two 
 - Signing and encryption policies are evaluated independently on the same single exchange (`require_signing` + `policy_id`; `require_encryption` + `encryption_policy_id` or `policy_id`; `vantage_class`). Missing policy yields `unknown` (`policy_evaluated=false`) with zero findings.
 - Malformed, partial, truncated, oversized, SMB2 error, unexpected SMBv1, or non-SMB responses yield `unknown` with `observation_complete=false` and zero findings.
 
+When the signing and encryption policy IDs differ, the assessment records each policy ID beside its own result. The generic `policy_id` and `policy_match` describe a single active policy ID, including a shared policy with both requirements.
+
 ## MS-SMB2 dialect-selection rules & evidence limits
 
 Per MS-SMB2 Section 3.3.5.4, a compliant SMB2/3 server MUST select the greatest common dialect between its implemented dialects and the client's offered `Dialects` list.

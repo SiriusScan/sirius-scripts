@@ -522,7 +522,7 @@
     "smb-negotiate": {
       "id": "smb-negotiate",
       "path": "scribe/smb-negotiate.lua",
-      "sha256": "f6cbe19c3e59ec031cab3565c0cfed60e6b005da2f8323eb4b1fb2ba083647be",
+      "sha256": "f7c43c4e891285aca8fea4e5dbbeb6c36778c2fcdcc2a779f9a6c412483a4426",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "SMB2/3 Pre-Session Negotiate Observation",

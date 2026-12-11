@@ -501,10 +501,24 @@ def main() -> int:
         res = run_cli(args.scribe_cli, script, srv.port, args=both_policies)
         assert srv.hits == 1 and res["verdict"] == "vulnerable"
         assert [f["id"] for f in res["output"]["findings"]] == ["smb-encryption-unsupported"]
-        assert res["output"]["data"]["assessment"]["observations"]["conditions"] == {
+        obs = res["output"]["data"]["assessment"]["observations"]
+        assert "policy_id" not in obs and "policy_match" not in obs
+        assert obs["signing_policy_id"] == both_policies["policy_id"] and obs["signing_policy_match"] is False
+        assert obs["encryption_policy_id"] == both_policies["encryption_policy_id"] and obs["encryption_policy_match"] is True
+        assert obs["conditions"] == {
             "signing_optional": "not_matched",
             "smb_encryption_unsupported": "matched",
         }
+        passed += 1
+
+    # The aggregate is attributable when both requirements belong to the same policy.
+    shared_policy = {**both_policies, "encryption_policy_id": both_policies["policy_id"]}
+    with LoopbackServer(wire_21_req) as srv:
+        res = run_cli(args.scribe_cli, script, srv.port, args=shared_policy)
+        obs = res["output"]["data"]["assessment"]["observations"]
+        assert srv.hits == 1 and [f["id"] for f in res["output"]["findings"]] == ["smb-encryption-unsupported"]
+        assert obs["policy_id"] == shared_policy["policy_id"] and obs["policy_match"] is True
+        assert obs["signing_policy_match"] is False and obs["encryption_policy_match"] is True
         passed += 1
 
     # 18c. SMB 3.1.1 (AES-128-GCM) signing optional -> ONLY signing-optional
