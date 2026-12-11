@@ -1,0 +1,1101 @@
+-- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
+-- scribe: {"match":{"protocols":["udp","tcp"]}}
+
+local MODULE_ID = "email-domain-policy"
+local MODULE_NAME = "Email Domain Policy"
+local MAX_REQUESTS = 2
+
+local REFERENCES = {
+  spf = "https://www.rfc-editor.org/rfc/rfc7208.html",
+  mx = "https://www.rfc-editor.org/rfc/rfc7505.html",
+}
+
+local VALID_DISPATCH_MODES = {
+  disabled = true,
+  permissive = true,
+  ["identity-filtered"] = true,
+}
+
+local ALLOWED_STATES = {
+  [""] = "allow",
+  open = "allow",
+  unfiltered = "allow",
+  ["open|filtered"] = "allow",
+  closed = "endpoint_closed",
+  filtered = "endpoint_filtered",
+  ["closed|filtered"] = "endpoint_closed_or_filtered",
+}
+
+local DNS_SERVICES = {
+  dns = true,
+  domain = true,
+}
+
+local VALID_VANTAGES = {
+  internal = true,
+  external = true,
+  loopback = true,
+}
+
+local ZERO128 = { 0, 0, 0, 0 }
+local MAX128 = { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF }
+
+local function is_integer(value)
+  return type(value) == "number" and math.type(value) == "integer"
+end
+
+local function trim(text)
+  return text:match("^%s*(.-)%s*$") or ""
+end
+
+local function non_empty_string(value)
+  if type(value) ~= "string" then return nil end
+  local cleaned = trim(value)
+  if cleaned == "" then return nil end
+  return cleaned
+end
+
+local function is_valid_target_host(host)
+  if type(host) ~= "string" or host == "" or trim(host) ~= host then return false end
+  if host:find("[/%?#@\\%[%]%%]") then return false end
+  for i = 1, #host do
+    local b = host:byte(i)
+    if b <= 32 or b == 127 then return false end
+  end
+  return true
+end
+
+local function is_valid_optional_ip(ip)
+  if ip == nil or ip == "" then return true end
+  if type(ip) ~= "string" then return false end
+  for i = 1, #ip do
+    local b = ip:byte(i)
+    if b <= 32 or b == 127 then return false end
+  end
+  return true
+end
+
+-- Strict ASCII LDH mail domain validator. Rejects IPv4/IPv6 literals,
+-- leading/trailing dots, underscores, whitespace, control characters,
+-- and all-numeric final labels.
+local function normalize_mail_domain(raw)
+  if type(raw) ~= "string" or #raw == 0 or #raw > 253 then return nil end
+  if raw:sub(1, 1) == "." or raw:sub(-1) == "." or raw:find(":", 1, true) then return nil end
+  local labels = {}
+  local pos = 1
+  while pos <= #raw do
+    local dot = raw:find(".", pos, true)
+    local label = dot and raw:sub(pos, dot - 1) or raw:sub(pos)
+    if #label == 0 or #label > 63 then return nil end
+    if label:sub(1, 1) == "-" or label:sub(-1) == "-" then return nil end
+    if not label:match("^[A-Za-z0-9%-]+$") then return nil end
+    labels[#labels + 1] = label:lower()
+    if not dot then break end
+    pos = dot + 1
+  end
+  if #labels == 0 then return nil end
+  if labels[#labels]:match("^[0-9]+$") then return nil end
+  return table.concat(labels, ".")
+end
+
+local function selected_policy(args)
+  if type(args) ~= "table" then return nil, "policy_missing" end
+  local domain = normalize_mail_domain(args.mail_domain)
+  if not domain then return nil, "mail_domain_missing_or_invalid" end
+  if type(args.policy_id) ~= "string" or #args.policy_id == 0 or #args.policy_id > 64
+      or not args.policy_id:match("^[A-Za-z0-9][A-Za-z0-9._%-]*$") then
+    return nil, "policy_id_missing_or_invalid"
+  end
+  if not VALID_VANTAGES[args.vantage_class] then
+    return nil, "vantage_class_missing_or_invalid"
+  end
+  local check_spf = true
+  if args.check_spf ~= nil then
+    if type(args.check_spf) ~= "boolean" then return nil, "invalid_policy_flag" end
+    check_spf = args.check_spf
+  end
+  local check_mx = true
+  if args.check_mx ~= nil then
+    if type(args.check_mx) ~= "boolean" then return nil, "invalid_policy_flag" end
+    check_mx = args.check_mx
+  end
+  if not check_spf and not check_mx then
+    return nil, "no_checks_enabled"
+  end
+  return {
+    mail_domain = domain,
+    policy_id = args.policy_id,
+    vantage_class = args.vantage_class,
+    check_spf = check_spf,
+    check_mx = check_mx,
+  }, nil
+end
+
+local function evaluate_dispatch(target, args)
+  if args ~= nil and type(args) ~= "table" then
+    error("script args must be a table")
+  end
+  local mode = "permissive"
+  if args and args.dispatch_mode ~= nil then
+    if type(args.dispatch_mode) ~= "string" or not VALID_DISPATCH_MODES[args.dispatch_mode] then
+      error("unsupported dispatch_mode: " .. tostring(args.dispatch_mode))
+    end
+    mode = args.dispatch_mode
+  end
+  if mode == "disabled" then
+    return { allow = false, mode = mode, code = "dispatch_disabled", detail = "Module dispatch mode is explicitly disabled." }
+  end
+  if type(target) ~= "table" then
+    return { allow = false, mode = mode, code = "invalid_target", detail = "Target descriptor must be a table." }
+  end
+  if not is_valid_target_host(target.host) then
+    return { allow = false, mode = mode, code = "invalid_host", detail = "Target host is missing or malformed." }
+  end
+  if not is_valid_optional_ip(target.ip) then
+    return { allow = false, mode = mode, code = "invalid_ip", detail = "Target IP is malformed." }
+  end
+  local raw_state = type(target.state) == "string" and trim(target.state):lower() or ""
+  local state_action = ALLOWED_STATES[raw_state]
+  if not state_action then
+    return { allow = false, mode = mode, code = "invalid_endpoint_state", detail = "Unrecognized endpoint state." }
+  end
+  if state_action ~= "allow" then
+    return { allow = false, mode = mode, code = state_action, detail = "Endpoint state is not runnable." }
+  end
+  if not is_integer(target.port) or target.port < 1 or target.port > 65535 then
+    return { allow = false, mode = mode, code = "invalid_port", detail = "DNS observation requires an explicit port in 1..65535." }
+  end
+  local proto = type(target.protocol) == "string" and trim(target.protocol):lower() or ""
+  if proto ~= "udp" and proto ~= "tcp" then
+    return { allow = false, mode = mode, code = "protocol_mismatch", detail = "DNS observation requires udp or tcp transport." }
+  end
+  if target.tls == true then
+    return { allow = false, mode = mode, code = "tls_forbidden", detail = "Plaintext DNS observation declines TLS targets." }
+  end
+  if mode == "identity-filtered" then
+    local service = type(target.service) == "string" and trim(target.service):lower() or ""
+    if not DNS_SERVICES[service] then
+      return { allow = false, mode = mode, code = "identity_mismatch", detail = "Identity-filtered dispatch requires a dns or domain service label." }
+    end
+  end
+  return { allow = true, mode = mode, code = "allowed", detail = "Target satisfied endpoint and dispatch guards." }
+end
+
+local function build_supplied_identity(target)
+  local supplied = {
+    protocol = type(target.protocol) == "string" and trim(target.protocol):lower() or "",
+    port = is_integer(target.port) and target.port or 0,
+    tls = target.tls == true,
+  }
+  local service = non_empty_string(target.service)
+  if service then supplied.service = service:sub(1, 64) end
+  local product = non_empty_string(target.product)
+  if product then supplied.product = product:sub(1, 96) end
+  local version = non_empty_string(target.version)
+  if version then supplied.version = version:sub(1, 64) end
+  local st = non_empty_string(target.state)
+  if st then supplied.state = st:sub(1, 32) end
+  return supplied
+end
+
+-- === RFC 7208 SPF v1 PARSER AND REACHABILITY CHECKER ===
+
+local function parse_canonical_uint(s, max_val)
+  if type(s) ~= "string" or #s == 0 or #s > 3 then return nil end
+  if #s > 1 and s:sub(1, 1) == "0" then return nil end
+  if not s:match("^[0-9]+$") then return nil end
+  local n = tonumber(s)
+  if not n or n < 0 or n > max_val then return nil end
+  return n
+end
+
+local function parse_ipv4_address(addr)
+  local a, b, c, d = addr:match("^([0-9]+)%.([0-9]+)%.([0-9]+)%.([0-9]+)$")
+  if not a then return nil end
+  local n1 = parse_canonical_uint(a, 255)
+  local n2 = parse_canonical_uint(b, 255)
+  local n3 = parse_canonical_uint(c, 255)
+  local n4 = parse_canonical_uint(d, 255)
+  if not (n1 and n2 and n3 and n4) then return nil end
+  return (n1 << 24) | (n2 << 16) | (n3 << 8) | n4
+end
+
+local function parse_ipv4_cidr(spec)
+  if type(spec) ~= "string" or spec == "" then return nil end
+  local slash = spec:find("/", 1, true)
+  local addr_str, cidr = spec, 32
+  if slash then
+    if spec:find("/", slash + 1, true) then return nil end
+    addr_str = spec:sub(1, slash - 1)
+    cidr = parse_canonical_uint(spec:sub(slash + 1), 32)
+    if not cidr then return nil end
+  end
+  local ip = parse_ipv4_address(addr_str)
+  if not ip then return nil end
+  if cidr == 0 then
+    return { 0, 0xFFFFFFFF }
+  end
+  local host_bits = 32 - cidr
+  local mask = (0xFFFFFFFF << host_bits) & 0xFFFFFFFF
+  local lo = ip & mask
+  local hi = lo | ((1 << host_bits) - 1)
+  return { lo, hi }
+end
+
+local function parse_ipv6_groups(part, allow_ipv4_tail)
+  if part == "" then return {} end
+  local groups = {}
+  local pos = 1
+  while pos <= #part do
+    local colon = part:find(":", pos, true)
+    local token = colon and part:sub(pos, colon - 1) or part:sub(pos)
+    if token == "" then return nil end
+    if not colon and allow_ipv4_tail and token:find(".", 1, true) then
+      local ip4 = parse_ipv4_address(token)
+      if not ip4 then return nil end
+      groups[#groups + 1] = (ip4 >> 16) & 0xFFFF
+      groups[#groups + 1] = ip4 & 0xFFFF
+      break
+    end
+    if #token > 4 or not token:match("^[0-9A-Fa-f]+$") then return nil end
+    groups[#groups + 1] = tonumber(token, 16)
+    if not colon then break end
+    pos = colon + 1
+  end
+  return groups
+end
+
+local function parse_ipv6_address(addr)
+  if type(addr) ~= "string" or addr == "" then return nil end
+  local dcolon = addr:find("::", 1, true)
+  local groups = {}
+  if dcolon then
+    if addr:find("::", dcolon + 2, true) then return nil end
+    local left_str = addr:sub(1, dcolon - 1)
+    local right_str = addr:sub(dcolon + 2)
+    if left_str:sub(1, 1) == ":" or right_str:sub(-1) == ":" then return nil end
+    local left = parse_ipv6_groups(left_str, false)
+    local right = parse_ipv6_groups(right_str, true)
+    if not left or not right then return nil end
+    local fill = 8 - (#left + #right)
+    if fill < 1 then return nil end
+    for i = 1, #left do groups[#groups + 1] = left[i] end
+    for _ = 1, fill do groups[#groups + 1] = 0 end
+    for i = 1, #right do groups[#groups + 1] = right[i] end
+  else
+    if addr:sub(1, 1) == ":" or addr:sub(-1) == ":" then return nil end
+    local parsed = parse_ipv6_groups(addr, true)
+    if not parsed or #parsed ~= 8 then return nil end
+    groups = parsed
+  end
+  if #groups ~= 8 then return nil end
+  return {
+    (groups[1] << 16) | groups[2],
+    (groups[3] << 16) | groups[4],
+    (groups[5] << 16) | groups[6],
+    (groups[7] << 16) | groups[8],
+  }
+end
+
+local function parse_ipv6_cidr(spec)
+  if type(spec) ~= "string" or spec == "" then return nil end
+  local slash = spec:find("/", 1, true)
+  local addr_str, cidr = spec, 128
+  if slash then
+    if spec:find("/", slash + 1, true) then return nil end
+    addr_str = spec:sub(1, slash - 1)
+    cidr = parse_canonical_uint(spec:sub(slash + 1), 128)
+    if not cidr then return nil end
+  end
+  local words = parse_ipv6_address(addr_str)
+  if not words then return nil end
+  local lo, hi = {}, {}
+  for i = 1, 4 do
+    local start_bit = (i - 1) * 32
+    if cidr <= start_bit then
+      lo[i] = 0
+      hi[i] = 0xFFFFFFFF
+    elseif cidr >= start_bit + 32 then
+      lo[i] = words[i]
+      hi[i] = words[i]
+    else
+      local keep = cidr - start_bit
+      local host_bits = 32 - keep
+      local mask = (0xFFFFFFFF << host_bits) & 0xFFFFFFFF
+      lo[i] = words[i] & mask
+      hi[i] = lo[i] | ((1 << host_bits) - 1)
+    end
+  end
+  return { lo, hi }
+end
+
+local function cmp128(a, b)
+  for i = 1, 4 do
+    if a[i] < b[i] then return -1 end
+    if a[i] > b[i] then return 1 end
+  end
+  return 0
+end
+
+local function inc128(a)
+  local out = { a[1], a[2], a[3], a[4] }
+  for i = 4, 1, -1 do
+    if out[i] < 0xFFFFFFFF then
+      out[i] = out[i] + 1
+      return out
+    end
+    out[i] = 0
+  end
+  return nil
+end
+
+local function covers_all_ipv4(intervals)
+  if #intervals == 0 then return false end
+  table.sort(intervals, function(x, y)
+    if x[1] ~= y[1] then return x[1] < y[1] end
+    return x[2] < y[2]
+  end)
+  if intervals[1][1] > 0 then return false end
+  local reach = intervals[1][2]
+  for i = 2, #intervals do
+    if reach >= 0xFFFFFFFF then return true end
+    if intervals[i][1] > reach + 1 then return false end
+    if intervals[i][2] > reach then reach = intervals[i][2] end
+  end
+  return reach >= 0xFFFFFFFF
+end
+
+local function covers_all_ipv6(intervals)
+  if #intervals == 0 then return false end
+  table.sort(intervals, function(x, y)
+    local c = cmp128(x[1], y[1])
+    if c ~= 0 then return c < 0 end
+    return cmp128(x[2], y[2]) < 0
+  end)
+  if cmp128(intervals[1][1], ZERO128) > 0 then return false end
+  local reach = intervals[1][2]
+  for i = 2, #intervals do
+    if cmp128(reach, MAX128) == 0 then return true end
+    local next_needed = inc128(reach)
+    if cmp128(intervals[i][1], next_needed) > 0 then return false end
+    if cmp128(intervals[i][2], reach) > 0 then reach = intervals[i][2] end
+  end
+  return cmp128(reach, MAX128) == 0
+end
+
+local function valid_macro_string(s, allow_empty)
+  if type(s) ~= "string" then return false end
+  if #s == 0 then return allow_empty == true end
+  local pos = 1
+  while pos <= #s do
+    local ch = s:sub(pos, pos)
+    if ch == "%" then
+      local nxt = s:sub(pos + 1, pos + 1)
+      if nxt == "%" or nxt == "-" or nxt == "_" then
+        pos = pos + 2
+      elseif nxt == "{" then
+        local close = s:find("}", pos + 2, true)
+        if not close then return false end
+        local body = s:sub(pos + 2, close - 1)
+        local letter, digits, rest = body:match("^([slodiphcrtvSLODIPHCRTV])([0-9]*)(.*)$")
+        if not letter then return false end
+        if digits ~= "" then
+          local num = tonumber(digits)
+          if not num or num < 1 then return false end
+        end
+        if rest:sub(1, 1) == "r" or rest:sub(1, 1) == "R" then
+          rest = rest:sub(2)
+        end
+        if rest ~= "" and not rest:match("^[%.%-+,/_=]+$") then return false end
+        pos = close + 1
+      else
+        return false
+      end
+    else
+      local b = ch:byte()
+      if b < 0x21 or b > 0x7E then return false end
+      pos = pos + 1
+    end
+  end
+  return true
+end
+
+local function valid_domain_spec(spec)
+  if not valid_macro_string(spec, false) then return false end
+  if spec:sub(-1) == "}" then return true end
+  local trimmed = spec:gsub("%.$", "")
+  if trimmed == "" or trimmed:sub(-1) == "." then return false end
+  local last_label = trimmed:match("([^%.]+)$")
+  if not last_label or #last_label == 0 or #last_label > 63 then return false end
+  if last_label:match("^[0-9]+$") then return false end
+  if last_label:sub(1, 1) == "-" or last_label:sub(-1) == "-" then return false end
+  if not last_label:match("^[A-Za-z0-9%-]+$") then return false end
+  return true
+end
+
+local function valid_dual_cidr(s)
+  if s == "" then return true end
+  if s:sub(1, 2) == "//" then
+    return parse_canonical_uint(s:sub(3), 128) ~= nil
+  end
+  if s:sub(1, 1) ~= "/" then return false end
+  local dslash = s:find("//", 2, true)
+  if dslash then
+    local v4 = parse_canonical_uint(s:sub(2, dslash - 1), 32)
+    local v6 = parse_canonical_uint(s:sub(dslash + 2), 128)
+    return v4 ~= nil and v6 ~= nil
+  end
+  return parse_canonical_uint(s:sub(2), 32) ~= nil
+end
+
+local function split_mechanism_and_cidr(tail)
+  local slash = tail:find("/", 1, true)
+  if not slash then return tail, "" end
+  return tail:sub(1, slash - 1), tail:sub(slash)
+end
+
+local function parse_spf_record(record)
+  if type(record) ~= "string" or record:find("[^ -~]") then
+    return nil, "invalid_syntax"
+  end
+  local rest = record:sub(7)
+  local directives = {}
+  local seen_redirect = false
+  local seen_exp = false
+  local dns_lookups_total = 0
+
+  for token in rest:gmatch("[^ ]+") do
+    -- A modifier has '=' before any ':' or '/'.
+    local before_sep = token:match("^([^:/]*)")
+    if before_sep and before_sep:find("=", 1, true) then
+      local name, val = token:match("^([A-Za-z][A-Za-z0-9_%-%.]*)=(.*)$")
+      if not name then return nil, "invalid_modifier" end
+      local lname = name:lower()
+      if lname == "redirect" then
+        if seen_redirect or not valid_domain_spec(val) then return nil, "invalid_redirect" end
+        seen_redirect = true
+      elseif lname == "exp" then
+        if seen_exp or not valid_domain_spec(val) then return nil, "invalid_exp" end
+        seen_exp = true
+      else
+        if not valid_macro_string(val, true) then return nil, "invalid_unknown_modifier" end
+      end
+    else
+      local qualifier = "+"
+      local explicit_q = false
+      local first = token:sub(1, 1)
+      local mech_token = token
+      if first == "+" or first == "-" or first == "~" or first == "?" then
+        qualifier = first
+        explicit_q = true
+        mech_token = token:sub(2)
+      end
+      if mech_token == "" then return nil, "empty_mechanism" end
+      local mech_name, sep, tail = mech_token:match("^([A-Za-z][A-Za-z0-9]*)([:/]?)(.*)$")
+      if not mech_name then return nil, "invalid_mechanism_name" end
+      mech_name = mech_name:lower()
+
+      if mech_name == "all" then
+        if sep ~= "" or tail ~= "" then return nil, "invalid_all_syntax" end
+        directives[#directives + 1] = {
+          kind = "all",
+          qualifier = qualifier,
+          explicit_q = explicit_q,
+        }
+      elseif mech_name == "ip4" then
+        if sep ~= ":" then return nil, "invalid_ip4_syntax" end
+        local interval = parse_ipv4_cidr(tail)
+        if not interval then return nil, "invalid_ip4_cidr" end
+        directives[#directives + 1] = {
+          kind = "ip4",
+          qualifier = qualifier,
+          interval = interval,
+        }
+      elseif mech_name == "ip6" then
+        if sep ~= ":" then return nil, "invalid_ip6_syntax" end
+        local interval = parse_ipv6_cidr(tail)
+        if not interval then return nil, "invalid_ip6_cidr" end
+        directives[#directives + 1] = {
+          kind = "ip6",
+          qualifier = qualifier,
+          interval = interval,
+        }
+      elseif mech_name == "include" or mech_name == "exists" then
+        if sep ~= ":" or tail:find("/", 1, true) or not valid_domain_spec(tail) then
+          return nil, "invalid_" .. mech_name .. "_syntax"
+        end
+        dns_lookups_total = dns_lookups_total + 1
+        directives[#directives + 1] = { kind = mech_name, qualifier = qualifier, dns = true }
+      elseif mech_name == "ptr" then
+        if sep == "/" or (sep == "" and tail ~= "") then return nil, "invalid_ptr_syntax" end
+        if sep == ":" and (tail:find("/", 1, true) or not valid_domain_spec(tail)) then
+          return nil, "invalid_ptr_domain"
+        end
+        dns_lookups_total = dns_lookups_total + 1
+        directives[#directives + 1] = { kind = "ptr", qualifier = qualifier, dns = true }
+      elseif mech_name == "a" or mech_name == "mx" then
+        if sep == "" then
+          if tail ~= "" then return nil, "invalid_" .. mech_name .. "_tail" end
+        elseif sep == "/" then
+          if not valid_dual_cidr("/" .. tail) then return nil, "invalid_" .. mech_name .. "_cidr" end
+        elseif sep == ":" then
+          local dspec, cidr = split_mechanism_and_cidr(tail)
+          if not valid_domain_spec(dspec) or not valid_dual_cidr(cidr) then
+            return nil, "invalid_" .. mech_name .. "_spec"
+          end
+        end
+        dns_lookups_total = dns_lookups_total + 1
+        directives[#directives + 1] = { kind = mech_name, qualifier = qualifier, dns = true }
+      else
+        return nil, "unknown_mechanism"
+      end
+    end
+  end
+
+  return {
+    directives = directives,
+    seen_redirect = seen_redirect,
+    dns_lookups_total = dns_lookups_total,
+  }, nil
+end
+
+local function is_spf1_record(text)
+  if type(text) ~= "string" or #text < 6 then return false end
+  if text:sub(1, 6):lower() ~= "v=spf1" then return false end
+  return #text == 6 or text:byte(7) == 32
+end
+
+local function rrset_is_complete(resp, domain, expected_qtype)
+  if not resp or not resp.ok then return false, "dns_query_failed" end
+  if resp.qname ~= domain or resp.qtype ~= expected_qtype then return false, "dns_attribution_mismatch" end
+  if resp.recursion_desired == true then return false, "unexpected_recursion_desired" end
+  if resp.rcode ~= "NOERROR" then return false, "dns_rcode_" .. tostring(resp.rcode):lower() end
+  if resp.authoritative ~= true then return false, "unauthoritative_response" end
+  if resp.truncated == true or resp.rrset_truncated == true then return false, "truncated_response" end
+  if resp.has_cname == true then return false, "cname_ambiguous" end
+  if type(resp.other_answer_count) ~= "number" or resp.other_answer_count ~= 0 then
+    return false, "unexpected_answer_rr"
+  end
+  if type(resp.records) ~= "table" then return false, "malformed_records" end
+  return true, "complete"
+end
+
+local function evaluate_spf_rrset(resp, policy)
+  local complete, detail_code = rrset_is_complete(resp, policy.mail_domain, "TXT")
+  if not complete then
+    return { state = "unknown", detail_code = detail_code, rrset_complete = false }
+  end
+
+  local distinct_map = {}
+  local distinct_list = {}
+  local raw_spf_count = 0
+  local ambiguous_spf = false
+  local txt_count = #resp.records
+
+  for i = 1, txt_count do
+    local rec = resp.records[i]
+    if type(rec) ~= "table" then
+      return { state = "unknown", detail_code = "malformed_txt_record", rrset_complete = false }
+    end
+    if rec.valid_utf8 == false then
+      if rec.spf_prefix == true then ambiguous_spf = true end
+    elseif type(rec.text) == "string" and is_spf1_record(rec.text) then
+      raw_spf_count = raw_spf_count + 1
+      if not distinct_map[rec.text] then
+        distinct_map[rec.text] = true
+        distinct_list[#distinct_list + 1] = rec.text
+      end
+    end
+  end
+
+  if #distinct_list > 1 then
+    return {
+      state = "matched",
+      condition = "spf-duplicate",
+      effective_mode = "permerror",
+      rrset_complete = true,
+      spf_record_count = #distinct_list,
+      txt_record_count = txt_count,
+    }
+  end
+  if ambiguous_spf then
+    return { state = "unknown", detail_code = "non_utf8_spf_record", rrset_complete = true }
+  end
+  if raw_spf_count > 1 then
+    return { state = "unknown", detail_code = "duplicate_identical_wire_rr", rrset_complete = true }
+  end
+  if #distinct_list == 0 then
+    return {
+      state = "not_matched",
+      effective_mode = "none",
+      rrset_complete = true,
+      spf_record_count = 0,
+      txt_record_count = txt_count,
+    }
+  end
+
+  local parsed, parse_err = parse_spf_record(distinct_list[1])
+  if not parsed then
+    return {
+      state = "unknown",
+      detail_code = "spf_permerror_" .. tostring(parse_err),
+      effective_mode = "permerror",
+      rrset_complete = true,
+      spf_record_count = 1,
+      txt_record_count = txt_count,
+    }
+  end
+
+  local ipv4_intervals = {}
+  local ipv6_intervals = {}
+  local dns_before_all = 0
+
+  for i = 1, #parsed.directives do
+    local d = parsed.directives[i]
+    if d.kind == "ip4" then
+      ipv4_intervals[#ipv4_intervals + 1] = d.interval
+    elseif d.kind == "ip6" then
+      ipv6_intervals[#ipv6_intervals + 1] = d.interval
+    elseif d.dns then
+      dns_before_all = dns_before_all + 1
+    elseif d.kind == "all" then
+      if dns_before_all > 10 then
+        return {
+          state = "unknown",
+          detail_code = "spf_lookup_limit_exceeded",
+          effective_mode = "permerror",
+          rrset_complete = true,
+          spf_record_count = 1,
+          txt_record_count = txt_count,
+        }
+      end
+      if covers_all_ipv4(ipv4_intervals) and covers_all_ipv6(ipv6_intervals) then
+        return {
+          state = "not_matched",
+          detail_code = "unreachable_all_covered_by_ip",
+          effective_mode = "covered_before_all",
+          rrset_complete = true,
+          spf_record_count = 1,
+          txt_record_count = txt_count,
+        }
+      end
+      if d.qualifier == "-" then
+        return { state = "not_matched", effective_mode = "-all", rrset_complete = true, spf_record_count = 1, txt_record_count = txt_count }
+      elseif d.qualifier == "~" then
+        return { state = "not_matched", effective_mode = "~all", rrset_complete = true, spf_record_count = 1, txt_record_count = txt_count }
+      elseif d.qualifier == "?" then
+        return { state = "not_matched", effective_mode = "?all", rrset_complete = true, spf_record_count = 1, txt_record_count = txt_count }
+      end
+      -- First reachable 'all' has '+' qualifier (+all or bare all).
+      if dns_before_all > 0 then
+        return {
+          state = "unknown",
+          detail_code = "earlier_dns_mechanism_unfetched",
+          effective_mode = "ambiguous",
+          rrset_complete = true,
+          spf_record_count = 1,
+          txt_record_count = txt_count,
+        }
+      end
+      return {
+        state = "matched",
+        condition = "spf-all",
+        effective_mode = "+all",
+        explicit_qualifier = d.explicit_q,
+        rrset_complete = true,
+        spf_record_count = 1,
+        txt_record_count = txt_count,
+      }
+    end
+  end
+
+  if parsed.seen_redirect then
+    return {
+      state = "unknown",
+      detail_code = "redirect_unfollowed",
+      effective_mode = "ambiguous",
+      rrset_complete = true,
+      spf_record_count = 1,
+      txt_record_count = txt_count,
+    }
+  end
+  return {
+    state = "not_matched",
+    effective_mode = "neutral",
+    rrset_complete = true,
+    spf_record_count = 1,
+    txt_record_count = txt_count,
+  }
+end
+
+local function evaluate_mx_rrset(resp, policy)
+  local complete, detail_code = rrset_is_complete(resp, policy.mail_domain, "MX")
+  if not complete then
+    return { state = "unknown", detail_code = detail_code, rrset_complete = false }
+  end
+
+  local null_mx = 0
+  local malformed_root_mx = 0
+  local ordinary_mx = 0
+  local mx_count = #resp.records
+
+  for i = 1, mx_count do
+    local rec = resp.records[i]
+    if type(rec) ~= "table" or not is_integer(rec.preference) or type(rec.exchange) ~= "string" then
+      return { state = "unknown", detail_code = "malformed_mx_record", rrset_complete = false }
+    end
+    if rec.is_root == true or rec.exchange == "." then
+      if rec.preference == 0 then
+        null_mx = null_mx + 1
+      else
+        malformed_root_mx = malformed_root_mx + 1
+      end
+    elseif rec.exchange ~= "" then
+      ordinary_mx = ordinary_mx + 1
+    else
+      return { state = "unknown", detail_code = "empty_mx_exchange", rrset_complete = false }
+    end
+  end
+
+  if malformed_root_mx > 0 then
+    return {
+      state = "unknown",
+      detail_code = "nonzero_pref_root_mx",
+      effective_mode = "ambiguous",
+      rrset_complete = true,
+      null_mx_count = null_mx,
+      ordinary_mx_count = ordinary_mx,
+      mx_record_count = mx_count,
+    }
+  end
+  if null_mx > 0 and ordinary_mx > 0 then
+    return {
+      state = "matched",
+      condition = "mx-null-conflict",
+      effective_mode = "null_mx_conflict",
+      rrset_complete = true,
+      null_mx_count = null_mx,
+      ordinary_mx_count = ordinary_mx,
+      mx_record_count = mx_count,
+    }
+  end
+  local mode = "absent"
+  if null_mx > 0 then
+    mode = "null_mx"
+  elseif ordinary_mx > 0 then
+    mode = "ordinary_mx"
+  end
+  return {
+    state = "not_matched",
+    effective_mode = mode,
+    rrset_complete = true,
+    null_mx_count = null_mx,
+    ordinary_mx_count = ordinary_mx,
+    mx_record_count = mx_count,
+  }
+end
+
+local function build_skipped_output(target, decision)
+  return {
+    verdict = "unknown",
+    data = {
+      schema_version = 1,
+      module = {
+        id = MODULE_ID,
+        name = MODULE_NAME,
+        transport = "any",
+        dispatch_mode = decision.mode,
+      },
+      identity = {
+        supplied = build_supplied_identity(type(target) == "table" and target or {}),
+        observed = { confidence = "none" },
+      },
+      assessment = {
+        verdict = "unknown",
+        outcome = "skipped",
+        confidence = "none",
+        summary = "Observation skipped before any DNS query.",
+      },
+      reason = {
+        status = "skipped",
+        code = decision.code,
+        detail = decision.detail,
+      },
+      io = {
+        requests_attempted = 0,
+        requests_succeeded = 0,
+        requests_failed = 0,
+        bytes_received = 0,
+        max_requests = MAX_REQUESTS,
+      },
+    },
+  }
+end
+
+local admitted_mode
+
+return {
+  api_version = 1,
+  rule = function(target, args)
+    local decision = evaluate_dispatch(target, args)
+    if not decision.allow then
+      log("dispatch_skip module=" .. MODULE_ID .. " mode=" .. decision.mode .. " code=" .. decision.code)
+      return false
+    end
+    admitted_mode = decision.mode
+    return true
+  end,
+  action = function(target, args)
+    local mode = admitted_mode
+    admitted_mode = nil
+    if not mode then
+      local decision = evaluate_dispatch(target, args)
+      if not decision.allow then
+        return build_skipped_output(target, decision)
+      end
+      mode = decision.mode
+    end
+
+    local io_state = {
+      requests_attempted = 0,
+      requests_succeeded = 0,
+      requests_failed = 0,
+      bytes_received = 0,
+      max_requests = MAX_REQUESTS,
+    }
+
+    local policy, policy_err = selected_policy(args)
+    if not policy then
+      return {
+        verdict = "unknown",
+        data = {
+          schema_version = 1,
+          module = { id = MODULE_ID, name = MODULE_NAME, transport = target.protocol, dispatch_mode = mode },
+          identity = { supplied = build_supplied_identity(target), observed = { confidence = "none" } },
+          assessment = {
+            verdict = "unknown",
+            outcome = "inconclusive",
+            confidence = "none",
+            summary = "Mail domain policy arguments are absent or incomplete; no DNS query was sent.",
+            observations = {
+              conditions = {
+                spf_duplicate = "unknown",
+                spf_all = "unknown",
+                mx_null_conflict = "unknown",
+              },
+            },
+          },
+          reason = {
+            status = "unknown",
+            code = policy_err,
+            detail = "Explicit mail_domain, policy_id, and vantage_class are required for authoritative mail-domain evaluation.",
+          },
+          io = io_state,
+        },
+      }
+    end
+
+    local function do_dns_query(qname, qtype)
+      if io_state.requests_attempted >= MAX_REQUESTS then
+        return { ok = false, error_code = "request_budget_exceeded" }
+      end
+      io_state.requests_attempted = io_state.requests_attempted + 1
+      local ok, resp = pcall(sirius.call, "dns.query", qname, qtype)
+      if not ok or type(resp) ~= "table" then
+        io_state.requests_failed = io_state.requests_failed + 1
+        return { ok = false, error_code = "transport_or_protocol_error" }
+      end
+      io_state.requests_succeeded = io_state.requests_succeeded + 1
+      if is_integer(resp.wire_bytes) and resp.wire_bytes > 0 then
+        io_state.bytes_received = io_state.bytes_received + resp.wire_bytes
+      end
+      resp.ok = true
+      return resp
+    end
+
+    local findings = {}
+    local conditions = {
+      spf_duplicate = "unknown",
+      spf_all = "unknown",
+      mx_null_conflict = "unknown",
+    }
+    local spf_obs, mx_obs = nil, nil
+    local any_authoritative_dns = false
+    local any_inconclusive = false
+
+    if policy.check_spf then
+      local txt_resp = do_dns_query(policy.mail_domain, "TXT")
+      local res = evaluate_spf_rrset(txt_resp, policy)
+      spf_obs = {
+        state = res.state,
+        effective_mode = res.effective_mode,
+        rrset_complete = res.rrset_complete == true,
+        detail_code = res.detail_code,
+      }
+      if res.rrset_complete then any_authoritative_dns = true end
+      if res.state == "matched" and res.condition == "spf-duplicate" then
+        conditions.spf_duplicate = "matched"
+        conditions.spf_all = "unknown"
+        findings[#findings + 1] = {
+          id = "spf-duplicate",
+          title = "Multiple SPF records cause a permanent policy error",
+          severity = "low",
+          evidence = "Authoritative complete TXT RRset for the designated mail domain publishes multiple distinct SPF version-1 records.",
+          references = { REFERENCES.spf },
+          metadata = {
+            schema_version = 1,
+            policy_kind = "spf",
+            effective_mode = "permerror",
+            scope = "mail_domain",
+            mail_domain = policy.mail_domain,
+            rrset_complete = true,
+            selector_supplied = false,
+            policy_id = policy.policy_id,
+            vantage_class = policy.vantage_class,
+            policy_match = true,
+            rrtype = "TXT",
+            authoritative = true,
+            spf_record_count = res.spf_record_count,
+            txt_record_count = res.txt_record_count,
+          },
+        }
+      elseif res.state == "matched" and res.condition == "spf-all" then
+        conditions.spf_duplicate = "not_matched"
+        conditions.spf_all = "matched"
+        findings[#findings + 1] = {
+          id = "spf-all",
+          title = "SPF unconditionally authorizes every sending address",
+          severity = "medium",
+          evidence = "Authoritative complete TXT RRset for the designated mail domain reaches +all without blocking or DNS-dependent earlier mechanisms.",
+          references = { REFERENCES.spf },
+          metadata = {
+            schema_version = 1,
+            policy_kind = "spf",
+            effective_mode = "+all",
+            scope = "mail_domain",
+            mail_domain = policy.mail_domain,
+            rrset_complete = true,
+            selector_supplied = false,
+            policy_id = policy.policy_id,
+            vantage_class = policy.vantage_class,
+            policy_match = true,
+            rrtype = "TXT",
+            authoritative = true,
+            spf_record_count = res.spf_record_count,
+            txt_record_count = res.txt_record_count,
+            explicit_qualifier = res.explicit_qualifier == true,
+          },
+        }
+      elseif res.state == "not_matched" then
+        conditions.spf_duplicate = "not_matched"
+        conditions.spf_all = "not_matched"
+      else
+        any_inconclusive = true
+      end
+    end
+
+    if policy.check_mx then
+      local mx_resp = do_dns_query(policy.mail_domain, "MX")
+      local res = evaluate_mx_rrset(mx_resp, policy)
+      mx_obs = {
+        state = res.state,
+        effective_mode = res.effective_mode,
+        rrset_complete = res.rrset_complete == true,
+        detail_code = res.detail_code,
+      }
+      if res.rrset_complete then any_authoritative_dns = true end
+      if res.state == "matched" and res.condition == "mx-null-conflict" then
+        conditions.mx_null_conflict = "matched"
+        findings[#findings + 1] = {
+          id = "mx-null-conflict",
+          title = "Null MX coexists with ordinary mail exchangers",
+          severity = "low",
+          evidence = "Authoritative complete MX RRset for the designated mail domain contains both a preference-0 null MX (.) and ordinary mail exchanger records.",
+          references = { REFERENCES.mx },
+          metadata = {
+            schema_version = 1,
+            policy_kind = "mx",
+            effective_mode = "null_mx_conflict",
+            scope = "mail_domain",
+            mail_domain = policy.mail_domain,
+            rrset_complete = true,
+            selector_supplied = false,
+            policy_id = policy.policy_id,
+            vantage_class = policy.vantage_class,
+            policy_match = true,
+            rrtype = "MX",
+            authoritative = true,
+            null_mx_count = res.null_mx_count,
+            ordinary_mx_count = res.ordinary_mx_count,
+            mx_record_count = res.mx_record_count,
+          },
+        }
+      elseif res.state == "not_matched" then
+        conditions.mx_null_conflict = "not_matched"
+      else
+        any_inconclusive = true
+      end
+    end
+
+    local outcome = "not_matched"
+    local confidence = "high"
+    local reason_code = "policy_checked"
+    local summary = "Authoritative mail-domain DNS RRsets satisfied checked SPF and MX policy rules."
+    if #findings > 0 then
+      outcome = "matched"
+      reason_code = "policy_violation_matched"
+      summary = "Matched published mail-domain DNS policy conditions on the authoritative endpoint."
+    elseif any_inconclusive then
+      outcome = "inconclusive"
+      confidence = "none"
+      reason_code = "incomplete_or_ambiguous_dns_evidence"
+      summary = "No mail-domain policy violation established from complete authoritative DNS evidence."
+    end
+
+    local observations = {
+      mail_domain = policy.mail_domain,
+      policy_id = policy.policy_id,
+      vantage_class = policy.vantage_class,
+      conditions = conditions,
+    }
+    if spf_obs then observations.spf = spf_obs end
+    if mx_obs then observations.mx = mx_obs end
+
+    local output = {
+      verdict = "unknown",
+      data = {
+        schema_version = 1,
+        module = {
+          id = MODULE_ID,
+          name = MODULE_NAME,
+          transport = target.protocol,
+          dispatch_mode = mode,
+        },
+        identity = {
+          supplied = build_supplied_identity(target),
+          observed = {
+            service = any_authoritative_dns and "dns" or nil,
+            confidence = any_authoritative_dns and "high" or "none",
+          },
+        },
+        assessment = {
+          verdict = "unknown",
+          outcome = outcome,
+          confidence = confidence,
+          summary = summary,
+          observations = observations,
+        },
+        reason = {
+          status = "unknown",
+          code = reason_code,
+          detail = summary,
+        },
+        io = io_state,
+      },
+    }
+    if #findings > 0 then
+      output.findings = findings
+    end
+    return output
+  end,
+}
