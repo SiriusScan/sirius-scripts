@@ -1025,6 +1025,7 @@ local function make_context(cfg, target, args, mode)
     io_state.bytes_received = io_state.bytes_received + #data
     if response.truncated == true or #data > limits.max_read_bytes
       or (framing == -1 and response.eof ~= true)
+      or (is_integer(framing) and framing > 0 and #data ~= framing)
       or (framing == "\n" and data:sub(-1) ~= "\n") then
       return { ok = false, error_code = "response_incomplete" }
     end
@@ -1071,6 +1072,9 @@ local function make_context(cfg, target, args, mode)
     end,
     gpsd_greeting = function()
       return fixed_tcp_request("", "\n")
+    end,
+    nbd_greeting = function()
+      return fixed_tcp_request("", 18)
     end,
     sanitize_text = function(raw, max_len)
       local cap = max_len or limits.max_string_bytes

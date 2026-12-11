@@ -151,9 +151,18 @@ Checkpoint Transactions: 500</pre></html>`)
 		runTCPObservationProfile(t, manager, logger, []string{"gopher-ls", "uptime-agent-info", "rsync-list-modules"},
 			map[string]int{"\r\n": 1, "ver\n": 1, "@RSYNCD: 29\n\n": 1}, answerObservationRequest)
 	})
-	t.Run("gpsd_greeting", func(t *testing.T) {
-		runTCPObservationProfile(t, manager, logger, []string{"gpsd-info"}, map[string]int{"": 1}, sendGPSDGreeting)
-	})
+	for _, greeting := range []struct {
+		module string
+		data   string
+	}{
+		{"gpsd-info", `{"class":"VERSION","release":"3.25","proto_major":3,"proto_minor":15}` + "\n"},
+		{"nbd-info", "NBDMAGICIHAVEOPT\x00\x03"},
+	} {
+		t.Run(greeting.module, func(t *testing.T) {
+			runTCPObservationProfile(t, manager, logger, []string{greeting.module}, map[string]int{"": 1},
+				func(conn *net.TCPConn) (string, error) { return sendGreeting(conn, greeting.data) })
+		})
+	}
 }
 
 func runTCPObservationProfile(t *testing.T, manager *ScanManager, logger *observationFixtureLogger, ids []string, expected map[string]int, exchange func(*net.TCPConn) (string, error)) {
@@ -188,19 +197,19 @@ func runTCPObservationProfile(t *testing.T, manager *ScanManager, logger *observ
 	runObservationProfile(t, manager, logger, ids, listener.Addr())
 }
 
-func sendGPSDGreeting(conn *net.TCPConn) (string, error) {
+func sendGreeting(conn *net.TCPConn, greeting string) (string, error) {
 	defer conn.Close()
 	if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		return "", err
 	}
-	if _, err := fmt.Fprintln(conn, `{"class":"VERSION","release":"3.25","proto_major":3,"proto_minor":15}`); err != nil {
+	if _, err := io.WriteString(conn, greeting); err != nil {
 		return "", err
 	}
 	// Keep the write side open. The client should close after reading the greeting.
 	var b [1]byte
 	n, err := conn.Read(b[:])
 	if n != 0 || err != io.EOF {
-		return string(b[:n]), fmt.Errorf("expected client EOF after gpsd greeting, got %d bytes and %v", n, err)
+		return string(b[:n]), fmt.Errorf("expected client EOF after greeting, got %d bytes and %v", n, err)
 	}
 	return "", nil
 }

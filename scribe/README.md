@@ -49,6 +49,7 @@ The plaintext TCP observations each open one connection to the selected endpoint
 | --- | --- |
 | [gopher-ls](gopher-ls.lua) | Sends the empty Gopher selector and counts selectable entries by type on a complete root menu of up to 16 KiB. |
 | [gpsd-info](gpsd-info.lua) | Reads the unsolicited JSON `VERSION` greeting and reports the advertised software release and protocol version. The client sends zero application bytes. |
+| [nbd-info](nbd-info.lua) | Reads the 18-byte NBD server greeting and reports the advertised newstyle variant and zero-padding flag. The client closes before negotiation. |
 | [rsync-list-modules](rsync-list-modules.lua) | Counts listing-shaped rows in the public rsync daemon menu. A welcome-message row can count when its formatting matches a listing row. |
 | [uptime-agent-info](uptime-agent-info.lua) | Sends the Uptime agent’s `ver` command and reads its public version line. |
 

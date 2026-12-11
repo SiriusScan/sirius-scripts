@@ -167,7 +167,7 @@ mysql-audit,retained/nse/mysql-audit.nse,separate profile,,Useful credentialed d
 mysql-databases,retained/nse/mysql-databases.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
 mysql-users,retained/nse/mysql-users.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
 mysql-variables,retained/nse/mysql-variables.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
-nbd-info,nse/nbd-info.nse,protocol review,,Review NBD evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+nbd-info,nse/nbd-info.nse,native observation,scribe/nbd-info.lua,Reads the 18-byte NBD newstyle server greeting and reports the advertised negotiation variant and padding flag. Sends zero application bytes.
 nbns-interfaces,nse/nbns-interfaces.nse,protocol review,,Review NetBIOS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 nbstat,nse/nbstat.nse,protocol review,,Review NetBIOS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 ncp-enum-users,retained/nse/ncp-enum-users.nse,separate profile,,"Operator, application, account or session enumeration belongs in a separate scoped profile."
