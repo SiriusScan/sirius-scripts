@@ -50,11 +50,11 @@
     "email-domain-policy": {
       "id": "email-domain-policy",
       "path": "scribe/email-domain-policy.lua",
-      "sha256": "5bdbab026e33d195c3f483b1e528890068ba859cb7ac5f6374196bc77f81b498",
+      "sha256": "fcbb2fb3dd8a5f94aba8bafdcf88c2285f5ac6c49f55deb0ee7ba515ad12362c",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Email Domain Policy",
-      "description": "Evaluates authoritative non-recursive TXT (SPF duplicate and reachable +all) and MX (null MX conflict) RRsets for an operator-designated mail domain.",
+      "description": "Evaluates authoritative non-recursive TXT (SPF duplicate, reachable +all, configured-sender absence), _dmarc TXT (exact-domain monitoring-only under enforcement policy), and MX (null MX conflict) RRsets for an operator-designated mail domain.",
       "capabilities": [
         "dns.query"
       ],
@@ -78,6 +78,12 @@
           "type": "boolean"
         },
         "check_mx": {
+          "type": "boolean"
+        },
+        "require_spf": {
+          "type": "boolean"
+        },
+        "require_dmarc_enforcement": {
           "type": "boolean"
         }
       },

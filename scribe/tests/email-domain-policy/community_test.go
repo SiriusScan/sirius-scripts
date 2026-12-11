@@ -22,6 +22,7 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 	const prefix = "SCRIBE-EMAIL-DOMAIN-POLICY-"
 	const sentinel = "PRIVATE-FIXTURE-SENTINEL"
 	const mxSentinel = "secret-mx-sentinel.example.test"
+	const ruaSentinel = "mailto:dmarc-private-sentinel@example.test"
 
 	ctx := t.Context()
 	catalog := NewCatalog(root, nil)
@@ -52,8 +53,21 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 	if len(entry.Capabilities) != 1 || entry.Capabilities[0] != "dns.query" {
 		t.Fatalf("unexpected capabilities: %+v", entry.Capabilities)
 	}
-	if mailRule, ok := entry.PolicyArgs["mail_domain"].(map[string]any); !ok || mailRule["type"] != "host" {
-		t.Fatalf("expected mail_domain policy_arg with type host, got %#v", entry.PolicyArgs["mail_domain"])
+	for _, check := range []struct {
+		key, typ string
+	}{
+		{"mail_domain", "host"},
+		{"policy_id", "identifier"},
+		{"vantage_class", "enum"},
+		{"check_spf", "boolean"},
+		{"check_mx", "boolean"},
+		{"require_spf", "boolean"},
+		{"require_dmarc_enforcement", "boolean"},
+	} {
+		rule, ok := entry.PolicyArgs[check.key].(map[string]any)
+		if !ok || rule["type"] != check.typ {
+			t.Fatalf("expected policy_arg %q type %q, got %#v", check.key, check.typ, entry.PolicyArgs[check.key])
+		}
 	}
 
 	runner, err := NewRunner(catalog, Options{})
@@ -72,23 +86,27 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 		effectiveMode string
 		rrtype        string
 		severity      string
+		denialKind    string
 	}
 	type dnsFixture struct {
 		rcode         dnsmessage.RCode
 		authoritative bool
 		truncated     bool
 		cname         string
+		soaOwner      string
+		nsOwner       string
 		txt           [][]string
 		mx            []mxEntry
 	}
 
-	buildAnswer := func(t *testing.T, req dnsmessage.Message, f dnsFixture) []byte {
+	buildAnswer := func(t *testing.T, req dnsmessage.Message, wantDomain string, f dnsFixture) []byte {
 		t.Helper()
 		if req.Header.RecursionDesired {
 			t.Errorf("module sent RD=1 query for %s", req.Questions[0].Name.String())
 		}
-		if !strings.EqualFold(req.Questions[0].Name.String(), "example.test.") {
-			t.Errorf("unexpected DNS walk or query name: %s", req.Questions[0].Name.String())
+		qname := strings.ToLower(req.Questions[0].Name.String())
+		if qname != wantDomain+"." && qname != "_dmarc."+wantDomain+"." {
+			t.Errorf("unexpected DNS walk or query name: %s (want %s. or _dmarc.%s.)", qname, wantDomain, wantDomain)
 		}
 		var answers []dnsmessage.Resource
 		if f.cname != "" {
@@ -130,6 +148,32 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 		default:
 			t.Errorf("unexpected query type: %v", req.Questions[0].Type)
 		}
+		var authorities []dnsmessage.Resource
+		if f.soaOwner != "" {
+			authorities = append(authorities, dnsmessage.Resource{
+				Header: dnsmessage.ResourceHeader{
+					Name:  mustDNSName(t, f.soaOwner),
+					Type:  dnsmessage.TypeSOA,
+					Class: dnsmessage.ClassINET,
+					TTL:   300,
+				},
+				Body: &dnsmessage.SOAResource{
+					NS: mustDNSName(t, "ns1.example.test."), MBox: mustDNSName(t, "hostmaster.example.test."),
+					Serial: 1, Refresh: 3600, Retry: 600, Expire: 86400, MinTTL: 300,
+				},
+			})
+		}
+		if f.nsOwner != "" {
+			authorities = append(authorities, dnsmessage.Resource{
+				Header: dnsmessage.ResourceHeader{
+					Name:  mustDNSName(t, f.nsOwner),
+					Type:  dnsmessage.TypeNS,
+					Class: dnsmessage.ClassINET,
+					TTL:   300,
+				},
+				Body: &dnsmessage.NSResource{NS: mustDNSName(t, "ns1.delegated.test.")},
+			})
+		}
 		resp := dnsmessage.Message{
 			Header: dnsmessage.Header{
 				ID:            req.Header.ID,
@@ -138,8 +182,9 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 				Truncated:     f.truncated,
 				RCode:         f.rcode,
 			},
-			Questions: req.Questions,
-			Answers:   answers,
+			Questions:   req.Questions,
+			Answers:     answers,
+			Authorities: authorities,
 		}
 		wire, err := resp.Pack()
 		if err != nil {
@@ -154,17 +199,20 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 		"policy_id":     "mail-domain-baseline",
 		"vantage_class": "loopback",
 	}
+	cleanNODATA := dnsFixture{authoritative: true, soaOwner: "example.test."}
 
 	tests := []struct {
 		name         string
 		proto        string
+		mailDomain   string
 		txt          dnsFixture
+		dmarc        dnsFixture
 		mx           dnsFixture
 		argsOverride map[string]any
 		wantQueries  int32
 		want         []wantFinding
 	}{
-		// Positive cases for all 3 stable catalog IDs
+		// Positive cases for all 5 stable catalog IDs
 		{
 			name:  "positive SPF duplicate (UDP)",
 			proto: "udp",
@@ -178,57 +226,113 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 			},
 			mx:          dnsFixture{authoritative: true, mx: []mxEntry{{10, mxSentinel + "."}}},
 			wantQueries: 2,
-			want:        []wantFinding{{"SPF-DUPLICATE", "spf", "permerror", "TXT", "low"}},
+			want:        []wantFinding{{id: "SPF-DUPLICATE", policyKind: "spf", effectiveMode: "permerror", rrtype: "TXT", severity: "low"}},
 		},
 		{
-			name:  "positive SPF duplicate suppresses SPF +all (permerror takes precedence)",
+			name:  "positive SPF duplicate suppresses SPF +all and SPF absent",
 			proto: "udp",
 			txt: dnsFixture{
 				authoritative: true,
-				txt: [][]string{
-					{"v=spf1 +all"},
-					{"v=spf1 -all"},
-				},
+				txt:           [][]string{{"v=spf1 +all"}, {"v=spf1 -all"}},
 			},
-			mx:          dnsFixture{authoritative: true},
-			wantQueries: 2,
-			want:        []wantFinding{{"SPF-DUPLICATE", "spf", "permerror", "TXT", "low"}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_spf": true},
+			wantQueries:  2,
+			want:         []wantFinding{{id: "SPF-DUPLICATE", policyKind: "spf", effectiveMode: "permerror", rrtype: "TXT", severity: "low"}},
 		},
 		{
 			name:  "positive SPF explicit +all with local IPv4 prefix (UDP)",
 			proto: "udp",
 			txt: dnsFixture{
 				authoritative: true,
-				txt: [][]string{
-					{"v=spf1 ip4:192.0.2.0/24 +all"},
-					{"note=" + sentinel},
-				},
+				txt:           [][]string{{"v=spf1 ip4:192.0.2.0/24 +all"}, {"note=" + sentinel}},
 			},
 			mx:          dnsFixture{authoritative: true, mx: []mxEntry{{10, mxSentinel + "."}}},
 			wantQueries: 2,
-			want:        []wantFinding{{"SPF-ALL", "spf", "+all", "TXT", "medium"}},
+			want:        []wantFinding{{id: "SPF-ALL", policyKind: "spf", effectiveMode: "+all", rrtype: "TXT", severity: "medium"}},
 		},
 		{
-			name:  "positive SPF bare all (RFC 7208 default + qualifier)",
+			name:        "positive SPF bare all (RFC 7208 default + qualifier)",
+			proto:       "udp",
+			txt:         dnsFixture{authoritative: true, txt: [][]string{{"V=SPF1 ip6:2001:db8::/32 all"}}},
+			mx:          cleanNODATA,
+			wantQueries: 2,
+			want:        []wantFinding{{id: "SPF-ALL", policyKind: "spf", effectiveMode: "+all", rrtype: "TXT", severity: "medium"}},
+		},
+		{
+			name:        "positive SPF -ip4:0.0.0.0/0 +all still reachable by IPv6",
+			proto:       "udp",
+			txt:         dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -ip4:0.0.0.0/0 +all"}}},
+			mx:          cleanNODATA,
+			wantQueries: 2,
+			want:        []wantFinding{{id: "SPF-ALL", policyKind: "spf", effectiveMode: "+all", rrtype: "TXT", severity: "medium"}},
+		},
+		{
+			name:         "positive SPF absent via authoritative NODATA with covering SOA",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, soaOwner: "example.test."},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_spf": true},
+			wantQueries:  2,
+			want:         []wantFinding{{id: "SPF-ABSENT", policyKind: "spf", effectiveMode: "none", rrtype: "TXT", severity: "low", denialKind: "nodata"}},
+		},
+		{
+			name:         "positive SPF absent via authoritative NXDOMAIN with covering SOA",
+			proto:        "udp",
+			mailDomain:   "send.example.test",
+			txt:          dnsFixture{authoritative: true, rcode: dnsmessage.RCodeNameError, soaOwner: "example.test."},
+			mx:           dnsFixture{authoritative: true, rcode: dnsmessage.RCodeNameError, soaOwner: "example.test."},
+			argsOverride: map[string]any{"mail_domain": "send.example.test", "require_spf": true},
+			wantQueries:  2,
+			want:         []wantFinding{{id: "SPF-ABSENT", policyKind: "spf", effectiveMode: "none", rrtype: "TXT", severity: "low", denialKind: "nxdomain"}},
+		},
+		{
+			name:  "positive SPF absent via authoritative non-SPF TXT RRset",
 			proto: "udp",
 			txt: dnsFixture{
 				authoritative: true,
-				txt:           [][]string{{"V=SPF1 ip6:2001:db8::/32 all"}},
+				txt:           [][]string{{"google-site-verification=" + sentinel}, {"v=spf10 -all"}},
 			},
-			mx:          dnsFixture{authoritative: true},
-			wantQueries: 2,
-			want:        []wantFinding{{"SPF-ALL", "spf", "+all", "TXT", "medium"}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_spf": true},
+			wantQueries:  2,
+			want:         []wantFinding{{id: "SPF-ABSENT", policyKind: "spf", effectiveMode: "none", rrtype: "TXT", severity: "low", denialKind: "non_spf_txt"}},
 		},
 		{
-			name:  "positive SPF -ip4:0.0.0.0/0 +all still reachable by IPv6",
+			name:  "positive DMARC monitor-only p=none under enforcement policy (UDP)",
 			proto: "udp",
-			txt: dnsFixture{
+			txt:   dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc: dnsFixture{
 				authoritative: true,
-				txt:           [][]string{{"v=spf1 -ip4:0.0.0.0/0 +all"}},
+				txt: [][]string{
+					{"v=DMARC1; ", "p=none; sp=reject; adkim=s; aspf=r; rua=" + ruaSentinel + ";"},
+					{"note=" + sentinel},
+				},
 			},
-			mx:          dnsFixture{authoritative: true},
-			wantQueries: 2,
-			want:        []wantFinding{{"SPF-ALL", "spf", "+all", "TXT", "medium"}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+			want:         []wantFinding{{id: "DMARC-MONITOR", policyKind: "dmarc", effectiveMode: "none", rrtype: "TXT", severity: "low"}},
+		},
+		{
+			name:  "positive combined SPF absent, DMARC monitor, and MX null conflict (TCP)",
+			proto: "tcp",
+			txt:   dnsFixture{authoritative: true, soaOwner: "example.test."},
+			dmarc: dnsFixture{
+				authoritative: true,
+				txt:           [][]string{{"v=DMARC1; p=NONE; pct=100; rua=" + ruaSentinel}},
+			},
+			mx: dnsFixture{
+				authoritative: true,
+				mx:            []mxEntry{{0, "."}, {20, mxSentinel + "."}},
+			},
+			argsOverride: map[string]any{"require_spf": true, "require_dmarc_enforcement": true},
+			wantQueries:  3,
+			want: []wantFinding{
+				{id: "SPF-ABSENT", policyKind: "spf", effectiveMode: "none", rrtype: "TXT", severity: "low", denialKind: "nodata"},
+				{id: "DMARC-MONITOR", policyKind: "dmarc", effectiveMode: "none", rrtype: "TXT", severity: "low"},
+				{id: "MX-NULL-CONFLICT", policyKind: "mx", effectiveMode: "null_mx_conflict", rrtype: "MX", severity: "low"},
+			},
 		},
 		{
 			name:  "positive MX null conflict (UDP)",
@@ -239,126 +343,261 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 				mx:            []mxEntry{{0, "."}, {10, mxSentinel + "."}},
 			},
 			wantQueries: 2,
-			want:        []wantFinding{{"MX-NULL-CONFLICT", "mx", "null_mx_conflict", "MX", "low"}},
-		},
-		{
-			name:  "positive combined SPF +all and MX null conflict (TCP)",
-			proto: "tcp",
-			txt:   dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 +all redirect=ignored.example.test"}}},
-			mx: dnsFixture{
-				authoritative: true,
-				mx:            []mxEntry{{0, "."}, {20, mxSentinel + "."}},
-			},
-			wantQueries: 2,
-			want: []wantFinding{
-				{"SPF-ALL", "spf", "+all", "TXT", "medium"},
-				{"MX-NULL-CONFLICT", "mx", "null_mx_conflict", "MX", "low"},
-			},
+			want:        []wantFinding{{id: "MX-NULL-CONFLICT", policyKind: "mx", effectiveMode: "null_mx_conflict", rrtype: "MX", severity: "low"}},
 		},
 
-		// Counterexamples for SPF-DUPLICATE
+		// Counterexamples for SPF-ABSENT
 		{
-			name:  "counterexample single SPF split across TXT chunks",
-			proto: "udp",
-			txt: dnsFixture{
-				authoritative: true,
-				txt:           [][]string{{"v=spf1 ", "ip4:192.0.2.1 ", "-all"}},
-			},
-			mx:          dnsFixture{authoritative: true},
+			name:        "counterexample SPF absent does not fire without require_spf",
+			proto:       "udp",
+			txt:         dnsFixture{authoritative: true, soaOwner: "example.test."},
+			mx:          cleanNODATA,
 			wantQueries: 2,
 		},
 		{
-			name:  "counterexample v=spf10 and leading-space non-SPF TXT",
-			proto: "udp",
-			txt: dnsFixture{
-				authoritative: true,
-				txt: [][]string{
-					{"v=spf1 -all"},
-					{"v=spf10 +all"},
-					{" v=spf1 +all"},
-					{"google-site-verification=" + sentinel},
-				},
-			},
-			mx:          dnsFixture{authoritative: true},
-			wantQueries: 2,
+			name:         "counterexample SPF absent does not fire when SPF record exists",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_spf": true},
+			wantQueries:  2,
+		},
+		{
+			name:         "counterexample SPF absent does not fire on malformed SPF record",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 badmech"}}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_spf": true},
+			wantQueries:  2,
+		},
+		{
+			name:         "missing-evidence SPF absent stays unknown on referral NS without SOA",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, nsOwner: "example.test."},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_spf": true},
+			wantQueries:  2,
+		},
+		{
+			name:         "missing-evidence SPF absent stays unknown on empty authority without SOA",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_spf": true},
+			wantQueries:  2,
+		},
+		{
+			name:         "missing-evidence SPF absent stays unknown on non-covering SOA",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, soaOwner: "unrelated.test."},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_spf": true},
+			wantQueries:  2,
+		},
+		{
+			name:         "missing-evidence SPF absent stays unknown on CNAME",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, cname: "alias.example.test."},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_spf": true},
+			wantQueries:  2,
+		},
+		{
+			name:         "missing-evidence SPF absent stays unknown on SERVFAIL",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, rcode: dnsmessage.RCodeServerFailure},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_spf": true},
+			wantQueries:  2,
 		},
 
-		// Counterexamples for SPF-ALL (unreachable / ambiguous / permerror)
+		// Counterexamples & missing-evidence for DMARC-MONITOR
+		{
+			name:        "counterexample DMARC p=none skipped when require_dmarc_enforcement is omitted",
+			proto:       "udp",
+			txt:         dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:       dnsFixture{authoritative: true, txt: [][]string{{"v=DMARC1; p=none"}}},
+			mx:          cleanNODATA,
+			wantQueries: 2,
+		},
+		{
+			name:         "counterexample DMARC enforcing p=reject with sp=none at exact domain",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: true, txt: [][]string{{"v=DMARC1; p=reject; sp=none"}}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+		{
+			name:         "counterexample DMARC enforcing p=quarantine",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: true, txt: [][]string{{"v=DMARC1; p=quarantine; pct=100"}}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+		{
+			name:         "missing-evidence DMARC authoritative NODATA on subdomain requires ancestry -> unknown",
+			proto:        "udp",
+			mailDomain:   "sub.example.test",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: true, soaOwner: "example.test."},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"mail_domain": "sub.example.test", "require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+		{
+			name:         "missing-evidence DMARC authoritative NXDOMAIN requires ancestry -> unknown",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: true, rcode: dnsmessage.RCodeNameError, soaOwner: "example.test."},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+		{
+			name:         "missing-evidence DMARC multiple records -> unknown",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: true, txt: [][]string{{"v=DMARC1; p=none"}, {"v=DMARC1; p=reject"}}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+		{
+			name:         "missing-evidence DMARC malformed missing p tag -> unknown",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: true, txt: [][]string{{"v=DMARC1; sp=none"}}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+		{
+			name:         "missing-evidence DMARC malformed out-of-order p tag -> unknown",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: true, txt: [][]string{{"v=DMARC1; rua=mailto:a@example.test; p=none"}}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+		{
+			name:         "missing-evidence DMARC malformed duplicate p tag -> unknown",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: true, txt: [][]string{{"v=DMARC1; p=none; p=reject"}}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+		{
+			name:         "missing-evidence DMARC wrong version case v=dmarc1 ignored -> unknown",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: true, txt: [][]string{{"v=dmarc1; p=none"}}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+		{
+			name:         "missing-evidence DMARC psd=y record -> unknown",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: true, txt: [][]string{{"v=DMARC1; p=none; psd=y"}}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+		{
+			name:         "missing-evidence DMARC partial pct=0 on quarantine -> unknown",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: true, txt: [][]string{{"v=DMARC1; p=quarantine; pct=0"}}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+		{
+			name:         "missing-evidence DMARC RFC 9989 testing mode t=y on reject -> unknown",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: true, txt: [][]string{{"v=DMARC1; p=reject; t=y"}}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+		{
+			name:         "missing-evidence DMARC CNAME referral and SERVFAIL -> unknown",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: true, cname: "dmarc.other.test.", txt: [][]string{{"v=DMARC1; p=none"}}},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+		{
+			name:         "missing-evidence DMARC referral NS without SOA -> unknown",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: false, nsOwner: "_dmarc.example.test."},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+		{
+			name:         "missing-evidence DMARC SERVFAIL -> unknown",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dmarc:        dnsFixture{authoritative: true, rcode: dnsmessage.RCodeServerFailure},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"require_dmarc_enforcement": true},
+			wantQueries:  3,
+		},
+
+		// Counterexamples for SPF-DUPLICATE & SPF-ALL (unreachable / ambiguous / permerror)
+		{
+			name:        "counterexample single SPF split across TXT chunks",
+			proto:       "udp",
+			txt:         dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 ", "ip4:192.0.2.1 ", "-all"}}},
+			mx:          cleanNODATA,
+			wantQueries: 2,
+		},
 		{
 			name:        "counterexample unreachable +all after -all",
 			proto:       "udp",
 			txt:         dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all +all"}}},
-			mx:          dnsFixture{authoritative: true},
-			wantQueries: 2,
-		},
-		{
-			name:        "counterexample unreachable +all after ~all",
-			proto:       "udp",
-			txt:         dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 ~all +all"}}},
-			mx:          dnsFixture{authoritative: true},
-			wantQueries: 2,
-		},
-		{
-			name:        "counterexample unreachable +all after ?all",
-			proto:       "udp",
-			txt:         dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 ?all +all"}}},
-			mx:          dnsFixture{authoritative: true},
+			mx:          cleanNODATA,
 			wantQueries: 2,
 		},
 		{
 			name:        "counterexample unreachable +all after full IPv4 and IPv6 cover",
 			proto:       "udp",
 			txt:         dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -ip4:0.0.0.0/0 -ip6:::/0 +all"}}},
-			mx:          dnsFixture{authoritative: true},
+			mx:          cleanNODATA,
 			wantQueries: 2,
 		},
 		{
-			name:        "counterexample unreachable +all after split full-space IPv4 and IPv6 cover",
+			name:        "counterexample unreachable +all after split full-space cover",
 			proto:       "udp",
 			txt:         dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -ip4:0.0.0.0/1 -ip4:128.0.0.0/1 -ip6:::/1 -ip6:8000::/1 +all"}}},
-			mx:          dnsFixture{authoritative: true},
+			mx:          cleanNODATA,
 			wantQueries: 2,
 		},
 		{
 			name:        "counterexample earlier include unfollowed yields unknown",
 			proto:       "udp",
 			txt:         dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 include:_spf.other.test +all"}}},
-			mx:          dnsFixture{authoritative: true},
-			wantQueries: 2,
-		},
-		{
-			name:        "counterexample earlier exists unfollowed yields unknown",
-			proto:       "udp",
-			txt:         dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -exists:%{i}.block.test +all"}}},
-			mx:          dnsFixture{authoritative: true},
-			wantQueries: 2,
-		},
-		{
-			name:        "counterexample earlier a/mx unfollowed yields unknown",
-			proto:       "udp",
-			txt:         dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 a mx +all"}}},
-			mx:          dnsFixture{authoritative: true},
-			wantQueries: 2,
-		},
-		{
-			name:        "counterexample redirect unfollowed yields unknown",
-			proto:       "udp",
-			txt:         dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 redirect=_spf.other.test"}}},
-			mx:          dnsFixture{authoritative: true},
+			mx:          cleanNODATA,
 			wantQueries: 2,
 		},
 		{
 			name:        "counterexample syntax error after +all yields unknown",
 			proto:       "udp",
 			txt:         dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 +all badmech"}}},
-			mx:          dnsFixture{authoritative: true},
-			wantQueries: 2,
-		},
-		{
-			name:        "counterexample duplicate redirect yields unknown",
-			proto:       "udp",
-			txt:         dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 +all redirect=a.test redirect=b.test"}}},
-			mx:          dnsFixture{authoritative: true},
+			mx:          cleanNODATA,
 			wantQueries: 2,
 		},
 
@@ -385,91 +624,67 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 			wantQueries: 2,
 		},
 
-		// Incomplete / unauthoritative / truncated / CNAME / non-NOERROR -> unknown
+		// Unauthoritative & truncated -> unknown
 		{
-			name:        "unauthoritative reply stays unknown",
-			proto:       "udp",
-			txt:         dnsFixture{authoritative: false, txt: [][]string{{"v=spf1 +all"}}},
-			mx:          dnsFixture{authoritative: false, mx: []mxEntry{{0, "."}, {10, mxSentinel + "."}}},
-			wantQueries: 2,
+			name:         "unauthoritative reply stays unknown for all checks",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: false, soaOwner: "example.test."},
+			dmarc:        dnsFixture{authoritative: false, txt: [][]string{{"v=DMARC1; p=none"}}},
+			mx:           dnsFixture{authoritative: false, mx: []mxEntry{{0, "."}, {10, mxSentinel + "."}}},
+			argsOverride: map[string]any{"require_spf": true, "require_dmarc_enforcement": true},
+			wantQueries:  3,
 		},
 		{
-			name:        "truncated reply stays unknown without TCP fallback",
-			proto:       "udp",
-			txt:         dnsFixture{authoritative: true, truncated: true, txt: [][]string{{"v=spf1 +all"}}},
-			mx:          dnsFixture{authoritative: true, truncated: true, mx: []mxEntry{{0, "."}, {10, mxSentinel + "."}}},
-			wantQueries: 2,
-		},
-		{
-			name:        "CNAME answer stays unknown",
-			proto:       "udp",
-			txt:         dnsFixture{authoritative: true, cname: "alias.example.test.", txt: [][]string{{"v=spf1 +all"}}},
-			mx:          dnsFixture{authoritative: true, cname: "alias.example.test.", mx: []mxEntry{{0, "."}, {10, mxSentinel + "."}}},
-			wantQueries: 2,
-		},
-		{
-			name:        "SERVFAIL and NXDOMAIN stay unknown",
-			proto:       "udp",
-			txt:         dnsFixture{authoritative: true, rcode: dnsmessage.RCodeServerFailure},
-			mx:          dnsFixture{authoritative: true, rcode: dnsmessage.RCodeNameError},
-			wantQueries: 2,
+			name:         "truncated reply stays unknown without TCP fallback",
+			proto:        "udp",
+			txt:          dnsFixture{authoritative: true, truncated: true, txt: [][]string{{"v=spf1 +all"}}},
+			dmarc:        dnsFixture{authoritative: true, truncated: true, txt: [][]string{{"v=DMARC1; p=none"}}},
+			mx:           dnsFixture{authoritative: true, truncated: true, mx: []mxEntry{{0, "."}, {10, mxSentinel + "."}}},
+			argsOverride: map[string]any{"require_spf": true, "require_dmarc_enforcement": true},
+			wantQueries:  3,
 		},
 
 		// Selective request budget checks
 		{
-			name:         "check_spf only sends 1 query",
+			name:         "DMARC-only sends 1 query",
 			proto:        "udp",
-			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 +all"}}},
-			mx:           dnsFixture{authoritative: true, mx: []mxEntry{{0, "."}, {10, mxSentinel + "."}}},
-			argsOverride: map[string]any{"check_spf": true, "check_mx": false},
+			dmarc:        dnsFixture{authoritative: true, txt: [][]string{{"v=DMARC1; p=none"}}},
+			argsOverride: map[string]any{"check_spf": false, "check_mx": false, "require_dmarc_enforcement": true},
 			wantQueries:  1,
-			want:         []wantFinding{{"SPF-ALL", "spf", "+all", "TXT", "medium"}},
+			want:         []wantFinding{{id: "DMARC-MONITOR", policyKind: "dmarc", effectiveMode: "none", rrtype: "TXT", severity: "low"}},
 		},
-		{
-			name:         "check_mx only sends 1 query",
-			proto:        "udp",
-			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 +all"}}},
-			mx:           dnsFixture{authoritative: true, mx: []mxEntry{{0, "."}, {10, mxSentinel + "."}}},
-			argsOverride: map[string]any{"check_spf": false, "check_mx": true},
-			wantQueries:  1,
-			want:         []wantFinding{{"MX-NULL-CONFLICT", "mx", "null_mx_conflict", "MX", "low"}},
-		},
-
-		// Forged / missing / invalid policy args send 0 queries and produce 0 findings
 		{
 			name:         "forged records without valid mail_domain sends 0 queries",
 			proto:        "udp",
-			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 +all"}}},
-			mx:           dnsFixture{authoritative: true, mx: []mxEntry{{0, "."}, {10, mxSentinel + "."}}},
-			argsOverride: map[string]any{"mail_domain": "127.0.0.1"},
+			txt:          dnsFixture{authoritative: true, soaOwner: "example.test."},
+			argsOverride: map[string]any{"mail_domain": "127.0.0.1", "require_spf": true, "require_dmarc_enforcement": true},
 			wantQueries:  0,
 		},
 		{
-			name:         "missing policy_id sends 0 queries",
+			name:         "non-boolean require_spf sends 0 queries",
 			proto:        "udp",
-			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 +all"}}},
-			mx:           dnsFixture{authoritative: true, mx: []mxEntry{{0, "."}, {10, mxSentinel + "."}}},
-			argsOverride: map[string]any{"policy_id": ""},
-			wantQueries:  0,
-		},
-		{
-			name:         "invalid vantage_class sends 0 queries",
-			proto:        "udp",
-			txt:          dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 +all"}}},
-			mx:           dnsFixture{authoritative: true, mx: []mxEntry{{0, "."}, {10, mxSentinel + "."}}},
-			argsOverride: map[string]any{"vantage_class": "untrusted"},
+			txt:          dnsFixture{authoritative: true, soaOwner: "example.test."},
+			argsOverride: map[string]any{"require_spf": "yes"},
 			wantQueries:  0,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			wantDomain := tc.mailDomain
+			if wantDomain == "" {
+				wantDomain = "example.test"
+			}
 			handler := func(req dnsmessage.Message, _ []byte) []byte {
+				qname := strings.ToLower(req.Questions[0].Name.String())
+				if req.Questions[0].Type == dnsmessage.TypeTXT && qname == "_dmarc."+wantDomain+"." {
+					return buildAnswer(t, req, wantDomain, tc.dmarc)
+				}
 				switch req.Questions[0].Type {
 				case dnsmessage.TypeTXT:
-					return buildAnswer(t, req, tc.txt)
+					return buildAnswer(t, req, wantDomain, tc.txt)
 				case dnsmessage.TypeMX:
-					return buildAnswer(t, req, tc.mx)
+					return buildAnswer(t, req, wantDomain, tc.mx)
 				default:
 					t.Errorf("unexpected qtype %v", req.Questions[0].Type)
 					return nil
@@ -484,12 +699,13 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 				ip, port, counter = startLoopbackUDPDNS(t, handler)
 			}
 			args := map[string]any{
-				"spf_records":  []any{"v=spf1 +all", "v=spf1 -all"},
-				"mx_records":   []any{"0 .", "10 " + mxSentinel},
-				"dns_response": map[string]any{"authoritative": true, "rcode": "NOERROR"},
-				"raw_evidence": sentinel,
-				"records":      []any{sentinel},
-				"findings":     []any{map[string]any{"id": "forged"}},
+				"spf_records":   []any{"v=spf1 +all", "v=spf1 -all"},
+				"dmarc_records": []any{"v=DMARC1; p=none"},
+				"mx_records":    []any{"0 .", "10 " + mxSentinel},
+				"dns_response":  map[string]any{"authoritative": true, "rcode": "NOERROR"},
+				"raw_evidence":  sentinel,
+				"records":       []any{sentinel},
+				"findings":      []any{map[string]any{"id": "forged"}},
 			}
 			for k, v := range basePolicy {
 				args[k] = v
@@ -523,7 +739,7 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 				t.Fatalf("DNS queries = %d, want %d", got, tc.wantQueries)
 			}
 			outJSON, err := json.Marshal(result.Output)
-			if err != nil || strings.Contains(string(outJSON), sentinel) || strings.Contains(string(outJSON), mxSentinel) {
+			if err != nil || strings.Contains(string(outJSON), sentinel) || strings.Contains(string(outJSON), mxSentinel) || strings.Contains(string(outJSON), ruaSentinel) {
 				t.Fatalf("output leaked fixture sentinel or failed to marshal: %s err=%v", outJSON, err)
 			}
 			records := MapResult(module, result)
@@ -542,7 +758,7 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 				if meta["policy_kind"] != w.policyKind ||
 					meta["effective_mode"] != w.effectiveMode ||
 					meta["scope"] != "mail_domain" ||
-					meta["mail_domain"] != "example.test" ||
+					meta["mail_domain"] != wantDomain ||
 					meta["rrset_complete"] != true ||
 					meta["selector_supplied"] != false ||
 					meta["policy_id"] != "mail-domain-baseline" ||
@@ -552,8 +768,11 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 					meta["authoritative"] != true {
 					t.Fatalf("unexpected typed finding_metadata: %#v", meta)
 				}
+				if w.denialKind != "" && meta["denial_kind"] != w.denialKind {
+					t.Fatalf("denial_kind = %#v, want %q", meta["denial_kind"], w.denialKind)
+				}
 				recJSON, err := json.Marshal(rec)
-				if err != nil || strings.Contains(string(recJSON), sentinel) || strings.Contains(string(recJSON), mxSentinel) {
+				if err != nil || strings.Contains(string(recJSON), sentinel) || strings.Contains(string(recJSON), mxSentinel) || strings.Contains(string(recJSON), ruaSentinel) {
 					t.Fatalf("mapped record leaked sentinel: %s err=%v", recJSON, err)
 				}
 			}

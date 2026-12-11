@@ -3,11 +3,12 @@
 
 local MODULE_ID = "email-domain-policy"
 local MODULE_NAME = "Email Domain Policy"
-local MAX_REQUESTS = 2
+local MAX_REQUESTS = 3
 
 local REFERENCES = {
   spf = "https://www.rfc-editor.org/rfc/rfc7208.html",
   mx = "https://www.rfc-editor.org/rfc/rfc7505.html",
+  dmarc = "https://www.rfc-editor.org/rfc/rfc9989.html",
 }
 
 local VALID_DISPATCH_MODES = {
@@ -48,6 +49,32 @@ local function trim(text)
   return text:match("^%s*(.-)%s*$") or ""
 end
 
+local function trim_wsp(text)
+  return text:match("^[ \t]*(.-)[ \t]*$") or ""
+end
+
+-- Plain substring search returning a 1-based absolute index in s.
+-- Avoids relying on string.find(..., init, true) offset behavior across Lua VMs.
+local function find_plain(s, needle, init)
+  local start = init or 1
+  local nlen = #needle
+  if nlen == 0 then return start end
+  if nlen == 1 then
+    local target = needle:byte(1)
+    for i = start, #s do
+      if s:byte(i) == target then return i end
+    end
+    return nil
+  end
+  local limit = #s - nlen + 1
+  for i = start, limit do
+    if s:sub(i, i + nlen - 1) == needle then
+      return i
+    end
+  end
+  return nil
+end
+
 local function non_empty_string(value)
   if type(value) ~= "string" then return nil end
   local cleaned = trim(value)
@@ -80,11 +107,11 @@ end
 -- and all-numeric final labels.
 local function normalize_mail_domain(raw)
   if type(raw) ~= "string" or #raw == 0 or #raw > 253 then return nil end
-  if raw:sub(1, 1) == "." or raw:sub(-1) == "." or raw:find(":", 1, true) then return nil end
+  if raw:sub(1, 1) == "." or raw:sub(-1) == "." or find_plain(raw, ":", 1) then return nil end
   local labels = {}
   local pos = 1
   while pos <= #raw do
-    local dot = raw:find(".", pos, true)
+    local dot = find_plain(raw, ".", pos)
     local label = dot and raw:sub(pos, dot - 1) or raw:sub(pos)
     if #label == 0 or #label > 63 then return nil end
     if label:sub(1, 1) == "-" or label:sub(-1) == "-" then return nil end
@@ -98,6 +125,13 @@ local function normalize_mail_domain(raw)
   return table.concat(labels, ".")
 end
 
+local function optional_bool(args, key, default_val)
+  local v = args[key]
+  if v == nil then return default_val, true end
+  if type(v) ~= "boolean" then return nil, false end
+  return v, true
+end
+
 local function selected_policy(args)
   if type(args) ~= "table" then return nil, "policy_missing" end
   local domain = normalize_mail_domain(args.mail_domain)
@@ -109,17 +143,14 @@ local function selected_policy(args)
   if not VALID_VANTAGES[args.vantage_class] then
     return nil, "vantage_class_missing_or_invalid"
   end
-  local check_spf = true
-  if args.check_spf ~= nil then
-    if type(args.check_spf) ~= "boolean" then return nil, "invalid_policy_flag" end
-    check_spf = args.check_spf
+  local check_spf, ok1 = optional_bool(args, "check_spf", true)
+  local check_mx, ok2 = optional_bool(args, "check_mx", true)
+  local require_spf, ok3 = optional_bool(args, "require_spf", false)
+  local require_dmarc_enforcement, ok4 = optional_bool(args, "require_dmarc_enforcement", false)
+  if not (ok1 and ok2 and ok3 and ok4) then
+    return nil, "invalid_policy_flag"
   end
-  local check_mx = true
-  if args.check_mx ~= nil then
-    if type(args.check_mx) ~= "boolean" then return nil, "invalid_policy_flag" end
-    check_mx = args.check_mx
-  end
-  if not check_spf and not check_mx then
+  if not check_spf and not check_mx and not require_dmarc_enforcement then
     return nil, "no_checks_enabled"
   end
   return {
@@ -128,6 +159,8 @@ local function selected_policy(args)
     vantage_class = args.vantage_class,
     check_spf = check_spf,
     check_mx = check_mx,
+    require_spf = require_spf,
+    require_dmarc_enforcement = require_dmarc_enforcement,
   }, nil
 end
 
@@ -198,6 +231,57 @@ local function build_supplied_identity(target)
   return supplied
 end
 
+-- === DNS RESPONSE CLASSIFICATION (RFC 1034 / RFC 2308) ===
+
+local function classify_dns_response(resp, expected_qname, expected_qtype)
+  if not resp or not resp.ok then return "error", "dns_query_failed" end
+  if resp.qname ~= expected_qname or resp.qtype ~= expected_qtype then
+    return "error", "dns_attribution_mismatch"
+  end
+  if resp.recursion_desired == true then return "error", "unexpected_recursion_desired" end
+  if resp.truncated == true or resp.rrset_truncated == true then return "incomplete", "truncated_response" end
+  if resp.has_cname == true then return "ambiguous", "cname_ambiguous" end
+  if resp.has_dname == true then return "ambiguous", "dname_ambiguous" end
+  if type(resp.other_answer_count) ~= "number" or resp.other_answer_count ~= 0 then
+    return "ambiguous", "unexpected_answer_rr"
+  end
+  if type(resp.records) ~= "table" then return "error", "malformed_records" end
+
+  local soa_count = type(resp.authority_soa_count) == "number" and resp.authority_soa_count or 0
+  local ns_count = type(resp.authority_ns_count) == "number" and resp.authority_ns_count or 0
+  local rec_count = #resp.records
+
+  if (resp.rcode == "NOERROR" or resp.rcode == "NXDOMAIN") and rec_count == 0 and ns_count > 0 and soa_count == 0 then
+    return "referral", "dns_referral"
+  end
+  if resp.rcode ~= "NOERROR" and resp.rcode ~= "NXDOMAIN" then
+    return "error", "dns_rcode_" .. tostring(resp.rcode):lower()
+  end
+  if resp.authoritative ~= true then
+    return "unauthoritative", "unauthoritative_response"
+  end
+  if resp.rcode == "NOERROR" and rec_count > 0 then
+    return "answer", "complete"
+  end
+  if resp.rcode == "NXDOMAIN" and rec_count > 0 then
+    return "ambiguous", "nxdomain_with_answers"
+  end
+  -- Empty answer (NOERROR NODATA or NXDOMAIN): require complete RFC 2308 denial.
+  if ns_count > 0 then
+    return "referral", "dns_referral"
+  end
+  if soa_count ~= 1 then
+    return "incomplete", "missing_authority_soa"
+  end
+  if resp.authority_soa_covers_qname ~= true then
+    return "ambiguous", "soa_scope_mismatch"
+  end
+  if resp.rcode == "NXDOMAIN" then
+    return "nxdomain", "authoritative_nxdomain"
+  end
+  return "nodata", "authoritative_nodata"
+end
+
 -- === RFC 7208 SPF v1 PARSER AND REACHABILITY CHECKER ===
 
 local function parse_canonical_uint(s, max_val)
@@ -222,10 +306,10 @@ end
 
 local function parse_ipv4_cidr(spec)
   if type(spec) ~= "string" or spec == "" then return nil end
-  local slash = spec:find("/", 1, true)
+  local slash = find_plain(spec, "/", 1)
   local addr_str, cidr = spec, 32
   if slash then
-    if spec:find("/", slash + 1, true) then return nil end
+    if find_plain(spec, "/", slash + 1) then return nil end
     addr_str = spec:sub(1, slash - 1)
     cidr = parse_canonical_uint(spec:sub(slash + 1), 32)
     if not cidr then return nil end
@@ -247,10 +331,10 @@ local function parse_ipv6_groups(part, allow_ipv4_tail)
   local groups = {}
   local pos = 1
   while pos <= #part do
-    local colon = part:find(":", pos, true)
+    local colon = find_plain(part, ":", pos)
     local token = colon and part:sub(pos, colon - 1) or part:sub(pos)
     if token == "" then return nil end
-    if not colon and allow_ipv4_tail and token:find(".", 1, true) then
+    if not colon and allow_ipv4_tail and find_plain(token, ".", 1) then
       local ip4 = parse_ipv4_address(token)
       if not ip4 then return nil end
       groups[#groups + 1] = (ip4 >> 16) & 0xFFFF
@@ -267,10 +351,10 @@ end
 
 local function parse_ipv6_address(addr)
   if type(addr) ~= "string" or addr == "" then return nil end
-  local dcolon = addr:find("::", 1, true)
+  local dcolon = find_plain(addr, "::", 1)
   local groups = {}
   if dcolon then
-    if addr:find("::", dcolon + 2, true) then return nil end
+    if find_plain(addr, "::", dcolon + 2) then return nil end
     local left_str = addr:sub(1, dcolon - 1)
     local right_str = addr:sub(dcolon + 2)
     if left_str:sub(1, 1) == ":" or right_str:sub(-1) == ":" then return nil end
@@ -299,10 +383,10 @@ end
 
 local function parse_ipv6_cidr(spec)
   if type(spec) ~= "string" or spec == "" then return nil end
-  local slash = spec:find("/", 1, true)
+  local slash = find_plain(spec, "/", 1)
   local addr_str, cidr = spec, 128
   if slash then
-    if spec:find("/", slash + 1, true) then return nil end
+    if find_plain(spec, "/", slash + 1) then return nil end
     addr_str = spec:sub(1, slash - 1)
     cidr = parse_canonical_uint(spec:sub(slash + 1), 128)
     if not cidr then return nil end
@@ -394,7 +478,7 @@ local function valid_macro_string(s, allow_empty)
       if nxt == "%" or nxt == "-" or nxt == "_" then
         pos = pos + 2
       elseif nxt == "{" then
-        local close = s:find("}", pos + 2, true)
+        local close = find_plain(s, "}", pos + 2)
         if not close then return false end
         local body = s:sub(pos + 2, close - 1)
         local letter, digits, rest = body:match("^([slodiphcrtvSLODIPHCRTV])([0-9]*)(.*)$")
@@ -439,7 +523,7 @@ local function valid_dual_cidr(s)
     return parse_canonical_uint(s:sub(3), 128) ~= nil
   end
   if s:sub(1, 1) ~= "/" then return false end
-  local dslash = s:find("//", 2, true)
+  local dslash = find_plain(s, "//", 2)
   if dslash then
     local v4 = parse_canonical_uint(s:sub(2, dslash - 1), 32)
     local v6 = parse_canonical_uint(s:sub(dslash + 2), 128)
@@ -449,7 +533,7 @@ local function valid_dual_cidr(s)
 end
 
 local function split_mechanism_and_cidr(tail)
-  local slash = tail:find("/", 1, true)
+  local slash = find_plain(tail, "/", 1)
   if not slash then return tail, "" end
   return tail:sub(1, slash - 1), tail:sub(slash)
 end
@@ -467,7 +551,7 @@ local function parse_spf_record(record)
   for token in rest:gmatch("[^ ]+") do
     -- A modifier has '=' before any ':' or '/'.
     local before_sep = token:match("^([^:/]*)")
-    if before_sep and before_sep:find("=", 1, true) then
+    if before_sep and find_plain(before_sep, "=", 1) then
       local name, val = token:match("^([A-Za-z][A-Za-z0-9_%-%.]*)=(.*)$")
       if not name then return nil, "invalid_modifier" end
       local lname = name:lower()
@@ -521,14 +605,14 @@ local function parse_spf_record(record)
           interval = interval,
         }
       elseif mech_name == "include" or mech_name == "exists" then
-        if sep ~= ":" or tail:find("/", 1, true) or not valid_domain_spec(tail) then
+        if sep ~= ":" or find_plain(tail, "/", 1) or not valid_domain_spec(tail) then
           return nil, "invalid_" .. mech_name .. "_syntax"
         end
         dns_lookups_total = dns_lookups_total + 1
         directives[#directives + 1] = { kind = mech_name, qualifier = qualifier, dns = true }
       elseif mech_name == "ptr" then
         if sep == "/" or (sep == "" and tail ~= "") then return nil, "invalid_ptr_syntax" end
-        if sep == ":" and (tail:find("/", 1, true) or not valid_domain_spec(tail)) then
+        if sep == ":" and (find_plain(tail, "/", 1) or not valid_domain_spec(tail)) then
           return nil, "invalid_ptr_domain"
         end
         dns_lookups_total = dns_lookups_total + 1
@@ -565,24 +649,30 @@ local function is_spf1_record(text)
   return #text == 6 or text:byte(7) == 32
 end
 
-local function rrset_is_complete(resp, domain, expected_qtype)
-  if not resp or not resp.ok then return false, "dns_query_failed" end
-  if resp.qname ~= domain or resp.qtype ~= expected_qtype then return false, "dns_attribution_mismatch" end
-  if resp.recursion_desired == true then return false, "unexpected_recursion_desired" end
-  if resp.rcode ~= "NOERROR" then return false, "dns_rcode_" .. tostring(resp.rcode):lower() end
-  if resp.authoritative ~= true then return false, "unauthoritative_response" end
-  if resp.truncated == true or resp.rrset_truncated == true then return false, "truncated_response" end
-  if resp.has_cname == true then return false, "cname_ambiguous" end
-  if type(resp.other_answer_count) ~= "number" or resp.other_answer_count ~= 0 then
-    return false, "unexpected_answer_rr"
-  end
-  if type(resp.records) ~= "table" then return false, "malformed_records" end
-  return true, "complete"
-end
-
 local function evaluate_spf_rrset(resp, policy)
-  local complete, detail_code = rrset_is_complete(resp, policy.mail_domain, "TXT")
-  if not complete then
+  local kind, detail_code = classify_dns_response(resp, policy.mail_domain, "TXT")
+  if kind == "nodata" or kind == "nxdomain" then
+    if policy.require_spf then
+      return {
+        state = "matched",
+        condition = "spf-absent",
+        effective_mode = "none",
+        denial_kind = kind,
+        rrset_complete = true,
+        spf_record_count = 0,
+        txt_record_count = 0,
+      }
+    end
+    return {
+      state = "not_matched",
+      effective_mode = "none",
+      denial_kind = kind,
+      rrset_complete = true,
+      spf_record_count = 0,
+      txt_record_count = 0,
+    }
+  end
+  if kind ~= "answer" then
     return { state = "unknown", detail_code = detail_code, rrset_complete = false }
   end
 
@@ -622,12 +712,24 @@ local function evaluate_spf_rrset(resp, policy)
     return { state = "unknown", detail_code = "non_utf8_spf_record", rrset_complete = true }
   end
   if raw_spf_count > 1 then
-    return { state = "unknown", detail_code = "duplicate_identical_wire_rr", rrset_complete = true }
+    return { state = "unknown", detail_code = "duplicate_identical_wire_rr", rrset_complete = true, spf_present = true }
   end
   if #distinct_list == 0 then
+    if policy.require_spf then
+      return {
+        state = "matched",
+        condition = "spf-absent",
+        effective_mode = "none",
+        denial_kind = "non_spf_txt",
+        rrset_complete = true,
+        spf_record_count = 0,
+        txt_record_count = txt_count,
+      }
+    end
     return {
       state = "not_matched",
       effective_mode = "none",
+      denial_kind = "non_spf_txt",
       rrset_complete = true,
       spf_record_count = 0,
       txt_record_count = txt_count,
@@ -641,6 +743,7 @@ local function evaluate_spf_rrset(resp, policy)
       detail_code = "spf_permerror_" .. tostring(parse_err),
       effective_mode = "permerror",
       rrset_complete = true,
+      spf_present = true,
       spf_record_count = 1,
       txt_record_count = txt_count,
     }
@@ -665,6 +768,7 @@ local function evaluate_spf_rrset(resp, policy)
           detail_code = "spf_lookup_limit_exceeded",
           effective_mode = "permerror",
           rrset_complete = true,
+          spf_present = true,
           spf_record_count = 1,
           txt_record_count = txt_count,
         }
@@ -675,16 +779,17 @@ local function evaluate_spf_rrset(resp, policy)
           detail_code = "unreachable_all_covered_by_ip",
           effective_mode = "covered_before_all",
           rrset_complete = true,
+          spf_present = true,
           spf_record_count = 1,
           txt_record_count = txt_count,
         }
       end
       if d.qualifier == "-" then
-        return { state = "not_matched", effective_mode = "-all", rrset_complete = true, spf_record_count = 1, txt_record_count = txt_count }
+        return { state = "not_matched", effective_mode = "-all", rrset_complete = true, spf_present = true, spf_record_count = 1, txt_record_count = txt_count }
       elseif d.qualifier == "~" then
-        return { state = "not_matched", effective_mode = "~all", rrset_complete = true, spf_record_count = 1, txt_record_count = txt_count }
+        return { state = "not_matched", effective_mode = "~all", rrset_complete = true, spf_present = true, spf_record_count = 1, txt_record_count = txt_count }
       elseif d.qualifier == "?" then
-        return { state = "not_matched", effective_mode = "?all", rrset_complete = true, spf_record_count = 1, txt_record_count = txt_count }
+        return { state = "not_matched", effective_mode = "?all", rrset_complete = true, spf_present = true, spf_record_count = 1, txt_record_count = txt_count }
       end
       -- First reachable 'all' has '+' qualifier (+all or bare all).
       if dns_before_all > 0 then
@@ -693,6 +798,7 @@ local function evaluate_spf_rrset(resp, policy)
           detail_code = "earlier_dns_mechanism_unfetched",
           effective_mode = "ambiguous",
           rrset_complete = true,
+          spf_present = true,
           spf_record_count = 1,
           txt_record_count = txt_count,
         }
@@ -703,6 +809,7 @@ local function evaluate_spf_rrset(resp, policy)
         effective_mode = "+all",
         explicit_qualifier = d.explicit_q,
         rrset_complete = true,
+        spf_present = true,
         spf_record_count = 1,
         txt_record_count = txt_count,
       }
@@ -715,6 +822,7 @@ local function evaluate_spf_rrset(resp, policy)
       detail_code = "redirect_unfollowed",
       effective_mode = "ambiguous",
       rrset_complete = true,
+      spf_present = true,
       spf_record_count = 1,
       txt_record_count = txt_count,
     }
@@ -723,14 +831,276 @@ local function evaluate_spf_rrset(resp, policy)
     state = "not_matched",
     effective_mode = "neutral",
     rrset_complete = true,
+    spf_present = true,
     spf_record_count = 1,
     txt_record_count = txt_count,
   }
 end
 
+-- === RFC 7489 / RFC 9989 DMARC PARSER (EXACT DOMAIN POLICY) ===
+
+local DMARC_POLICIES = {
+  none = true,
+  quarantine = true,
+  reject = true,
+}
+
+local DMARC_ALIGN = { r = true, s = true }
+local DMARC_PSD = { y = true, n = true, u = true }
+local DMARC_BOOL = { y = true, n = true }
+local DMARC_FO = { ["0"] = true, ["1"] = true, d = true, s = true }
+
+local function is_dmarc1_candidate(text)
+  if type(text) ~= "string" or #text < 8 then return false end
+  return text:match("^[vV][ \t]*=[ \t]*DMARC1[ \t]*$") ~= nil
+      or text:match("^[vV][ \t]*=[ \t]*DMARC1[ \t]*;") ~= nil
+end
+
+local function valid_dmarc_uri_list(val)
+  if val == "" then return false end
+  local count = 0
+  local pos = 1
+  while pos <= #val do
+    local comma = find_plain(val, ",", pos)
+    local item = trim_wsp(comma and val:sub(pos, comma - 1) or val:sub(pos))
+    if item == "" or item:find("[ \t]") then return false end
+    local scheme, rest = item:match("^([A-Za-z]+):(.+)$")
+    if not scheme or scheme:lower() ~= "mailto" or rest == "" then return false end
+    count = count + 1
+    if not comma then break end
+    pos = comma + 1
+    if pos > #val then return false end
+  end
+  return count > 0
+end
+
+local function valid_dmarc_colon_set(val, allowed_set, pattern)
+  if val == "" then return false end
+  local pos = 1
+  while pos <= #val do
+    local colon = find_plain(val, ":", pos)
+    local item = trim_wsp(colon and val:sub(pos, colon - 1) or val:sub(pos))
+    if item == "" then return false end
+    if allowed_set then
+      if not allowed_set[item:lower()] then return false end
+    elseif not item:match(pattern) then
+      return false
+    end
+    if not colon then break end
+    pos = colon + 1
+    if pos > #val then return false end
+  end
+  return true
+end
+
+local function parse_dmarc_record(record)
+  if type(record) ~= "string" or record == "" or record:find("[^\t -~]") then
+    return nil, "invalid_chars"
+  end
+  local seen = {}
+  local tags = {}
+  local order = 0
+  local pos = 1
+
+  while pos <= #record do
+    local semi = find_plain(record, ";", pos)
+    local raw_seg = semi and record:sub(pos, semi - 1) or record:sub(pos)
+    local seg = trim_wsp(raw_seg)
+    if seg == "" then
+      -- Only one trailing semicolon followed by optional WSP is permitted.
+      if semi then return nil, "empty_tag" end
+      break
+    end
+    local name, val = seg:match("^([A-Za-z][A-Za-z0-9_]*)[ \t]*=[ \t]*(.*)$")
+    if not name then return nil, "invalid_tag_syntax" end
+    local lname = name:lower()
+    if seen[lname] then return nil, "duplicate_tag_" .. lname end
+    seen[lname] = true
+    order = order + 1
+
+    if order == 1 then
+      if lname ~= "v" or val ~= "DMARC1" then return nil, "invalid_version" end
+    elseif order == 2 then
+      if lname ~= "p" then return nil, "p_must_follow_v" end
+    end
+
+    if lname == "p" or lname == "sp" or lname == "np" then
+      local lv = val:lower()
+      if not DMARC_POLICIES[lv] then return nil, "invalid_" .. lname end
+      tags[lname] = lv
+    elseif lname == "adkim" or lname == "aspf" then
+      local lv = val:lower()
+      if not DMARC_ALIGN[lv] then return nil, "invalid_" .. lname end
+      tags[lname] = lv
+    elseif lname == "psd" then
+      local lv = val:lower()
+      if not DMARC_PSD[lv] then return nil, "invalid_psd" end
+      tags.psd = lv
+    elseif lname == "t" then
+      local lv = val:lower()
+      if not DMARC_BOOL[lv] then return nil, "invalid_t" end
+      tags.t = lv
+    elseif lname == "pct" then
+      if not val:match("^[0-9]+$") or #val > 3 then return nil, "invalid_pct" end
+      local n = tonumber(val)
+      if not n or n < 0 or n > 100 then return nil, "invalid_pct" end
+      tags.pct = n
+    elseif lname == "ri" then
+      if not val:match("^[0-9]+$") or #val > 10 then return nil, "invalid_ri" end
+      local n = tonumber(val)
+      if not n or n < 1 then return nil, "invalid_ri" end
+      tags.ri = n
+    elseif lname == "fo" then
+      if not valid_dmarc_colon_set(val, DMARC_FO) then return nil, "invalid_fo" end
+    elseif lname == "rf" then
+      if not valid_dmarc_colon_set(val, nil, "^[A-Za-z0-9][A-Za-z0-9%-]*$") then return nil, "invalid_rf" end
+    elseif lname == "rua" or lname == "ruf" then
+      if not valid_dmarc_uri_list(val) then return nil, "invalid_" .. lname end
+    end
+
+    if not semi then break end
+    pos = semi + 1
+  end
+
+  if not tags.p then return nil, "missing_p" end
+  return tags, nil
+end
+
+local function evaluate_dmarc_rrset(resp, dmarc_qname)
+  local kind, detail_code = classify_dns_response(resp, dmarc_qname, "TXT")
+  if kind == "nodata" or kind == "nxdomain" then
+    return {
+      state = "unknown",
+      detail_code = "dmarc_ancestry_required",
+      effective_mode = "ambiguous",
+      rrset_complete = true,
+      txt_record_count = 0,
+      dmarc_record_count = 0,
+    }
+  end
+  if kind ~= "answer" then
+    return { state = "unknown", detail_code = detail_code, rrset_complete = false }
+  end
+
+  local txt_count = #resp.records
+  local dmarc_count = 0
+  local candidate = nil
+  local ambiguous_dmarc = false
+
+  for i = 1, txt_count do
+    local rec = resp.records[i]
+    if type(rec) ~= "table" then
+      return { state = "unknown", detail_code = "malformed_txt_record", rrset_complete = false }
+    end
+    if rec.valid_utf8 == false then
+      if rec.dmarc_prefix == true then ambiguous_dmarc = true end
+    elseif type(rec.text) == "string" and is_dmarc1_candidate(rec.text) then
+      dmarc_count = dmarc_count + 1
+      if not candidate then candidate = rec.text end
+    end
+  end
+
+  if dmarc_count > 1 then
+    return {
+      state = "unknown",
+      detail_code = "dmarc_multiple_records",
+      effective_mode = "invalid",
+      rrset_complete = true,
+      dmarc_record_count = dmarc_count,
+      txt_record_count = txt_count,
+    }
+  end
+  if ambiguous_dmarc then
+    return { state = "unknown", detail_code = "dmarc_non_utf8_record", rrset_complete = true }
+  end
+  if dmarc_count == 0 then
+    return {
+      state = "unknown",
+      detail_code = "dmarc_ancestry_required",
+      effective_mode = "ambiguous",
+      rrset_complete = true,
+      dmarc_record_count = 0,
+      txt_record_count = txt_count,
+    }
+  end
+
+  local parsed, parse_err = parse_dmarc_record(candidate)
+  if not parsed then
+    return {
+      state = "unknown",
+      detail_code = "dmarc_malformed_" .. tostring(parse_err),
+      effective_mode = "invalid",
+      rrset_complete = true,
+      dmarc_record_count = 1,
+      txt_record_count = txt_count,
+    }
+  end
+  if parsed.psd == "y" then
+    return {
+      state = "unknown",
+      detail_code = "dmarc_psd_ambiguous",
+      effective_mode = "ambiguous",
+      rrset_complete = true,
+      dmarc_record_count = 1,
+      txt_record_count = txt_count,
+    }
+  end
+  if parsed.p == "none" then
+    return {
+      state = "matched",
+      condition = "dmarc-monitor",
+      effective_mode = "none",
+      dmarc_policy = "none",
+      rrset_complete = true,
+      dmarc_record_count = 1,
+      txt_record_count = txt_count,
+    }
+  end
+  if parsed.t == "y" then
+    return {
+      state = "unknown",
+      detail_code = "dmarc_testing_mode_ambiguous",
+      effective_mode = "ambiguous",
+      rrset_complete = true,
+      dmarc_record_count = 1,
+      txt_record_count = txt_count,
+    }
+  end
+  if parsed.pct ~= nil and parsed.pct < 100 then
+    return {
+      state = "unknown",
+      detail_code = "dmarc_partial_pct_ambiguous",
+      effective_mode = "ambiguous",
+      rrset_complete = true,
+      dmarc_record_count = 1,
+      txt_record_count = txt_count,
+    }
+  end
+  return {
+    state = "not_matched",
+    effective_mode = parsed.p,
+    dmarc_policy = parsed.p,
+    rrset_complete = true,
+    dmarc_record_count = 1,
+    txt_record_count = txt_count,
+  }
+end
+
+-- === RFC 7505 MX NULL CONFLICT EVALUATOR ===
+
 local function evaluate_mx_rrset(resp, policy)
-  local complete, detail_code = rrset_is_complete(resp, policy.mail_domain, "MX")
-  if not complete then
+  local kind, detail_code = classify_dns_response(resp, policy.mail_domain, "MX")
+  if kind == "nodata" or kind == "nxdomain" then
+    return {
+      state = "not_matched",
+      effective_mode = "absent",
+      rrset_complete = true,
+      null_mx_count = 0,
+      ordinary_mx_count = 0,
+      mx_record_count = 0,
+    }
+  end
+  if kind ~= "answer" then
     return { state = "unknown", detail_code = detail_code, rrset_complete = false }
   end
 
@@ -881,6 +1251,8 @@ return {
               conditions = {
                 spf_duplicate = "unknown",
                 spf_all = "unknown",
+                spf_absent = "unknown",
+                dmarc_monitor = "unknown",
                 mx_null_conflict = "unknown",
               },
             },
@@ -917,9 +1289,11 @@ return {
     local conditions = {
       spf_duplicate = "unknown",
       spf_all = "unknown",
+      spf_absent = "unknown",
+      dmarc_monitor = "unknown",
       mx_null_conflict = "unknown",
     }
-    local spf_obs, mx_obs = nil, nil
+    local spf_obs, mx_obs, dmarc_obs = nil, nil, nil
     local any_authoritative_dns = false
     local any_inconclusive = false
 
@@ -931,11 +1305,13 @@ return {
         effective_mode = res.effective_mode,
         rrset_complete = res.rrset_complete == true,
         detail_code = res.detail_code,
+        denial_kind = res.denial_kind,
       }
       if res.rrset_complete then any_authoritative_dns = true end
       if res.state == "matched" and res.condition == "spf-duplicate" then
         conditions.spf_duplicate = "matched"
         conditions.spf_all = "unknown"
+        if policy.require_spf then conditions.spf_absent = "not_matched" end
         findings[#findings + 1] = {
           id = "spf-duplicate",
           title = "Multiple SPF records cause a permanent policy error",
@@ -962,6 +1338,7 @@ return {
       elseif res.state == "matched" and res.condition == "spf-all" then
         conditions.spf_duplicate = "not_matched"
         conditions.spf_all = "matched"
+        if policy.require_spf then conditions.spf_absent = "not_matched" end
         findings[#findings + 1] = {
           id = "spf-all",
           title = "SPF unconditionally authorizes every sending address",
@@ -986,9 +1363,92 @@ return {
             explicit_qualifier = res.explicit_qualifier == true,
           },
         }
+      elseif res.state == "matched" and res.condition == "spf-absent" then
+        conditions.spf_duplicate = "not_matched"
+        conditions.spf_all = "not_matched"
+        conditions.spf_absent = "matched"
+        findings[#findings + 1] = {
+          id = "spf-absent",
+          title = "Designated sending domain publishes no SPF policy",
+          severity = "low",
+          evidence = "Authoritative complete DNS result for the configured sending domain contains no SPF version-1 record.",
+          references = { REFERENCES.spf },
+          metadata = {
+            schema_version = 1,
+            policy_kind = "spf",
+            effective_mode = "none",
+            scope = "mail_domain",
+            mail_domain = policy.mail_domain,
+            rrset_complete = true,
+            selector_supplied = false,
+            policy_id = policy.policy_id,
+            vantage_class = policy.vantage_class,
+            policy_match = true,
+            rrtype = "TXT",
+            authoritative = true,
+            spf_record_count = 0,
+            txt_record_count = res.txt_record_count,
+            denial_kind = res.denial_kind,
+          },
+        }
       elseif res.state == "not_matched" then
         conditions.spf_duplicate = "not_matched"
         conditions.spf_all = "not_matched"
+        if policy.require_spf and res.spf_present then
+          conditions.spf_absent = "not_matched"
+        end
+      else
+        if policy.require_spf and res.spf_present then
+          conditions.spf_absent = "not_matched"
+        end
+        any_inconclusive = true
+      end
+    end
+
+    if policy.require_dmarc_enforcement then
+      local dmarc_qname = "_dmarc." .. policy.mail_domain
+      local res
+      if #dmarc_qname > 253 then
+        res = { state = "unknown", detail_code = "dmarc_qname_too_long", rrset_complete = false }
+      else
+        local dmarc_resp = do_dns_query(dmarc_qname, "TXT")
+        res = evaluate_dmarc_rrset(dmarc_resp, dmarc_qname)
+      end
+      dmarc_obs = {
+        state = res.state,
+        effective_mode = res.effective_mode,
+        rrset_complete = res.rrset_complete == true,
+        detail_code = res.detail_code,
+      }
+      if res.rrset_complete then any_authoritative_dns = true end
+      if res.state == "matched" and res.condition == "dmarc-monitor" then
+        conditions.dmarc_monitor = "matched"
+        findings[#findings + 1] = {
+          id = "dmarc-monitor",
+          title = "DMARC policy requests monitoring only",
+          severity = "low",
+          evidence = "Authoritative complete _dmarc TXT RRset for the designated mail domain publishes an unambiguous p=none monitoring-only policy where enforcement is required.",
+          references = { REFERENCES.dmarc },
+          metadata = {
+            schema_version = 1,
+            policy_kind = "dmarc",
+            effective_mode = "none",
+            scope = "mail_domain",
+            mail_domain = policy.mail_domain,
+            rrset_complete = true,
+            selector_supplied = false,
+            policy_id = policy.policy_id,
+            vantage_class = policy.vantage_class,
+            policy_match = true,
+            rrtype = "TXT",
+            authoritative = true,
+            dmarc_policy = "none",
+            dmarc_record_count = res.dmarc_record_count,
+            txt_record_count = res.txt_record_count,
+          },
+        }
+      elseif res.state == "not_matched" then
+        conditions.dmarc_monitor = "not_matched"
       else
         any_inconclusive = true
       end
@@ -1040,7 +1500,7 @@ return {
     local outcome = "not_matched"
     local confidence = "high"
     local reason_code = "policy_checked"
-    local summary = "Authoritative mail-domain DNS RRsets satisfied checked SPF and MX policy rules."
+    local summary = "Authoritative mail-domain DNS RRsets satisfied checked SPF, DMARC, and MX policy rules."
     if #findings > 0 then
       outcome = "matched"
       reason_code = "policy_violation_matched"
@@ -1059,6 +1519,7 @@ return {
       conditions = conditions,
     }
     if spf_obs then observations.spf = spf_obs end
+    if dmarc_obs then observations.dmarc = dmarc_obs end
     if mx_obs then observations.mx = mx_obs end
 
     local output = {
