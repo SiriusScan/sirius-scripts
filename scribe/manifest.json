@@ -29,6 +29,24 @@
         "min": 1
       }
     },
+    "cups-info": {
+      "id": "cups-info",
+      "path": "scribe/cups-info.lua",
+      "sha256": "b46959a12fd6711d1e57d6996e4fb05ad82cff3fb2655cfc3671a37682c9ed09",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "CUPS Printer Page Inventory",
+      "description": "Counts queue states displayed on the first English CUPS printer listing page. Sends one GET /printers/ and omits per-queue details.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "flume-master-info": {
       "id": "flume-master-info",
       "path": "scribe/flume-master-info.lua",

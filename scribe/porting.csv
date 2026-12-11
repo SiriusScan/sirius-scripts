@@ -46,7 +46,7 @@ citrix-enum-servers-xml,nse/citrix-enum-servers-xml.nse,scope review,,Original q
 clock-skew,retained/nse/clock-skew.nse,scan facts,,Requires service timestamp samples paired with scanner times and timing uncertainty. The current endpoint facts contain no samples.
 coap-resources,nse/coap-resources.nse,protocol review,,Review CoAP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 couchdb-databases,retained/nse/couchdb-databases.nse,scope review,,"Original lists database names. Evaluate an aggregate, identifier-free observation."
-cups-info,nse/cups-info.nse,protocol review,,Review IPP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+cups-info,nse/cups-info.nse,native observation,scribe/cups-info.lua,Counts queue states displayed on the first English CUPS printer listing page. Sends one GET /printers/ and omits per-queue details.
 cups-queue-info,retained/nse/cups-queue-info.nse,protocol review,,Review IPP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 db2-das-info,nse/db2-das-info.nse,protocol review,,Review DB2 DAS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 dhcp-discover,retained/nse/dhcp-discover.nse,segment discovery,,Use a single DHCPINFORM query. Other request types and address-selection overrides require separate network scope.

@@ -28,6 +28,7 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [http-devframework](http-devframework.lua) | Records recognized software families named by a generator declaration in the root page’s HTML head. Versions are omitted and runtime identity stays unconfirmed. |
 | [http-errors](http-errors.lua) | Records the HTTP status and class of the root resource. A 4xx or 5xx on GET `/` records an HTTP error at that resource. |
 | [http-comments-displayer](http-comments-displayer.lua) | Counts complete HTML markup comments in the first 16 KiB returned by GET `/`. A partial count is a lower bound. Comment text stays private. |
+| [cups-info](cups-info.lua) | Counts idle, processing, stopped and unknown queues on the first English CUPS printer listing page. A recognized empty listing reports zero. |
 | [http-gitweb-projects-enum](http-gitweb-projects-enum.lua) | Counts project rows on a corroborated Gitweb root index. A truncated page can supply a lower bound. Repository and owner details are omitted. |
 
 The following modules compare existing endpoint facts and send zero requests.
