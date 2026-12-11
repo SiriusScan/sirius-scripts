@@ -3,6 +3,87 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
+    "certificate-chain": {
+      "id": "certificate-chain",
+      "path": "scribe/certificate-chain.lua",
+      "sha256": "f3d151a979006c3f46211030bdb238722efe8c796723359f306269c37e000ef8",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "TLS Certificate Chain Observer",
+      "description": "Performs one ordinary TLS handshake to the selected TCP endpoint and evaluates local X.509 certificate-chain conditions without remote trust lookups or inventory fallbacks.",
+      "severity": "medium",
+      "capabilities": [
+        "tls.certificate_chain"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc5280.html",
+        "https://www.rfc-editor.org/rfc/rfc9525.html",
+        "https://www.rfc-editor.org/rfc/rfc6960.html",
+        "https://www.rfc-editor.org/rfc/rfc7633.html",
+        "https://crocs.fi.muni.cz/public/papers/rsa_ccs17"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "external",
+            "internal",
+            "scanner"
+          ]
+        },
+        "sni": {
+          "type": "host"
+        },
+        "expected_name": {
+          "type": "host"
+        },
+        "trust_store_id": {
+          "type": "identifier"
+        },
+        "trust_store_mode": {
+          "type": "enum",
+          "values": [
+            "system",
+            "custom",
+            "none"
+          ]
+        },
+        "renewal_window_days": {
+          "type": "integer",
+          "min": 1,
+          "max": 3650
+        },
+        "forbid_ca_leaf": {
+          "type": "boolean"
+        },
+        "max_validity_days": {
+          "type": "integer",
+          "min": 1,
+          "max": 36500
+        },
+        "validity_rule_revision": {
+          "type": "identifier"
+        },
+        "require_ordered_chain": {
+          "type": "boolean"
+        },
+        "forbid_extra_certificates": {
+          "type": "boolean"
+        },
+        "require_dns_san": {
+          "type": "boolean"
+        }
+      }
+    },
     "cve-2026-142748": {
       "id": "cve-2026-142748",
       "path": "scribe/cve-2026-142748.lua",
