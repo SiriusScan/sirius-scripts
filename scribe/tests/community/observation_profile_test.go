@@ -2,6 +2,7 @@ package scan
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -26,6 +27,10 @@ import (
 	"github.com/SiriusScan/app-scanner/modules/nmap"
 	"github.com/SiriusScan/go-api/sirius"
 	"github.com/SiriusScan/go-api/sirius/contracts/message"
+	"github.com/gopacket/gopacket"
+	"github.com/gopacket/gopacket/layers"
+	"github.com/gopacket/gopacket/pcapgo"
+	"github.com/miekg/dns"
 )
 
 type observationFixtureLogger struct {
@@ -177,7 +182,7 @@ Checkpoint Transactions: 500</pre></html>`)
 	mu.Unlock()
 
 	const hostIP = "192.0.2.77"
-	runHost := func(t *testing.T, xml, ports string, modules, nseScripts []string, prepare func(*ScanManager)) map[string]any {
+	runHostWithError := func(t *testing.T, xml, ports string, modules, nseScripts []string, prepare func(*ScanManager), wantError string) map[string]any {
 		t.Helper()
 		previousRepo := moduleRepoPath
 		moduleRepoPath = func() string { return root }
@@ -191,9 +196,12 @@ Checkpoint Transactions: 500</pre></html>`)
 			t.Fatalf("unexpected selection: NSE %v, Scribe %v", plan.scriptSelection, plan.scribeSelection)
 		}
 		previous := nmapScanWithConfig
+		nmapCalls := 0
 		nmapScanWithConfig = func(c nmap.ScanConfig) (sirius.Host, error) {
+			nmapCalls++
 			if c.Target != hostIP || c.PortRange != ports ||
-				!slices.Equal(c.ScriptList, nseScripts) || c.ServiceDetectionOnly != (len(nseScripts) == 0) {
+				!slices.Equal(c.ScriptList, nseScripts) || c.ServiceDetectionOnly != (len(nseScripts) == 0) ||
+				len(c.Protocols) != 0 || c.SkipHostDiscovery {
 				t.Fatalf("unexpected Nmap configuration: %+v", c)
 			}
 			return nmap.ParseScanOutput(c.Ctx, xml)
@@ -210,8 +218,13 @@ Checkpoint Transactions: 500</pre></html>`)
 			prepare(hostManager)
 		}
 		logger.result = nil
-		if err := hostManager.runVulnerabilityPhase(ctx, hostIP, ports, nil, &inventoryReportTally{}); err != nil {
-			t.Fatal(err)
+		previousScribeCalls := logger.scribeCalls
+		err := hostManager.runVulnerabilityPhase(ctx, hostIP, ports, nil, &inventoryReportTally{})
+		if (wantError == "" && err != nil) || (wantError != "" && (err == nil || !strings.Contains(err.Error(), wantError))) {
+			t.Fatalf("vulnerability phase error = %v, want %q", err, wantError)
+		}
+		if nmapCalls != 1 || logger.scribeCalls != previousScribeCalls+1 {
+			t.Fatalf("tool calls: Nmap=%d, Scribe=%d", nmapCalls, logger.scribeCalls-previousScribeCalls)
 		}
 		meta := logger.result
 		if meta["completed"] != len(modules) || meta["tasks"] != len(modules) || meta["targets"] != 1 || meta["records"] != 0 || meta["skipped"] != 0 || meta["failed"] != 0 || meta["cancelled"] != 0 {
@@ -219,6 +232,10 @@ Checkpoint Transactions: 500</pre></html>`)
 		}
 		outputs, _ := meta["host_observations"].(map[string]any)
 		return outputs
+	}
+	runHost := func(t *testing.T, xml, ports string, modules, nseScripts []string, prepare func(*ScanManager)) map[string]any {
+		t.Helper()
+		return runHostWithError(t, xml, ports, modules, nseScripts, prepare, "")
 	}
 	t.Run("measured_host_states", func(t *testing.T) {
 		const xml = `<nmaprun><host><address addr="192.0.2.77" addrtype="ipv4"/><ports>
@@ -372,6 +389,53 @@ Checkpoint Transactions: 500</pre></html>`)
 			})
 		}
 	})
+	t.Run("saved_udp_services", func(t *testing.T) {
+		const xdmcpID, db2ID = "broadcast-xdmcp-discover", "broadcast-db2-discover"
+		assertOfflineModule(t, manager.scribe, xdmcpID, "host", "xdmcp_willingness")
+		assertOfflineModule(t, manager.scribe, db2ID, "host", "db2_discovery")
+		const report = `<nmaprun><host><address addr="%s" addrtype="ipv4"/><ports>
+			<port protocol="tcp" portid="443"><state state="open"/></port>%s%s
+			</ports></host></nmaprun>`
+		const xdmcpPort = `<port protocol="udp" portid="177"><state state="open"/><service %s/></port>`
+		const db2Port = `<port protocol="udp" portid="523"><state state="open"/><service %s>%s</service></port>`
+		xdmcp := func(marker string) string {
+			return fmt.Sprintf(xdmcpPort, `name="xdmcp" product="XDMCP" method="probed" conf="10" extrainfo="`+marker+`; status: fixture"`)
+		}
+		db2 := fmt.Sprintf(db2Port, `name="ibm-db2" product="IBM DB2 Database Server" version="9.07.0" method="probed" conf="10" extrainfo="Hostname: FIXTURE"`, `<cpe>cpe:/a:ibm:db2:9.07.0</cpe>`)
+		for _, fixture := range []struct {
+			name, ip, xdmcp, db2, phaseError string
+			modules, nse                     []string
+			observations                     map[string]map[string]any
+		}{
+			{name: "willing_and_release", ip: hostIP, xdmcp: xdmcp("willing"), db2: db2, modules: []string{xdmcpID, db2ID}, nse: []string{"http-date"},
+				observations: map[string]map[string]any{xdmcpID: {"willing": true}, db2ID: {"release": "9.07.0"}}},
+			{name: "unwilling_with_db2_unselected", ip: hostIP, xdmcp: xdmcp("unwilling"), db2: db2, modules: []string{xdmcpID},
+				observations: map[string]map[string]any{xdmcpID: {"willing": false}}},
+			{name: "missing", ip: hostIP, modules: []string{xdmcpID, db2ID}},
+			{name: "table_only", ip: hostIP, modules: []string{xdmcpID, db2ID},
+				xdmcp: fmt.Sprintf(xdmcpPort, `name="xdmcp" method="table" conf="3"`), db2: fmt.Sprintf(db2Port, `name="ibm-db2" method="table" conf="3"`, "")},
+			{name: "wrong_host", ip: "192.0.2.78", xdmcp: xdmcp("willing"), db2: db2, modules: []string{xdmcpID, db2ID},
+				phaseError: `Nmap report address "192.0.2.78" differs from scheduled target "192.0.2.77"`},
+		} {
+			t.Run(fixture.name, func(t *testing.T) {
+				xml := fmt.Sprintf(report, fixture.ip, fixture.xdmcp, fixture.db2)
+				got := runHostWithError(t, xml, "443", fixture.modules, fixture.nse, nil, fixture.phaseError)
+				want := make(map[string]any)
+				for _, id := range fixture.modules {
+					if fields := fixture.observations[id]; fields != nil {
+						data := observationFixtureData(int64(1), "observed", fields)
+						data["assessment"].(map[string]any)["source"] = "nmap_service_detection"
+						want[id] = data
+					} else {
+						want[id] = observationFixtureData(int64(1), "inconclusive", map[string]any{})
+					}
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("host observations = %#v, want %#v", got, want)
+				}
+			})
+		}
+	})
 	t.Run("trace_hops", func(t *testing.T) {
 		const id = "targets-traceroute"
 		const xml = `<nmaprun><host><address addr="192.0.2.77" addrtype="ipv4"/>
@@ -413,6 +477,12 @@ Checkpoint Transactions: 500</pre></html>`)
 	})
 	t.Run("saved_crtsh", func(t *testing.T) {
 		runCRTShObservationProfile(t, root)
+	})
+	t.Run("saved_rdap_domain", func(t *testing.T) {
+		runRDAPDomainObservationProfile(t, root)
+	})
+	t.Run("saved_dns_soa", func(t *testing.T) {
+		runDNSSOATimerObservationProfile(t, root)
 	})
 	t.Run("scan_observations", func(t *testing.T) {
 		runScanObservationProfile(t, root, manager.scribe)
@@ -578,7 +648,9 @@ func startObservationRuntime(t *testing.T, root string, startupEnv map[string]st
 	nse.NSEBasePath = root
 	t.Cleanup(func() { nse.NSEBasePath = previousBase })
 	for _, name := range []string{"SIRIUS_GEOIP_COUNTRY_DB", "SIRIUS_GEOIP_ASN_DB", "SIRIUS_TOR_CONSENSUS_FILE", "SIRIUS_NMAP_XML_FILE", "SIRIUS_NMAP_XML_SUBJECT",
-		"SIRIUS_RIR_DELEGATED_FILE", "SIRIUS_CRTSH_FILE", "SIRIUS_CRTSH_DOMAIN", "SIRIUS_CRTSH_SUBJECT"} {
+		"SIRIUS_RIR_DELEGATED_FILE", "SIRIUS_CRTSH_FILE", "SIRIUS_CRTSH_DOMAIN", "SIRIUS_CRTSH_SUBJECT",
+		"SIRIUS_RDAP_DOMAIN_FILE", "SIRIUS_RDAP_DOMAIN", "SIRIUS_RDAP_DOMAIN_SUBJECT",
+		"SIRIUS_DNS_SOA_PCAP", "SIRIUS_DNS_SOA_ZONE", "SIRIUS_DNS_SOA_SUBJECT"} {
 		t.Setenv(name, startupEnv[name])
 	}
 	runtime := newScribeRuntime(nil)
@@ -918,6 +990,272 @@ func runCRTShObservationProfile(t *testing.T, root string) {
 			}
 		})
 	}
+}
+
+func runRDAPDomainObservationProfile(t *testing.T, root string) {
+	t.Helper()
+	const id, domain, subject, ip = "whois-domain", "fixture.example", "fixture-owner", "192.0.2.77"
+	const registrationEvent = `{"eventAction":"registration","eventDate":"1995-08-14T04:00:00Z"}`
+	const expirationEvent = `{"eventAction":"expiration","eventDate":"2027-08-13T04:00:00Z"}`
+	const registrationDate, expirationDate = "1995-08-14T04:00:00Z", "2027-08-13T04:00:00Z"
+	start := func(path, owner string) *scribeRuntime {
+		return startObservationRuntime(t, root, map[string]string{
+			"SIRIUS_RDAP_DOMAIN_FILE": path, "SIRIUS_RDAP_DOMAIN": domain, "SIRIUS_RDAP_DOMAIN_SUBJECT": owner,
+		})
+	}
+	write := func(events string) string {
+		return writeObservationFixture(t, "domain.json", `{"rdapConformance":["rdap_level_0"],"objectClassName":"domain","ldhName":"fixture.example","events":[`+events+`]}`)
+	}
+	path := write(registrationEvent + "," + expirationEvent)
+	global, scoped := start(path, ""), start(path, subject)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	assertOfflineModule(t, scoped, id, "host", "rdap_domain")
+	both := map[string]any{"registration_date": registrationDate, "registry_expiration_date": expirationDate}
+	for _, fixture := range []struct {
+		name, owner, hostname string
+		runtime               *scribeRuntime
+		observations          map[string]any
+	}{
+		{"matching_scoped_snapshot", subject, "Fixture.Example.", scoped, both},
+		{"matching_global_snapshot", "", domain, global, both},
+		{"registration_only", subject, domain, start(write(registrationEvent), subject), map[string]any{"registration_date": registrationDate}},
+		{"expiration_only", subject, domain, start(write(expirationEvent), subject), map[string]any{"registry_expiration_date": expirationDate}},
+		{"global_snapshot_for_scoped_run", subject, domain, global, nil},
+		{"scoped_snapshot_for_global_run", "", domain, scoped, nil},
+		{"wrong_subject", "Fixture-Owner", domain, scoped, nil},
+		{"wrong_domain", subject, "child." + domain, scoped, nil},
+		{"ptr_only", subject, "", scoped, nil},
+		{"missing_artifact", subject, domain, start(path, subject), nil},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			ctx := context.Background()
+			logger := &observationFixtureLogger{}
+			manager := &ScanManager{ctx: ctx, logger: logger, scribe: fixture.runtime, subjectID: fixture.owner}
+			target := Target{Type: DNSName, Value: fixture.hostname}
+			wantLookups := 1
+			if fixture.hostname == "" {
+				target = Target{Type: SingleIP, Value: ip}
+				wantLookups = 0
+			}
+			lookupCalls := 0
+			lookup := func(string) ([]net.IP, error) {
+				lookupCalls++
+				return []net.IP{net.ParseIP(ip)}, nil
+			}
+			manager.admittedScanPlan = admit(t, Template{EnabledScripts: []string{"scribe:" + id}}, manager.scribeResolver())
+			if !slices.Equal(manager.scribeSelection, []string{id}) || len(manager.scriptSelection) != 0 {
+				t.Fatalf("unexpected selection: NSE %v, Scribe %v", manager.scriptSelection, manager.scribeSelection)
+			}
+			worklist, err := manager.prepareScanTargetsWithLookup([]Target{target}, lookup)
+			if err != nil || !slices.Equal(worklist, []string{ip}) || lookupCalls != wantLookups {
+				t.Fatalf("target preparation = %v, %v with %d lookups", worklist, err, lookupCalls)
+			}
+			// The Nmap-supplied PTR alone cannot authorize a snapshot lookup.
+			host := sirius.Host{IP: ip, Hostname: domain}
+			manager.forHostPorts("").runScribePhase(ctx, ip, host, nil, nil, nil)
+			meta := logger.result
+			if lookupCalls != wantLookups || logger.scribeCalls != 1 || meta["completed"] != 1 || meta["tasks"] != 1 || meta["targets"] != 1 ||
+				meta["records"] != 0 || meta["failed"] != 0 || meta["skipped"] != 0 || meta["cancelled"] != 0 {
+				t.Fatalf("RDAP task summary = %v with %d lookups", meta, lookupCalls)
+			}
+			outputs, _ := meta["host_observations"].(map[string]any)
+			if fixture.observations == nil {
+				assertMeasuredHostObservation(t, outputs, id, nil)
+				return
+			}
+			want := observationFixtureData(int64(1), "observed", fixture.observations)
+			want["assessment"].(map[string]any)["source"] = "operator_saved_rdap_domain"
+			if !reflect.DeepEqual(outputs, map[string]any{id: want}) {
+				t.Fatalf("RDAP observations = %#v, want %#v", outputs, want)
+			}
+		})
+	}
+	t.Run("generic_host_input_ignored", func(t *testing.T) {
+		facts := scribe.HostFacts{IP: ip, Hostname: domain, HostInputs: map[string]any{
+			"rdap_domain": map[string]any{"registration_date": "2000-01-01T00:00:00Z"},
+		}}
+		for _, dates := range []map[string]any{nil, both} {
+			facts.RDAPDomainDates = dates
+			records, summary, err := scoped.runner.RunForHost(context.Background(), facts, scribe.Selection{IDs: []string{id}})
+			if err != nil || len(records) != 0 || summary.Completed != 1 {
+				t.Fatalf("RDAP run summary = %+v, records = %d, error = %v", summary, len(records), err)
+			}
+			if dates == nil {
+				assertMeasuredHostObservation(t, summary.HostObservations, id, nil)
+				continue
+			}
+			want := observationFixtureData(int64(1), "observed", dates)
+			want["assessment"].(map[string]any)["source"] = "operator_saved_rdap_domain"
+			if !reflect.DeepEqual(summary.HostObservations, map[string]any{id: want}) {
+				t.Fatalf("RDAP observations = %#v, want %#v", summary.HostObservations, want)
+			}
+		}
+	})
+}
+
+func runDNSSOATimerObservationProfile(t *testing.T, root string) {
+	t.Helper()
+	const id, zone, subject = "dns-check-zone", "fixture.example.", "fixture-owner"
+	const peer, otherIP = "192.0.2.53", "192.0.2.54"
+	const observedAt = "2026-12-11T12:34:56.123456789Z"
+	replyTime, err := time.Parse(time.RFC3339Nano, observedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const refresh, retry, expire = 3600, 179, 1209600
+	path := writeSOACaptureFixture(t, zone, peer, replyTime, refresh, retry, expire)
+	start := func(path, owner string) *scribeRuntime {
+		return startObservationRuntime(t, root, map[string]string{
+			"SIRIUS_DNS_SOA_PCAP": path, "SIRIUS_DNS_SOA_ZONE": zone, "SIRIUS_DNS_SOA_SUBJECT": owner,
+		})
+	}
+	global, scoped := start(path, ""), start(path, subject)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	assertOfflineModule(t, scoped, id, "host", "soa_timers")
+	assertObservations := func(t *testing.T, outputs map[string]any, observed bool) {
+		t.Helper()
+		if !observed {
+			assertMeasuredHostObservation(t, outputs, id, nil)
+			return
+		}
+		want := observationFixtureData(int64(1), "observed", map[string]any{
+			"refresh_seconds": int64(refresh), "retry_seconds": int64(retry), "expire_seconds": int64(expire),
+			"refresh_meets_legacy_advisory": true, "retry_meets_legacy_advisory": false,
+			"expire_meets_legacy_advisory": true, "observed_at": observedAt,
+		})
+		want["assessment"].(map[string]any)["source"] = "operator_saved_soa_pcap"
+		if !reflect.DeepEqual(outputs, map[string]any{id: want}) {
+			t.Fatalf("SOA observations = %#v, want %#v", outputs, want)
+		}
+	}
+	invalid := writeObservationFixture(t, "invalid.pcap", "invalid capture")
+	for _, fixture := range []struct {
+		name, owner, ip string
+		runtime         *scribeRuntime
+		observed        bool
+	}{
+		{"matching_scoped_snapshot", subject, peer, scoped, true},
+		{"matching_global_snapshot", "", peer, global, true},
+		{"global_snapshot_for_scoped_run", subject, peer, global, false},
+		{"scoped_snapshot_for_global_run", "", peer, scoped, false},
+		{"wrong_subject", "Fixture-Owner", peer, scoped, false},
+		{"wrong_peer_ip", subject, otherIP, scoped, false},
+		{"missing_capture", subject, peer, start(path, subject), false},
+		{"invalid_capture", subject, peer, start(invalid, subject), false},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			ctx := context.Background()
+			logger := &observationFixtureLogger{}
+			manager := &ScanManager{ctx: ctx, logger: logger, scribe: fixture.runtime, subjectID: fixture.owner}
+			manager.admittedScanPlan = admit(t, Template{EnabledScripts: []string{"scribe:" + id}}, manager.scribeResolver())
+			if !slices.Equal(manager.scribeSelection, []string{id}) || len(manager.scriptSelection) != 0 {
+				t.Fatalf("unexpected selection: NSE %v, Scribe %v", manager.scriptSelection, manager.scribeSelection)
+			}
+			lookup := func(hostname string) ([]net.IP, error) {
+				t.Fatalf("unexpected lookup for IP-only target: %s", hostname)
+				return nil, nil
+			}
+			worklist, err := manager.prepareScanTargetsWithLookup([]Target{
+				{Type: SingleIP, Value: peer},
+				{Type: SingleIP, Value: otherIP},
+			}, lookup)
+			if err != nil || !slices.Equal(worklist, []string{peer, otherIP}) {
+				t.Fatalf("target preparation = %v, %v", worklist, err)
+			}
+			// A stale Nmap peer address must never authorize a different scheduled IP.
+			manager.forHostPorts("").runScribePhase(ctx, fixture.ip, sirius.Host{IP: peer}, nil, nil, nil)
+			meta := logger.result
+			if logger.scribeCalls != 1 || meta["completed"] != 1 || meta["tasks"] != 1 || meta["targets"] != 1 ||
+				meta["records"] != 0 || meta["failed"] != 0 || meta["skipped"] != 0 || meta["cancelled"] != 0 {
+				t.Fatalf("SOA task summary = %v", meta)
+			}
+			outputs, _ := meta["host_observations"].(map[string]any)
+			assertObservations(t, outputs, fixture.observed)
+		})
+	}
+	t.Run("generic_host_input_ignored", func(t *testing.T) {
+		facts := scribe.HostFacts{IP: peer, HostInputs: map[string]any{
+			"soa_timers": map[string]any{
+				"refresh_seconds": int64(1), "retry_seconds": int64(2), "expire_seconds": int64(3),
+			},
+		}}
+		for _, observed := range []bool{false, true} {
+			if observed {
+				facts.SOATimers = map[string]any{
+					"refresh_seconds": int64(refresh), "retry_seconds": int64(retry), "expire_seconds": int64(expire),
+					"observed_at": observedAt,
+				}
+			}
+			records, summary, err := scoped.runner.RunForHost(context.Background(), facts, scribe.Selection{IDs: []string{id}})
+			if err != nil || len(records) != 0 || summary.Completed != 1 {
+				t.Fatalf("SOA run summary = %+v, records = %d, error = %v", summary, len(records), err)
+			}
+			assertObservations(t, summary.HostObservations, observed)
+		}
+	})
+}
+
+func writeSOACaptureFixture(t *testing.T, zone, peer string, replyTime time.Time, refresh, retry, expire uint32) string {
+	t.Helper()
+	query := new(dns.Msg)
+	query.SetQuestion(zone, dns.TypeSOA)
+	query.Id = 1
+	reply := new(dns.Msg)
+	reply.SetReply(query)
+	reply.Authoritative = true
+	reply.Answer = []dns.RR{&dns.SOA{
+		Hdr: dns.RR_Header{Name: zone, Rrtype: dns.TypeSOA, Class: dns.ClassINET, Ttl: 3600},
+		Ns:  "ns." + zone, Mbox: "hostmaster." + zone, Serial: 1,
+		Refresh: refresh, Retry: retry, Expire: expire, Minttl: 300,
+	}}
+
+	var capture bytes.Buffer
+	writer := pcapgo.NewWriterNanos(&capture)
+	if err := writer.WriteFileHeader(65535, layers.LinkTypeEthernet); err != nil {
+		t.Fatal(err)
+	}
+	const client = "198.51.100.1"
+	for _, packet := range []struct {
+		message          *dns.Msg
+		timestamp        time.Time
+		src, dst         string
+		srcPort, dstPort layers.UDPPort
+	}{
+		{query, replyTime.Add(-time.Second), client, peer, 20123, 53},
+		{reply, replyTime, peer, client, 53, 20123},
+	} {
+		payload, err := packet.message.Pack()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ethernet := &layers.Ethernet{
+			SrcMAC: net.HardwareAddr{2, 0, 0, 0, 0, 1}, DstMAC: net.HardwareAddr{2, 0, 0, 0, 0, 2},
+			EthernetType: layers.EthernetTypeIPv4,
+		}
+		ip := &layers.IPv4{
+			Version: 4, TTL: 64, Protocol: layers.IPProtocolUDP,
+			SrcIP: net.ParseIP(packet.src), DstIP: net.ParseIP(packet.dst),
+		}
+		udp := &layers.UDP{SrcPort: packet.srcPort, DstPort: packet.dstPort}
+		if err := udp.SetNetworkLayerForChecksum(ip); err != nil {
+			t.Fatal(err)
+		}
+		buffer := gopacket.NewSerializeBuffer()
+		if err := gopacket.SerializeLayers(buffer, gopacket.SerializeOptions{FixLengths: true, ComputeChecksums: true},
+			ethernet, ip, udp, gopacket.Payload(payload)); err != nil {
+			t.Fatal(err)
+		}
+		frame := buffer.Bytes()
+		info := gopacket.CaptureInfo{Timestamp: packet.timestamp, CaptureLength: len(frame), Length: len(frame)}
+		if err := writer.WritePacket(info, frame); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return writeObservationFixture(t, "soa.pcap", capture.String())
 }
 
 func runScanObservationProfile(t *testing.T, root string, runtime *scribeRuntime) {

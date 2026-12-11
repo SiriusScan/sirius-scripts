@@ -83,6 +83,32 @@
         ]
       }
     },
+    "broadcast-db2-discover": {
+      "id": "broadcast-db2-discover",
+      "path": "scribe/broadcast-db2-discover.lua",
+      "sha256": "a8de84d152d4c87db0575ff6cd488fab7cdafa4816244f19e59425cd0cec0ae7",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Measured DB2 DAS Release",
+      "description": "Reports the release from probe-derived DB2 DAS service evidence in saved Nmap XML for the scheduled host.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "db2_discovery"
+    },
+    "broadcast-xdmcp-discover": {
+      "id": "broadcast-xdmcp-discover",
+      "path": "scribe/broadcast-xdmcp-discover.lua",
+      "sha256": "6f1a96d0940b28db4fd97f38501ac13ac5cfd7ba9d59c4a91afbf358c58319c0",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Measured XDMCP Willingness",
+      "description": "Reports the explicit willing or unwilling response from probe-derived XDMCP service evidence in saved Nmap XML for the scheduled host.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "xdmcp_willingness"
+    },
     "couchdb-databases": {
       "id": "couchdb-databases",
       "path": "scribe/couchdb-databases.lua",
@@ -1139,6 +1165,32 @@
           "tcp"
         ]
       }
+    },
+    "dns-check-zone": {
+      "id": "dns-check-zone",
+      "path": "scribe/dns-check-zone.lua",
+      "sha256": "58c878d29551e297d284ec5e8fe9a5d8e443f9591d86bd37fcc6eb0dd7253aaf",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Saved DNS SOA Timers",
+      "description": "Reports apex SOA refresh, retry, and expire timers and legacy advisories from an operator-saved capture for the matched DNS peer.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "soa_timers"
+    },
+    "whois-domain": {
+      "id": "whois-domain",
+      "path": "scribe/whois-domain.lua",
+      "sha256": "0ea723ab2091215d762f2c51d44e5624293fbb2ef5feb7ea4a9353378e331e5f",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Saved RDAP Domain Dates",
+      "description": "Reports the available registration and registry expiration dates for the exact prepared hostname from an operator-configured local RDAP domain response.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "rdap_domain"
     },
     "whois-ip": {
       "id": "whois-ip",

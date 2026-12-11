@@ -75,8 +75,15 @@ The following opt-in modules run once per host with zero network capabilities. T
 | Module | Evidence and interpretation |
 | --- | --- |
 | [resolveall](resolveall.lua) | Counts other distinct IP addresses of the same family from the first supplied hostname associated with the host during normal Community target preparation. A sole address in that family reports zero. IP-only targets without a hostname measurement are inconclusive. |
+| [broadcast-xdmcp-discover](broadcast-xdmcp-discover.lua) | Reports an explicit willing or unwilling response from a probed XDMCP service on UDP port 177 in existing Nmap XML. The SDK input is `xdmcp_willingness.willing`. |
+| [broadcast-db2-discover](broadcast-db2-discover.lua) | Reports the release recorded by Nmap service detection for a DB2 DAS response on UDP port 523. The SDK input is `db2_discovery.release`. |
+| [dns-check-zone](dns-check-zone.lua) | Reports apex SOA refresh, retry, and expire timers, legacy advisory checks, and the response timestamp when available from a saved capture. |
 | [snmp-info](snmp-info.lua) | Reports the structured SNMPv3 `snmpEngineBoots` value from an eligible UDP port in existing Nmap XML. Zero is a valid value. The SDK accepts `snmp_engine_boots` input and the scanner parser supports saved XML. The normal Community Nmap invocation has no UDP scan option. Selecting the NSE script separately leaves this live observation without a UDP measurement. |
 | [targets-traceroute](targets-traceroute.lua) | Counts distinct responding intermediate IP addresses, excluding the destination and its aliases. The trace is complete when every hop through the destination replies. A direct trace reports zero intermediate addresses. The SDK accepts `trace_hops` input and the scanner parser supports saved XML. The normal Community Nmap invocation has no traceroute option, so live runs lack this measurement. |
+
+Stock Community does not perform UDP service detection. The XDMCP and DB2
+observations require pre-existing measurements or supplied Nmap XML. Each
+result describes one server. The modules perform no segment discovery.
 
 The opt-in [ip-geolocation-maxmind](ip-geolocation-maxmind.lua) host module reads
 country attribution for the literal target IP from an operator-supplied
@@ -93,6 +100,12 @@ See the [module notes](tests/ip-geolocation-maxmind/README.md).
 [whois-ip](whois-ip.lua) reports the registry and snapshot date for a literal IPv4 or IPv6 address uniquely covered by an allocated or assigned record in an operator-supplied RIR delegated statistics file. Set `SIRIUS_RIR_DELEGATED_FILE` before scanner startup. Missing or rejected snapshots and addresses without an eligible measurement yield an inconclusive result. The lookup is offline and omits IPs, prefixes and organizations. See the [module notes](tests/whois-ip/README.md).
 
 [hostmap-crtsh](hostmap-crtsh.lua) counts distinct strict subdomains in an operator's saved crt.sh JSON response. Before startup set `SIRIUS_CRTSH_FILE`, `SIRIUS_CRTSH_DOMAIN` to the exact DNS query domain, and `SIRIUS_CRTSH_SUBJECT` to the exact owner subject ID. An empty subject is global-only. Community supplies a count, including zero, only when the subject and the hostname recorded during target preparation match the snapshot. Missing, rejected, or mismatched inputs yield an inconclusive result. The lookup is offline and the payload omits names. Restart the scanner to load either replacement snapshot. See the [module notes](tests/hostmap-crtsh/README.md).
+
+[whois-domain](whois-domain.lua) reports registration and registry expiration dates available in an operator's saved RDAP domain object. Before startup set `SIRIUS_RDAP_DOMAIN_FILE` to the response path, `SIRIUS_RDAP_DOMAIN` to the exact domain, and `SIRIUS_RDAP_DOMAIN_SUBJECT` to the exact owner subject ID. An empty subject is global-only. Community uses the hostname recorded during target preparation. A matching snapshot can report either date independently. Missing or mismatched measurements are inconclusive. The lookup is offline and the result contains only the available dates. Restart the scanner to load a replacement.
+
+Select `scribe:dns-check-zone` explicitly. Before startup, set `SIRIUS_DNS_SOA_PCAP` to the saved capture path, `SIRIUS_DNS_SOA_ZONE` to the exact zone, and `SIRIUS_DNS_SOA_SUBJECT` to the exact owner subject ID. An empty subject applies only to global scans. The scheduled target IP must exactly match the captured DNS peer IP. Missing, rejected, or mismatched measurements yield an inconclusive result with empty observations. Restart the scanner to load a replacement capture or configuration.
+
+The scanner reads uncompressed classic PCAP v2.4 with Ethernet link type 1, up to 16 MiB and 65,536 frames. It requires a single unambiguous authoritative apex SOA exchange over unfragmented IPv4 UDP port 53. The module uses the saved evidence offline, with no live DNS queries or packet captures.
 
 The following opt-in scan modules publish once at Community network subscan completion under `scribe_observations` in network subscan metadata. They run offline with an `unknown` vulnerability verdict and zero findings.
 
