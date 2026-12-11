@@ -6,7 +6,7 @@
     "certificate-chain": {
       "id": "certificate-chain",
       "path": "scribe/certificate-chain.lua",
-      "sha256": "c4ff555decd208028e2b3b041f33f22aec39238711a554ec88163b30a3aba70b",
+      "sha256": "73eeeea89444cdb0458f942a39e3b3eb7eb92741a34d8e6d7d79c35e5b66e988",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "TLS Certificate Chain Observer",
@@ -99,13 +99,7 @@
           "min": 0,
           "max": 2147483647
         },
-        "known_shared_key_sha256": {
-          "type": "identifier"
-        },
-        "known_shared_key_revision": {
-          "type": "identifier"
-        },
-        "known_shared_key_source": {
+        "known_shared_key_record_id": {
           "type": "identifier"
         }
       }

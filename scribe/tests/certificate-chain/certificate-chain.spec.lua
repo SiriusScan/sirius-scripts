@@ -41,21 +41,16 @@ local ALLOWED_ARGS = {
   require_ordered_chain = true,
   forbid_extra_certificates = true,
   require_dns_san = true,
-  -- Community scalar profile args (single bounded typed fingerprint + revision/provenance)
+  -- Community scalar profile args (bounded typed policy references/fingerprints)
   blocked_leaf_spki_sha256 = true,
   blocked_leaf_spki_revision = true,
   distrusted_anchor_sha256 = true,
   distrusted_anchor_revision = true,
   distrusted_anchor_effective_after_unix = true,
-  known_shared_key_sha256 = true,
-  known_shared_key_revision = true,
-  known_shared_key_source = true,
-  -- CLI/SDK-only multi-entry list args
+  known_shared_key_record_id = true,
+  -- CLI/SDK-only multi-entry list args (mutually exclusive with scalar equivalents)
   distrusted_anchors = true,
   distrusted_anchors_revision = true,
-  known_shared_keys = true,
-  known_shared_keys_revision = true,
-  known_shared_keys_source = true,
   distrusted_spki_sha256 = true,
   distrusted_spki_revision = true,
 }
@@ -116,9 +111,9 @@ local function validate_distrusted_anchors(list)
         if math.type(v) ~= "integer" or v < 0 or v > 253402300799 then
           return false, "distrusted_anchors.effective_after_unix must be a valid Unix timestamp integer"
         end
-      elseif k == "rule_id" then
+      elseif k == "rule_id" or k == "list_revision" then
         if not is_valid_identifier(v) then
-          return false, "distrusted_anchors.rule_id must be a valid identifier"
+          return false, "distrusted_anchors." .. k .. " must be a valid identifier"
         end
       else
         return false, "unsupported field in distrusted_anchors rule"
@@ -209,14 +204,8 @@ local function validate_args(args)
       return false, "distrusted_anchor_effective_after_unix must be a valid Unix timestamp integer"
     end
   end
-  if args.known_shared_key_sha256 ~= nil and not is_hex64_digest(args.known_shared_key_sha256) then
-    return false, "known_shared_key_sha256 must be a 64-character lowercase hex SHA-256 digest"
-  end
-  if args.known_shared_key_revision ~= nil and not is_valid_identifier(args.known_shared_key_revision) then
-    return false, "known_shared_key_revision must be a valid identifier"
-  end
-  if args.known_shared_key_source ~= nil and not is_valid_identifier(args.known_shared_key_source) then
-    return false, "known_shared_key_source must be a valid identifier"
+  if args.known_shared_key_record_id ~= nil and not is_valid_identifier(args.known_shared_key_record_id) then
+    return false, "known_shared_key_record_id must be a valid identifier"
   end
   if args.distrusted_anchors ~= nil then
     local ok, err = validate_distrusted_anchors(args.distrusted_anchors)
@@ -225,22 +214,21 @@ local function validate_args(args)
   if args.distrusted_anchors_revision ~= nil and not is_valid_identifier(args.distrusted_anchors_revision) then
     return false, "distrusted_anchors_revision must be a valid identifier"
   end
-  if args.known_shared_keys ~= nil then
-    local ok, err = validate_digest_list(args.known_shared_keys, "known_shared_keys")
-    if not ok then return false, err end
-  end
-  if args.known_shared_keys_revision ~= nil and not is_valid_identifier(args.known_shared_keys_revision) then
-    return false, "known_shared_keys_revision must be a valid identifier"
-  end
-  if args.known_shared_keys_source ~= nil and not is_valid_identifier(args.known_shared_keys_source) then
-    return false, "known_shared_keys_source must be a valid identifier"
-  end
   if args.distrusted_spki_sha256 ~= nil then
     local ok, err = validate_digest_list(args.distrusted_spki_sha256, "distrusted_spki_sha256")
     if not ok then return false, err end
   end
   if args.distrusted_spki_revision ~= nil and not is_valid_identifier(args.distrusted_spki_revision) then
     return false, "distrusted_spki_revision must be a valid identifier"
+  end
+  -- Reject conflicting scalar and list policy inputs to prevent cross-attribution.
+  if (args.distrusted_anchor_sha256 ~= nil or args.distrusted_anchor_revision ~= nil or args.distrusted_anchor_effective_after_unix ~= nil)
+    and (args.distrusted_anchors ~= nil or args.distrusted_anchors_revision ~= nil) then
+    return false, "cannot combine scalar distrusted_anchor_* args with distrusted_anchors list"
+  end
+  if (args.blocked_leaf_spki_sha256 ~= nil or args.blocked_leaf_spki_revision ~= nil)
+    and (args.distrusted_spki_sha256 ~= nil or args.distrusted_spki_revision ~= nil) then
+    return false, "cannot combine scalar blocked_leaf_spki_* args with distrusted_spki_* list"
   end
   return true
 end
@@ -277,7 +265,7 @@ local function observe(ctx)
   local args = ctx.args
   local cap_opts = {}
   local has_opts = false
-  for _, key in ipairs({ "sni", "expected_name", "trust_store_id", "trust_store_mode", "trust_anchors_pem" }) do
+  for _, key in ipairs({ "sni", "expected_name", "trust_store_id", "trust_store_mode", "trust_anchors_pem", "known_shared_key_record_id" }) do
     if args[key] ~= nil then
       cap_opts[key] = args[key]
       has_opts = true
@@ -493,68 +481,124 @@ local function observe(ctx)
   end
 
   -- 9. SCRIBE-CERTIFICATE-CHAIN-DISTRUSTED-ANCHOR
-  -- Accepts either Community scalar profile args (distrusted_anchor_sha256 +
-  -- distrusted_anchor_revision) or CLI/SDK list (distrusted_anchors + revision).
+  -- Require verified path(s) (withholding affirmative when an alternate valid
+  -- non-distrusted path exists) or an unambiguously established cryptographic
+  -- presented issuer path. Unrelated extra CAs appended to the chain never match.
+  -- Each rule preserves its own revision and effective_after_unix timestamp.
   local anchor_rules = {}
-  local anchor_revision = nil
   if args.distrusted_anchor_sha256 ~= nil and args.distrusted_anchor_revision ~= nil then
     anchor_rules[#anchor_rules + 1] = {
       sha256 = args.distrusted_anchor_sha256,
       spki_sha256 = args.distrusted_anchor_sha256,
       effective_after_unix = args.distrusted_anchor_effective_after_unix,
+      list_revision = args.distrusted_anchor_revision,
     }
-    anchor_revision = args.distrusted_anchor_revision
-  end
-  if args.distrusted_anchors ~= nil and args.distrusted_anchors_revision ~= nil then
+  elseif args.distrusted_anchors ~= nil then
     for _, rule in ipairs(args.distrusted_anchors) do
-      anchor_rules[#anchor_rules + 1] = rule
+      local rev = rule.list_revision or args.distrusted_anchors_revision
+      if rev ~= nil then
+        anchor_rules[#anchor_rules + 1] = {
+          sha256 = rule.sha256,
+          spki_sha256 = rule.spki_sha256,
+          effective_after_unix = rule.effective_after_unix,
+          rule_id = rule.rule_id,
+          list_revision = rev,
+        }
+      end
     end
-    anchor_revision = anchor_revision or args.distrusted_anchors_revision
   end
-  if #anchor_rules == 0 or anchor_revision == nil then
-    mark_unknown("distrusted-anchor")
-  else
-    local matched_pos, matched_digest, matched_rule_id
+
+  local distrusted_anchor_status = "unconfigured"
+  local function match_issuer_list(issuers)
     for _, rule in ipairs(anchor_rules) do
       local applicable = rule.effective_after_unix == nil or now >= rule.effective_after_unix
       if applicable then
-        if view.trust.verified_anchor_sha256 ~= "" and rule.sha256 == view.trust.verified_anchor_sha256 then
-          matched_pos, matched_digest, matched_rule_id = view.chain_length, rule.sha256, rule.rule_id
-          break
-        end
-        if view.trust.verified_anchor_spki_sha256 ~= "" and rule.spki_sha256 == view.trust.verified_anchor_spki_sha256 then
-          matched_pos, matched_digest, matched_rule_id = view.chain_length, rule.spki_sha256, rule.rule_id
-          break
-        end
-        for i = 1, cert_count do
-          local cert = view.certificate(i)
-          if cert and (cert.chain_position > 0 or cert.self_signed) then
-            if rule.sha256 ~= nil and cert.sha256 == rule.sha256 then
-              matched_pos, matched_digest, matched_rule_id = cert.chain_position, rule.sha256, rule.rule_id
-              break
-            end
-            if rule.spki_sha256 ~= nil and cert.spki_sha256 == rule.spki_sha256 then
-              matched_pos, matched_digest, matched_rule_id = cert.chain_position, rule.spki_sha256, rule.rule_id
-              break
-            end
+        for _, member in ipairs(issuers) do
+          if rule.sha256 ~= nil and member.sha256 == rule.sha256 then
+            return { pos = member.chain_position, digest = rule.sha256, rule = rule }
+          end
+          if rule.spki_sha256 ~= nil and member.spki_sha256 == rule.spki_sha256 then
+            return { pos = member.chain_position, digest = rule.spki_sha256, rule = rule }
           end
         end
-        if matched_digest ~= nil then break end
       end
     end
-    if matched_digest ~= nil then
-      local meta = build_base_meta(view, leaf, matched_pos, "observed")
-      meta.list_revision = anchor_revision
-      meta.matched_digest = matched_digest
-      if matched_rule_id then meta.rule_id = matched_rule_id end
+    return nil
+  end
+
+  if #anchor_rules == 0 then
+    mark_unknown("distrusted-anchor")
+  elseif view.trust.path_trusted and #view.trust.verified_paths > 0 then
+    -- Check EVERY verified path; if any alternate verified path avoids distrusted CAs,
+    -- withhold affirmative attribution.
+    local first_hit = nil
+    local all_paths_distrusted = true
+    local any_path_distrusted = false
+    for _, vpath in ipairs(view.trust.verified_paths) do
+      local hit = match_issuer_list(vpath.issuers)
+      if hit then
+        any_path_distrusted = true
+        if not first_hit then first_hit = hit end
+      else
+        all_paths_distrusted = false
+      end
+    end
+    if all_paths_distrusted and first_hit then
+      distrusted_anchor_status = "matched"
+      local meta = build_base_meta(view, leaf, first_hit.pos, "observed")
+      meta.list_revision = first_hit.rule.list_revision
+      meta.matched_digest = first_hit.digest
+      meta.path_basis = "verified_path"
+      if first_hit.rule.effective_after_unix ~= nil then
+        meta.effective_after_unix = first_hit.rule.effective_after_unix
+      end
+      if first_hit.rule.rule_id ~= nil then
+        meta.rule_id = first_hit.rule.rule_id
+      end
       add_finding(
         "distrusted-anchor",
         "Certificate path terminates at an explicitly distrusted CA",
         "high",
-        "Issuer or anchor fingerprint matched an applicable dated distrust rule.",
+        "Verified certification path terminates at or chains through an explicitly distrusted CA.",
         { "https://www.rfc-editor.org/rfc/rfc5280.html" },
         meta
       )
+    elseif any_path_distrusted then
+      distrusted_anchor_status = "alternate_valid_path"
+      mark_unknown("distrusted-anchor")
+    else
+      distrusted_anchor_status = "not_matched"
+    end
+  elseif view.trust.presented_path_ambiguous then
+    distrusted_anchor_status = "path_ambiguous"
+    mark_unknown("distrusted-anchor")
+  elseif #view.trust.presented_issuer_path == 0 then
+    distrusted_anchor_status = "issuer_unestablished"
+    mark_unknown("distrusted-anchor")
+  else
+    local hit = match_issuer_list(view.trust.presented_issuer_path)
+    if hit then
+      distrusted_anchor_status = "matched"
+      local meta = build_base_meta(view, leaf, hit.pos, "observed")
+      meta.list_revision = hit.rule.list_revision
+      meta.matched_digest = hit.digest
+      meta.path_basis = "presented_issuer_path"
+      if hit.rule.effective_after_unix ~= nil then
+        meta.effective_after_unix = hit.rule.effective_after_unix
+      end
+      if hit.rule.rule_id ~= nil then
+        meta.rule_id = hit.rule.rule_id
+      end
+      add_finding(
+        "distrusted-anchor",
+        "Certificate path terminates at an explicitly distrusted CA",
+        "high",
+        "Cryptographically established presented issuer path matches an applicable dated distrust rule.",
+        { "https://www.rfc-editor.org/rfc/rfc5280.html" },
+        meta
+      )
+    else
+      distrusted_anchor_status = "not_matched"
     end
   end
 
@@ -575,17 +619,21 @@ local function observe(ctx)
     )
   end
 
-  -- 11. CVE-2017-15361 (ROCA RSA modulus fingerprint prerequisite)
+  -- 11. CVE-2017-15361 (ROCA RSA modulus residue-fingerprint prerequisite -> per-finding review)
+  -- Reports only an offline public-key residue prerequisite; maps to zero-risk
+  -- SIRIUS-REVIEW-CVE-2017-15361 under app-scanner#36 even alongside confirmed findings.
   for i = 1, cert_count do
     local cert = view.certificate(i)
     if cert and cert.roca_vulnerable then
       local meta = build_base_meta(view, leaf, cert.chain_position, "prerequisite")
+      meta.review = true
+      meta.related_cve = "CVE-2017-15361"
       meta.rsa_bits = cert.key_bits
       add_finding(
-        "CVE-2017-15361",
+        "review-cve-2017-15361",
         "Certificate RSA public key exhibits the ROCA fingerprint",
-        "medium",
-        "Offline modulus check matched the published CVE-2017-15361 (ROCA) residue fingerprint.",
+        "info",
+        "Offline modulus check matched the published CVE-2017-15361 (ROCA) residue fingerprint prerequisite.",
         { "https://crocs.fi.muni.cz/public/papers/rsa_ccs17" },
         meta
       )
@@ -593,53 +641,28 @@ local function observe(ctx)
     end
   end
 
-  -- 12. SCRIBE-CERTIFICATE-CHAIN-KNOWN-SHARED-KEY
-  -- A configured key match alone does not prove vendor default provenance; an
-  -- explicit trusted provenance source identifier is required alongside the
-  -- fingerprint(s) and list revision (scalar profile or CLI/SDK list).
-  local shared_key_set = {}
-  local shared_key_revision = nil
-  local shared_key_source = nil
-  if args.known_shared_key_sha256 ~= nil
-    and args.known_shared_key_revision ~= nil
-    and args.known_shared_key_source ~= nil then
-    shared_key_set[args.known_shared_key_sha256] = true
-    shared_key_revision = args.known_shared_key_revision
-    shared_key_source = args.known_shared_key_source
-  end
-  if args.known_shared_keys ~= nil
-    and args.known_shared_keys_revision ~= nil
-    and args.known_shared_keys_source ~= nil then
-    for i = 1, #args.known_shared_keys do
-      shared_key_set[args.known_shared_keys[i]] = true
-    end
-    shared_key_revision = shared_key_revision or args.known_shared_keys_revision
-    shared_key_source = shared_key_source or args.known_shared_keys_source
-  end
-  if next(shared_key_set) == nil or shared_key_revision == nil or shared_key_source == nil then
+  -- 12. SCRIBE-CERTIFICATE-CHAIN-KNOWN-SHARED-KEY (evidence-limited without curated host records)
+  -- Evaluated strictly by the host tlscap library against host-owned trusted
+  -- SharedKeyRecord entries and ONLY for the presented leaf (chain_position = 0).
+  -- Callers cannot invent provenance labels or inject untrusted digests.
+  local ksk = view.known_shared_key
+  if not ksk.evaluated then
     mark_unknown("known-shared-key")
-  else
-    for i = 1, cert_count do
-      local cert = view.certificate(i)
-      if cert then
-        local hit = shared_key_set[cert.sha256] and cert.sha256 or (shared_key_set[cert.spki_sha256] and cert.spki_sha256 or nil)
-        if hit then
-          local meta = build_base_meta(view, leaf, cert.chain_position, "observed")
-          meta.list_revision = shared_key_revision
-          meta.provenance_source = shared_key_source
-          meta.matched_digest = hit
-          add_finding(
-            "known-shared-key",
-            "Vendor default TLS certificate has a publicly documented shared key",
-            "high",
-            "Presented certificate or SPKI digest matched vendor-confirmed compromised-key record from '" .. shared_key_source .. "'.",
-            { "https://www.rfc-editor.org/rfc/rfc5280.html" },
-            meta
-          )
-          break
-        end
-      end
-    end
+  elseif ksk.matched then
+    local meta = build_base_meta(view, leaf, 0, "observed")
+    meta.record_id = ksk.record_id
+    meta.provenance_source = ksk.provenance_source
+    meta.list_revision = ksk.list_revision
+    meta.matched_digest = ksk.matched_digest
+    meta.match_target = ksk.match_target
+    add_finding(
+      "known-shared-key",
+      "Vendor default TLS certificate has a publicly documented shared key",
+      "high",
+      "Presented leaf matched host-trusted vendor compromised-key record '" .. ksk.record_id .. "' (" .. ksk.provenance_source .. ").",
+      { "https://www.rfc-editor.org/rfc/rfc5280.html" },
+      meta
+    )
   end
 
   -- 13. SCRIBE-CERTIFICATE-CHAIN-EMBEDDED-NUL
@@ -799,19 +822,17 @@ local function observe(ctx)
   end
 
   -- 21. SCRIBE-CERTIFICATE-CHAIN-LEAF-DISTRUSTED-SPKI (policy)
-  -- Supports both Community scalar profile args (blocked_leaf_spki_sha256 +
-  -- blocked_leaf_spki_revision) and CLI/SDK multi-entry list.
+  -- Scalar and list inputs are mutually exclusive (enforced in validate_args).
   local spki_set = {}
   local spki_revision = nil
   if args.blocked_leaf_spki_sha256 ~= nil and args.blocked_leaf_spki_revision ~= nil then
     spki_set[args.blocked_leaf_spki_sha256] = true
     spki_revision = args.blocked_leaf_spki_revision
-  end
-  if args.distrusted_spki_sha256 ~= nil and args.distrusted_spki_revision ~= nil then
+  elseif args.distrusted_spki_sha256 ~= nil and args.distrusted_spki_revision ~= nil then
     for i = 1, #args.distrusted_spki_sha256 do
       spki_set[args.distrusted_spki_sha256[i]] = true
     end
-    spki_revision = spki_revision or args.distrusted_spki_revision
+    spki_revision = args.distrusted_spki_revision
   end
   if not has_policy_scope or next(spki_set) == nil or spki_revision == nil then
     mark_unknown("leaf-distrusted-spki")
@@ -855,6 +876,8 @@ local function observe(ctx)
     trust_evaluated = view.trust.evaluated,
     name_evaluated = view.name_check.evaluated,
     ocsp_staple_status = view.ocsp.staple_status,
+    known_shared_key_status = ksk.status,
+    distrusted_anchor_status = distrusted_anchor_status,
     unknown_condition_count = #unknown_conditions,
   }
   if #unknown_conditions > 0 then
@@ -868,7 +891,16 @@ local function observe(ctx)
     basis = "Completed one live TLS handshake and inspected the presented X.509 chain.",
   }
 
-  if #findings > 0 then
+  local has_confirmed_finding = false
+  for i = 1, #findings do
+    local meta = findings[i].metadata
+    if not (type(meta) == "table" and meta.review == true) then
+      has_confirmed_finding = true
+      break
+    end
+  end
+
+  if has_confirmed_finding then
     return {
       identity = observed_identity,
       assessment = {
@@ -877,6 +909,24 @@ local function observe(ctx)
         confidence = "high",
         summary = "One or more certificate-chain conditions matched on the live presented chain.",
         observations = observations,
+      },
+      findings = findings,
+    }
+  end
+
+  if #findings > 0 then
+    return {
+      identity = observed_identity,
+      assessment = {
+        verdict = "unknown",
+        outcome = "observed",
+        confidence = "high",
+        summary = "Only prerequisite review signals matched; no confirmed vulnerability verdict asserted.",
+        observations = observations,
+      },
+      reason = {
+        code = "review_signal_only",
+        detail = "Prerequisite review signal recorded without asserting a confirmed vulnerability verdict.",
       },
       findings = findings,
     }
