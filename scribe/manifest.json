@@ -1107,6 +1107,44 @@
           "tcp"
         ]
       }
+    },
+    "zimbra-connect-release": {
+      "id": "zimbra-connect-release",
+      "path": "scribe/zimbra-connect-release.lua",
+      "sha256": "b1ada928c82f877808b0e4b009d0552d56f1e6287d987b3daf1f75a1b06855e8",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Zimbra Collaboration and Adobe Connect Release Review",
+      "description": "Evaluates a single unauthenticated HTTP GET for corroborated Zimbra Collaboration release/patch labels or Adobe Connect XML common-info version metadata against audited affected-release review ranges without sending exploit payloads.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "product": {
+          "type": "enum",
+          "values": [
+            "zimbra",
+            "adobe_connect"
+          ]
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
