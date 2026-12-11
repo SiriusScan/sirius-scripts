@@ -398,6 +398,8 @@ func TestEmailDomainPolicySavedProfileRegression(t *testing.T) {
 	}{
 		{"forged dmarc_records", `{"mail_domain":"example.test","dmarc_records":"v=DMARC1; p=none"}`, "undeclared policy argument"},
 		{"forged dkim_key_bits", `{"mail_domain":"example.test","dkim_selector":"s1","dkim_key_bits":512}`, "undeclared policy argument"},
+		{"forged mta_sts_policy", `{"mail_domain":"example.test","policy_id":"p","vantage_class":"loopback","mta_sts_policy":"version: STSv1"}`, "undeclared policy argument"},
+		{"forged mta_sts_txt", `{"mail_domain":"example.test","policy_id":"p","vantage_class":"loopback","mta_sts_txt":"v=STSv1; id=1"}`, "undeclared policy argument"},
 		{"invalid mail_domain trailing dot", `{"mail_domain":"example.test.","policy_id":"p","vantage_class":"loopback","require_spf":true}`, "invalid value"},
 		{"invalid dkim_selector spaces", `{"mail_domain":"example.test","dkim_selector":"bad selector"}`, "invalid value"},
 		{"non-boolean require_dmarc_enforcement", `{"mail_domain":"example.test","policy_id":"p","vantage_class":"loopback","require_dmarc_enforcement":"yes"}`, "invalid value"},

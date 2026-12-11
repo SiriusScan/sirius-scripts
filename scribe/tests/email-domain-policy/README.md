@@ -44,8 +44,13 @@ ancestry) return `unknown` with zero findings. Raw TXT values, `p=` base64 key
 blobs, `n=` notes, `rua`/`ruf` URIs, and MX exchange hostnames are omitted from
 output and mapped vulnerability records.
 
-Deferred catalog rows outside this slice: `DMARC-ABSENT`, `MTA-STS-INVALID`,
-`MTA-STS-TESTING`, and `DANE-BOGUS`.
+Deferred catalog rows outside this slice:
+
+- `SCRIBE-EMAIL-DOMAIN-POLICY-MTA-STS-INVALID` (rank 81) and `SCRIBE-EMAIL-DOMAIN-POLICY-MTA-STS-TESTING` (rank 82) remain **inconclusive (`unknown`)** under RFC 8461 and the current single-endpoint Scribe/Community evidence contract:
+  1. Both catalog predicates require **two distinct live protocol origins in the same invocation**: the authoritative DNS TXT advertisement (`_mta-sts.<mail_domain> IN TXT` `v=STSv1; id=...`, RFC 8461 §3.1/§3.3/§4.1/§5.1) **and** the authenticated HTTPS policy document (`https://mta-sts.<mail_domain>/.well-known/mta-sts.txt`, RFC 8461 §3.2/§3.3). Operator scope or caller-supplied policy text cannot substitute for a live declaration.
+  2. Each Scribe task is strictly confined to a single `(IP, Port, Protocol, TLS)` target: a plaintext DNS target cannot dial `mta-sts.<mail_domain>:443` without out-of-scope network access and third-party DNS resolution, and an HTTPS target cannot query `_mta-sts.<mail_domain> IN TXT` without out-of-scope DNS access or a third-party resolver.
+  3. Community `app-scanner`'s `HTTPClient` (`internal/scribe/capabilities.go`) uses `InsecureSkipVerify: true` (`tls.verified = false`), so it does not authenticate HTTPS server certificates against a trust store as required by RFC 8461 §3.3.
+- `DMARC-ABSENT` (requires ancestor / organizational-domain / PSL discovery beyond exact-domain authoritative scope) and `DANE-BOGUS` (requires DNSSEC-validated TLSA + SMTP TLS chain correlation).
 
 ## Verification
 

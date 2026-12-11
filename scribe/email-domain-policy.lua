@@ -1397,6 +1397,8 @@ return {
                 spf_absent = "unknown",
                 dmarc_monitor = "unknown",
                 dkim_short = "unknown",
+                mta_sts_invalid = "unknown",
+                mta_sts_testing = "unknown",
                 mx_null_conflict = "unknown",
               },
             },
@@ -1436,6 +1438,8 @@ return {
       spf_absent = "unknown",
       dmarc_monitor = "unknown",
       dkim_short = "unknown",
+      mta_sts_invalid = "unknown",
+      mta_sts_testing = "unknown",
       mx_null_conflict = "unknown",
     }
     local spf_obs, mx_obs, dmarc_obs, dkim_obs = nil, nil, nil, nil

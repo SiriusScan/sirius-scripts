@@ -12,9 +12,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	sdk "github.com/SiriusScan/scribe"
@@ -894,15 +897,19 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 				ip, port, counter = startLoopbackUDPDNS(t, handler)
 			}
 			args := map[string]any{
-				"spf_records":   []any{"v=spf1 +all", "v=spf1 -all"},
-				"dmarc_records": []any{"v=DMARC1; p=none"},
-				"dkim_records":  []any{"v=DKIM1; k=rsa; p=" + rsa512},
-				"dkim_key_bits": 512,
-				"mx_records":    []any{"0 .", "10 " + mxSentinel},
-				"dns_response":  map[string]any{"authoritative": true, "rcode": "NOERROR"},
-				"raw_evidence":  sentinel,
-				"records":       []any{sentinel},
-				"findings":      []any{map[string]any{"id": "forged"}},
+				"spf_records":       []any{"v=spf1 +all", "v=spf1 -all"},
+				"dmarc_records":     []any{"v=DMARC1; p=none"},
+				"dkim_records":      []any{"v=DKIM1; k=rsa; p=" + rsa512},
+				"dkim_key_bits":     512,
+				"mx_records":        []any{"0 .", "10 " + mxSentinel},
+				"mta_sts_txt":       "v=STSv1; id=20261211T000000",
+				"mta_sts_policy":    "version: STSv1\nmode: testing\nmx: " + mxSentinel + "\nmax_age: 86400\n",
+				"mta_sts_mode":      "testing",
+				"mta_sts_advertised": true,
+				"dns_response":      map[string]any{"authoritative": true, "rcode": "NOERROR"},
+				"raw_evidence":      sentinel,
+				"records":           []any{sentinel},
+				"findings":          []any{map[string]any{"id": "forged"}},
 			}
 			if !tc.noBasePolicy {
 				for k, v := range basePolicy {
@@ -1032,6 +1039,83 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 		}
 		if result.Status != sdk.Skipped || hits.Load() != 0 {
 			t.Fatalf("expected skipped with 0 queries, got status=%s hits=%d", result.Status, hits.Load())
+		}
+	})
+
+	t.Run("MTA-STS ranks 81 and 82 remain inconclusive on single-endpoint HTTPS or DNS controls", func(t *testing.T) {
+		// Control 1: Loopback HTTPS policy server serving /.well-known/mta-sts.txt with
+		// mode: testing cannot supply a live _mta-sts.<domain> TXT advertisement in the same
+		// single-endpoint invocation and must not emit MTA-STS-TESTING or MTA-STS-INVALID.
+		var httpsHits atomic.Int32
+		stsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			httpsHits.Add(1)
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte("version: STSv1\nmode: testing\nmx: mail.example.test\nmax_age: 86400\n"))
+		}))
+		defer stsServer.Close()
+		stsIP, stsPort := endpoint(t, stsServer)
+		stsTask := sdk.Task{
+			Target: sdk.Target{IP: stsIP, Host: "mta-sts.example.test", Port: stsPort, Protocol: "tcp", State: "open", TLS: true},
+			Script: sdk.Script{
+				ID: id, Dialect: sdk.Sirius, Source: module.Source,
+				Args: map[string]any{
+					"mail_domain":        "example.test",
+					"policy_id":          "mail-domain-baseline",
+					"vantage_class":      "loopback",
+					"mta_sts_txt":        "v=STSv1; id=20261211T000000",
+					"mta_sts_advertised": true,
+				},
+			},
+			Capabilities: module.Capabilities,
+		}
+		var stsRes sdk.Result
+		if err := runner.engine.Run(ctx, []sdk.Task{stsTask}, func(out sdk.Result) error {
+			stsRes = out
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if stsRes.Status != sdk.Skipped || httpsHits.Load() != 0 || len(MapResult(module, stsRes)) != 0 {
+			t.Fatalf("HTTPS control must stay skipped/inconclusive with 0 requests and 0 findings: status=%s hits=%d", stsRes.Status, httpsHits.Load())
+		}
+
+		// Control 2: Authoritative DNS server cannot fetch the authenticated HTTPS policy
+		// document within single-endpoint confinement; both MTA-STS conditions stay unknown
+		// and zero _mta-sts queries or MTA-STS findings are produced.
+		ip, port, dnsHits := startLoopbackUDPDNS(t, func(req dnsmessage.Message, _ []byte) []byte {
+			qname := strings.ToLower(req.Questions[0].Name.String())
+			if strings.HasPrefix(qname, "_mta-sts.") {
+				t.Errorf("unexpected _mta-sts query when HTTPS policy fetch is out of single-endpoint scope: %s", qname)
+			}
+			return buildAnswer(t, req, "example.test", "", dnsFixture{authoritative: true, soaOwner: "example.test."})
+		})
+		dnsTask := sdk.Task{
+			Target: sdk.Target{IP: ip, Host: "ns1.fixture.invalid", Port: port, Protocol: "udp", State: "open", Service: "dns"},
+			Script: sdk.Script{
+				ID: id, Dialect: sdk.Sirius, Source: module.Source,
+				Args: map[string]any{
+					"mail_domain":    "example.test",
+					"policy_id":      "mail-domain-baseline",
+					"vantage_class":  "loopback",
+					"mta_sts_policy": "version: STSv1\nmode: testing\n",
+				},
+			},
+			Capabilities: module.Capabilities,
+		}
+		var dnsRes sdk.Result
+		if err := runner.engine.Run(ctx, []sdk.Task{dnsTask}, func(out sdk.Result) error {
+			dnsRes = out
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if dnsRes.Status != sdk.Completed || dnsHits.Load() != 2 || len(MapResult(module, dnsRes)) != 0 {
+			t.Fatalf("DNS control unexpected result: status=%s hits=%d findings=%d", dnsRes.Status, dnsHits.Load(), len(dnsRes.Output.Findings))
+		}
+		data := dnsRes.Output.Data.(map[string]any)
+		conds := data["assessment"].(map[string]any)["observations"].(map[string]any)["conditions"].(map[string]any)
+		if conds["mta_sts_invalid"] != "unknown" || conds["mta_sts_testing"] != "unknown" {
+			t.Fatalf("expected mta_sts_invalid and mta_sts_testing unknown, got %#v", conds)
 		}
 	})
 }

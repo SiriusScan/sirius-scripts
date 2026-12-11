@@ -50,7 +50,7 @@
     "email-domain-policy": {
       "id": "email-domain-policy",
       "path": "scribe/email-domain-policy.lua",
-      "sha256": "4621bad1f6c8d9d7b0106abffa871975815a05c51ed3c25ef4669cbd713b92cc",
+      "sha256": "0688cef3d7387964b8be0c227eca19b69b9bfbaeba158d4962bcab6fae21e517",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Email Domain Policy",
