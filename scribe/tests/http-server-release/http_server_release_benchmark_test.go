@@ -63,3 +63,49 @@ func BenchmarkHttpServerReleaseApache(b *testing.B) {
 		})
 	}
 }
+
+func TestNGINXSupportSnapshot(t *testing.T) {
+	source, err := os.ReadFile(os.Getenv("SCRIBE_MODULE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		header, observedAt, reason, outcome, tier string
+		findings                                  int
+	}{
+		{"nginx/1.30.0", "2026-12-11T23:59:59Z", "active_upstream_branch_supported", "not_matched", "active_stable", 0},
+		{"nginx/1.30.0", "2026-12-12T00:00:00Z", "support_calendar_outdated", "inconclusive", "unknown", 0},
+		{"nginx/1.31.0", "2027-12-11T12:00:00Z", "support_calendar_outdated", "inconclusive", "unknown", 0},
+		{"nginx/1.28.3", "2027-12-11T12:00:00Z", "upstream_eol_observed", "matched", "historical_stable_eol", 1},
+	} {
+		t.Run(tc.header+"_"+tc.observedAt, func(t *testing.T) {
+			head := func(context.Context, scribe.Target, []any) (any, error) {
+				return map[string]any{
+					"status": int64(200), "headers": map[string]any{"server": []any{tc.header}},
+					"observed_at": tc.observedAt,
+				}, nil
+			}
+			r, err := lua54.NewNative(lua54.Options{Functions: map[string]scribe.Function{"http.head": head}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := scribe.Task{
+				Script:       scribe.Script{ID: "http-server-release", Dialect: scribe.Sirius, Source: source},
+				Target:       scribe.Target{Host: "localhost", Port: 80, Protocol: "tcp", State: "open"},
+				Capabilities: []string{"http.head"},
+			}
+			out, err := r.Execute(t.Context(), task)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, _ := out.Data.(map[string]any)
+			reason, _ := data["reason"].(map[string]any)
+			assessment, _ := data["assessment"].(map[string]any)
+			obs, _ := assessment["observations"].(map[string]any)
+			if reason["code"] != tc.reason || assessment["outcome"] != tc.outcome || obs["support_tier"] != tc.tier || len(out.Findings) != tc.findings {
+				t.Fatalf("got reason %v, outcome %v, tier %v, findings %d; want %s, %s, %s, %d",
+					reason["code"], assessment["outcome"], obs["support_tier"], len(out.Findings), tc.reason, tc.outcome, tc.tier, tc.findings)
+			}
+		})
+	}
+}

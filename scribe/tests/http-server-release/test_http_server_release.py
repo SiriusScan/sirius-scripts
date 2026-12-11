@@ -513,9 +513,16 @@ class TestHttpServerReleaseApache(unittest.TestCase):
                 self.assertEqual(srv.requests, [("HEAD", "/")])
                 self.assertEqual(rec["verdict"], "unknown")
                 data = rec["output"]["data"]
-                self.assertEqual(data["assessment"]["outcome"], "not_matched")
-                self.assertEqual(data["reason"]["code"], "active_upstream_branch_supported")
-                self.assertEqual(data["assessment"]["observations"]["support_tier"], want_tier)
+                obs = data["assessment"]["observations"]
+                self.assertEqual(obs["support_calendar_checked_through"], "2026-12-11")
+                if obs["evaluated_at"][:10] > obs["support_calendar_checked_through"]:
+                    self.assertEqual(data["assessment"]["outcome"], "inconclusive")
+                    self.assertEqual(data["reason"]["code"], "support_calendar_outdated")
+                    self.assertEqual(obs["support_tier"], "unknown")
+                else:
+                    self.assertEqual(data["assessment"]["outcome"], "not_matched")
+                    self.assertEqual(data["reason"]["code"], "active_upstream_branch_supported")
+                    self.assertEqual(obs["support_tier"], want_tier)
                 self.assertEqual(rec["output"].get("findings") or [], [])
 
     def test_12_nginx_edge_cases_plus_distro_ambiguous_and_unverified_emit_zero_findings(self) -> None:

@@ -1648,6 +1648,7 @@ local APACHE_EOL_DATES = {
 --     on active branches are NOT EOL.
 --   - Pre-1.0 branches (0.x) and future/unlisted branches have no dated policy
 --     in this snapshot and return unknown.
+local NGINX_SUPPORT_CHECKED_THROUGH = "2026-12-11"
 local NGINX_OSS_BRANCHES = {
   ["1.31"] = { tier = "active_mainline", max_patch = 11, end_of_support_date = nil, published = " 0:2026-05-13 1:2026-05-22 2:2026-06-17 3:2026-07-15 4:2026-08-19 5:2026-09-02 6:2026-09-15 7:2026-10-14 8:2026-10-21 9:2026-11-18 10:2026-11-23 11:2026-12-09 " },
   ["1.30"] = { tier = "active_stable", max_patch = 9, end_of_support_date = nil, published = " 0:2026-04-14 1:2026-05-13 2:2026-05-22 3:2026-06-17 4:2026-07-15 5:2026-09-15 6:2026-10-14 7:2026-11-18 8:2026-11-23 9:2026-12-09 " },
@@ -2553,6 +2554,7 @@ local function observe_nginx(parsed, res, service_name, path, method)
     branch_class = batch.release.branch_class or "unknown",
     source_kind = "http_server_header",
     matcher_engine = engine_used,
+    support_calendar_checked_through = NGINX_SUPPORT_CHECKED_THROUGH,
     rules_evaluated = #batch.results,
     backport_risk = false,
     deployment_source = "unknown",
@@ -2585,7 +2587,7 @@ local function observe_nginx(parsed, res, service_name, path, method)
     }
   end
 
-  obs.support_tier = branch_info.tier
+  obs.support_tier = branch_info.end_of_support_date and branch_info.tier or "unknown"
 
   -- Patch version was never published upstream on this branch (e.g. 1.28.99).
   if not pub_date then
@@ -2665,6 +2667,24 @@ local function observe_nginx(parsed, res, service_name, path, method)
   -- Active upstream branches (1.31 mainline, 1.30 stable) have no dated EOL
   -- cutoff; never infer EOL from the existence of a newer patch release alone.
   if not branch_info.end_of_support_date then
+    if eval_date > NGINX_SUPPORT_CHECKED_THROUGH then
+      obs.classification = "support_calendar_outdated"
+      return {
+        identity = observed_identity,
+        assessment = {
+          verdict = "unknown",
+          outcome = "inconclusive",
+          confidence = "none",
+          summary = "The endpoint declared nginx " .. parsed.release .. ". The upstream calendar covers branch " .. obs.branch .. " through " .. NGINX_SUPPORT_CHECKED_THROUGH .. ".",
+          observations = obs,
+        },
+        reason = {
+          code = obs.classification,
+          detail = "The receipt date falls after the last verified support date for this open-ended branch.",
+        },
+      }
+    end
+    obs.support_tier = branch_info.tier
     obs.classification = "active_upstream_branch_supported"
     return {
       identity = observed_identity,

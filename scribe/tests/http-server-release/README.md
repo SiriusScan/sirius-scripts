@@ -28,6 +28,8 @@ Reconciled directly against first-party `https://nginx.org/en/download.html`, `h
 | --- | --- | --- | --- | --- | --- |
 | `SCRIBE-HTTP-SERVER-RELEASE-NGINX-EOL` | `nginx-eol` | `lifecycle` | `1.31.x` (`active_mainline`, `1.31.0`..`1.31.11`), `1.30.x` (`active_stable`, `1.30.0`..`1.30.9`) | `1.29` (`2026-05-13`, `historical_mainline_eol`), `1.28` (`2026-04-14`, `historical_stable_eol`), `1.27` (`2025-06-24`), `1.26` (`2025-04-23`), `1.25` (`2024-05-29`), `1.24` (`2024-04-23`), `1.23` (`2023-05-23`), `1.22` (`2023-04-11`), `1.21` (`2022-06-21`), `1.20` (`2022-05-24`), `1.19` (`2021-05-25`), `1.18` (`2021-04-20`), `1.17` (`2020-05-26`), `1.16` (`2020-04-21`), `1.15` (`2019-05-21`), `1.14` (`2019-04-23`), `1.13` (`2018-06-05`), `1.12` (`2018-04-17`), `1.11` (`2017-04-25`), `1.10` (`2017-04-12`), `1.9` (`2016-05-24`), `1.8` (`2016-04-26`), `1.7` (`2015-04-28`), `1.6` (`2015-04-21`), `1.5` (`2014-04-24`), `1.4` (`2014-04-24`), `1.3` (`2013-05-07`), `1.2` (`2013-05-13`), `1.1` (`2012-05-15`), `1.0` (`2012-04-23`) | Upstream lifecycle fact only (`risk = 0`); deployment source, edition, build, patch state, and vendor entitlement remain `"unknown"`. Zero NGINX CVEs are evaluated. |
 
+The upstream calendar was checked through December 11, 2026 UTC. From December 12 onward, a published 1.30 or 1.31 release yields `support_calendar_outdated` and zero findings until the calendar is refreshed. Historical branches with a dated cutoff can still produce an upstream lifecycle finding after that date.
+
 ## Covered Apache HTTP Server Condition IDs (82/82 Accounted)
 
 Reconciled against `https://httpd.apache.org/security/vulnerabilities_24.html`, `https://httpd.apache.org/dev/release.html`, and `https://endoflife.date/apache-http-server`.
