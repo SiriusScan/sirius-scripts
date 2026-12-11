@@ -192,7 +192,7 @@ reverse-index,retained/nse/reverse-index.nse,scan facts,,Requires a scan-wide gr
 rmi-dumpregistry,retained/nse/rmi-dumpregistry.nse,protocol review,,Review RMI evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 rpc-grind,retained/nse/rpc-grind.nse,protocol review,,Review RPC evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 rpcap-info,retained/nse/rpcap-info.nse,protocol review,,Review RPCAP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
-rsync-list-modules,retained/nse/rsync-list-modules.nse,protocol review,,Review rsync evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+rsync-list-modules,retained/nse/rsync-list-modules.nse,native observation,scribe/rsync-list-modules.lua,Counts visible listing-shaped rows at the end of a complete public daemon menu. An unseparated welcome message can contribute to the count.
 rusers,retained/nse/rusers.nse,separate profile,,"Operator, application, account or session enumeration belongs in a separate scoped profile."
 shodan-api,retained/nse/shodan-api.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 smb-double-pulsar-backdoor,retained/nse/smb-double-pulsar-backdoor.nse,separate profile,,Backdoor-presence check uses SMB exchanges. Keep for incident response outside a zero-auth profile.

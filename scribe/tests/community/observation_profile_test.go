@@ -171,11 +171,11 @@ Checkpoint Transactions: 500</pre></html>`)
 		t.Cleanup(func() {
 			listener.Close()
 			<-done
-			if !maps.Equal(requests, map[string]int{"\r\n": 1, "ver\n": 1}) {
+			if !maps.Equal(requests, map[string]int{"\r\n": 1, "ver\n": 1, "@RSYNCD: 29\n\n": 1}) {
 				t.Errorf("TCP requests = %q", requests)
 			}
 		})
-		runObservationProfile(t, manager, logger, []string{"gopher-ls", "uptime-agent-info"}, listener.Addr())
+		runObservationProfile(t, manager, logger, []string{"gopher-ls", "uptime-agent-info", "rsync-list-modules"}, listener.Addr())
 	})
 }
 
@@ -193,6 +193,13 @@ func answerObservationRequest(conn *net.TCPConn) (string, error) {
 	switch request {
 	case "\r\n":
 		reply = "0Example\texample.txt\tmenu.invalid\t70\r\n1Directory\tdir\tmenu.invalid\t70\r\n.\r\n"
+	case "@RSYNCD: 29\n":
+		module, err := reader.ReadString('\n')
+		request += module
+		if err != nil || module != "\n" {
+			return request, fmt.Errorf("expected an empty rsync module line, got %q (read error %v)", module, err)
+		}
+		reply = "@RSYNCD: 32.0 sha512 md4\nexample        \tfixture comment\n@RSYNCD: EXIT\n"
 	case "ver\n":
 		reply = "up.time agent 6.0.0  linux\n"
 	default:

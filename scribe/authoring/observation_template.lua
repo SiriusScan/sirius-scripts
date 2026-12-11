@@ -1069,6 +1069,9 @@ local function make_context(cfg, target, args, mode)
     gopher_root = function()
       return fixed_tcp_request("\r\n", -1)
     end,
+    rsync_module_list = function()
+      return fixed_tcp_request("@RSYNCD: 29\n\n", -1)
+    end,
     uptime_agent_version = function()
       return fixed_tcp_request("ver\n", "\n")
     end,

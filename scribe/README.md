@@ -48,6 +48,7 @@ The plaintext TCP observations each send one fixed request to the selected endpo
 | Module | Evidence and interpretation |
 | --- | --- |
 | [gopher-ls](gopher-ls.lua) | Sends the empty Gopher selector and counts selectable entries by type on a complete root menu of up to 16 KiB. |
+| [rsync-list-modules](rsync-list-modules.lua) | Counts listing-shaped rows in the public rsync daemon menu. A welcome-message row can count when its formatting matches a listing row. |
 | [uptime-agent-info](uptime-agent-info.lua) | Sends the Uptime agent’s `ver` command and reads its public version line. |
 
 The following modules compare existing endpoint facts and send zero requests.
@@ -63,7 +64,7 @@ The [native port ledger](porting.csv) covers the 251 NSE originals added in this
 
 ## Community profile verification
 
-From this checkout, run the fixture against an app-scanner checkout with the Scribe phase. It admits explicit module selections and runs them against unlabeled loopback endpoints serving HTTP and the two plaintext TCP responses. The fixture checks the HTTP requests, the exact TCP commands, and vulnerability record counts. Its local database socket is intentionally unused. This exercises the scan phase independently of profile storage, deployment, or a live network scan.
+From this checkout, run the fixture against an app-scanner checkout with the Scribe phase. It admits explicit module selections and runs them against unlabeled loopback endpoints serving HTTP and the plaintext TCP responses. The fixture checks the HTTP requests, the exact TCP commands, and vulnerability record counts. Its local database socket is intentionally unused. This exercises the scan phase independently of profile storage, deployment, or a live network scan.
 
 ```sh
 python3 scribe/tests/community/verify_profile.py /path/to/app-scanner
