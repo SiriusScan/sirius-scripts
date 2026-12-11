@@ -1107,6 +1107,37 @@
           "tcp"
         ]
       }
+    },
+    "websphere-release": {
+      "id": "websphere-release",
+      "path": "scribe/websphere-release.lua",
+      "sha256": "2f40fd3d7e88a467269721db14ea2c081b70a9a91dc162b3758eb9ed6ea664a0",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "IBM WebSphere Application Server Affected-Release Review",
+      "description": "Evaluates a single bounded HTTP GET for attributed IBM WebSphere Application Server (Traditional 7.x/8.x/9.x) and WebSphere Application Server Liberty (17.0.*..26.0.*) 4-part releases against 36 audited affected-release review advisories, emitting zero-risk SIRIUS-REVIEW-CVE-* records and failing closed on missing attribution, bare IBM_HTTP_Server, generic Open Liberty, truncated versions, prereleases, or downstream suffixes.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
