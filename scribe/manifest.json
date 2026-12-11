@@ -571,6 +571,28 @@
           "tcp"
         ]
       }
+    },
+    "http-proxy-policy": {
+      "id": "http-proxy-policy",
+      "path": "scribe/http-proxy-policy.lua",
+      "sha256": "d6bb72e0852050ae559343b7c41d2b4c5dd04ec208f7e883debcbb7f16c1c736",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP proxy requests Basic credentials on a cleartext client connection",
+      "description": "Checks one response from the selected listener for HTTP 407 with a valid Basic challenge on a cleartext client connection.",
+      "severity": "medium",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc7617.html"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
