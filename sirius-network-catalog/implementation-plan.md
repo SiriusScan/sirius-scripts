@@ -53,6 +53,8 @@ The Apache prototype collected one live HTTP response for 21 local rules. Its au
 
 Use one shared Go implementation per protocol when CLI and Community both need it. The host adapters supply the endpoint, timeout and scoped configuration. Pin a revision that contains each capability before enabling a dependent module. The CLI, local PR combination and released scanner can have different capabilities.
 
+The mail and certificate adapters import their protocol code from Scribe. The two scanner PRs currently test against different immutable revisions of the same Go module. A release build needs one revision containing both libraries. Use that build to run saved mail and certificate profiles against separate loopback services, then inspect their source-specific fields, endpoint identity and rendered evidence. [Certificate adapter](https://github.com/SiriusScan/app-scanner/pull/39) · [Mail adapter](https://github.com/SiriusScan/app-scanner/pull/41)
+
 ### Side-by-side comparison
 
 Run both scanners against the same authorized endpoints with equivalent service identity, policy and vantage. Compare by host, protocol, port and condition, retaining virtual-host differences when available. Select a single predicate when a Nessus plugin groups several conditions. Record independently whether the module ran, whether it obtained sufficient evidence, which VID reached the database, and what the detail view displayed. Tabulate unmatched results and false positives separately. Keep release reviews and incomplete observations identifiable in the comparison. The 80% target is measured on the user's scans.
