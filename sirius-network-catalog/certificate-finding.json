@@ -1,0 +1,80 @@
+{
+  "vid": "SCRIBE-CERTIFICATE-CHAIN-EXPIRED",
+  "description": "Expired TLS leaf certificate (detected by Scribe module certificate-chain)",
+  "title": "Expired TLS leaf certificate",
+  "riskScore": 5,
+  "cvss_score": 5,
+  "severity": "medium",
+  "tags": [
+    "scribe"
+  ],
+  "confidence": 0.9,
+  "metadata": {
+    "data": {
+      "assessment": {
+        "confidence": "high",
+        "observations": {
+          "evidence_source": "offline_fixture"
+        },
+        "outcome": "matched",
+        "summary": "Observation completed.",
+        "verdict": "vulnerable"
+      },
+      "identity": {
+        "observed": {
+          "confidence": "none"
+        },
+        "supplied": {
+          "port": 443,
+          "protocol": "tcp",
+          "tls": false
+        }
+      },
+      "io": {
+        "bytes_received": 0,
+        "max_requests": 0,
+        "requests_attempted": 0,
+        "requests_failed": 0,
+        "requests_succeeded": 0
+      },
+      "module": {
+        "dispatch_mode": "permissive",
+        "id": "certificate-chain",
+        "name": "Certificate validity evidence fixture",
+        "transport": "any"
+      },
+      "reason": {
+        "code": "assessed",
+        "detail": "Explicit verdict established from bounded observation.",
+        "status": "none"
+      },
+      "schema_version": 1
+    },
+    "engine": "scribe",
+    "evidence": "The observation time exceeds the leaf certificate validity end.",
+    "finding_metadata": {
+      "evidence_class": "observed",
+      "expired": true,
+      "leaf": {
+        "issuer_dn": "CN=Example Issuing CA,O=Example",
+        "not_after_unix": 1735689600,
+        "not_before_unix": 1704067200,
+        "sha256": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+      },
+      "observed_at_unix": 1735689601,
+      "policy": {
+        "chain_trust": "not_evaluated",
+        "check": "leaf_validity_end"
+      },
+      "schema_version": 1
+    },
+    "module_id": "certificate-chain",
+    "module_sha256": "6b2553a54ff2cabf9ae886267a609e6d6a81dada4a1e95a2d01f21efb2f5cd6e",
+    "port": 443,
+    "protocol": "tcp",
+    "related_cve": "",
+    "review": false,
+    "script": "certificate-chain",
+    "verdict": "vulnerable"
+  }
+}
