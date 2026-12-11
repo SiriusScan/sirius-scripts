@@ -171,7 +171,8 @@ local function selected_policy(args)
   local check_mx, ok2 = optional_bool(args, "check_mx", true)
   local require_spf, ok3 = optional_bool(args, "require_spf", false)
   local require_dmarc_enforcement, ok4 = optional_bool(args, "require_dmarc_enforcement", false)
-  if not (ok1 and ok2 and ok3 and ok4) then
+  local require_dmarc, ok5 = optional_bool(args, "require_dmarc", false)
+  if not (ok1 and ok2 and ok3 and ok4 and ok5) then
     return nil, "invalid_policy_flag"
   end
 
@@ -192,7 +193,7 @@ local function selected_policy(args)
   local run_spf = has_policy_ctx and check_spf
   local run_mx = has_policy_ctx and check_mx
   local run_dmarc = has_policy_ctx and require_dmarc_enforcement
-  if not run_spf and not run_mx and not run_dmarc and not dkim_selector then
+  if not run_spf and not run_mx and not run_dmarc and not (has_policy_ctx and require_dmarc) and not dkim_selector then
     return nil, "no_checks_enabled"
   end
 
@@ -204,6 +205,7 @@ local function selected_policy(args)
     check_mx = run_mx,
     require_spf = has_policy_ctx and require_spf,
     require_dmarc_enforcement = run_dmarc,
+    require_dmarc = has_policy_ctx and require_dmarc,
     dkim_selector = dkim_selector,
   }, nil
 end
@@ -1130,6 +1132,25 @@ local function evaluate_dmarc_rrset(resp, dmarc_qname)
   }
 end
 
+-- A positive absence result requires complete evidence through the top-level
+-- label. Stop on ambiguous answers or when this endpoint lacks authority.
+local function discover_dmarc_absence(domain, result, query)
+  local labels = {}
+  for label in domain:gmatch("[^.]+") do labels[#labels + 1] = label end
+  local index, checked = 1, 1
+  while result.detail_code == "dmarc_ancestry_required" do
+    index = math.max(index + 1, #labels - 6) -- RFC 9989 section 4.10
+    if index > #labels then return "matched", checked end
+    local qname = "_dmarc." .. table.concat(labels, ".", index)
+    result = evaluate_dmarc_rrset(query(qname, "TXT"), qname)
+    checked = checked + 1
+  end
+  if checked == 1 and (result.state == "matched" or result.state == "not_matched") then
+    return "not_matched", checked
+  end
+  return "unknown", checked
+end
+
 -- === RFC 6376 / RFC 8301 DKIM KEY EVALUATOR ===
 
 local function evaluate_dkim_rrset(resp, dkim_qname)
@@ -1413,8 +1434,12 @@ return {
       }
     end
 
+    if policy.require_dmarc then
+      io_state.max_requests = MAX_REQUESTS + 7 -- Up to seven ancestor queries.
+    end
+
     local function do_dns_query(qname, qtype)
-      if io_state.requests_attempted >= MAX_REQUESTS then
+      if io_state.requests_attempted >= io_state.max_requests then
         return { ok = false, error_code = "request_budget_exceeded" }
       end
       io_state.requests_attempted = io_state.requests_attempted + 1
@@ -1554,7 +1579,7 @@ return {
       end
     end
 
-    if policy.require_dmarc_enforcement then
+    if policy.require_dmarc_enforcement or policy.require_dmarc then
       local dmarc_qname = "_dmarc." .. policy.mail_domain
       local res
       if #dmarc_qname > 253 then
@@ -1570,36 +1595,60 @@ return {
         detail_code = res.detail_code,
       }
       if res.rrset_complete then any_authoritative_dns = true end
-      if res.state == "matched" and res.condition == "dmarc-monitor" then
-        conditions.dmarc_monitor = "matched"
-        findings[#findings + 1] = {
-          id = "dmarc-monitor",
-          title = "DMARC policy requests monitoring only",
-          severity = "low",
-          evidence = "Authoritative complete _dmarc TXT RRset for the designated mail domain publishes an unambiguous p=none monitoring-only policy where enforcement is required.",
-          references = { REFERENCES.dmarc },
-          metadata = {
-            schema_version = 1,
-            policy_kind = "dmarc",
-            effective_mode = "none",
-            scope = "mail_domain",
-            mail_domain = policy.mail_domain,
-            rrset_complete = true,
-            selector_supplied = false,
-            policy_id = policy.policy_id,
-            vantage_class = policy.vantage_class,
-            policy_match = true,
-            rrtype = "TXT",
-            authoritative = true,
-            dmarc_policy = "none",
-            dmarc_record_count = res.dmarc_record_count,
-            txt_record_count = res.txt_record_count,
-          },
-        }
-      elseif res.state == "not_matched" then
-        conditions.dmarc_monitor = "not_matched"
-      else
-        any_inconclusive = true
+      if policy.require_dmarc_enforcement then
+        if res.state == "matched" and res.condition == "dmarc-monitor" then
+          conditions.dmarc_monitor = "matched"
+          findings[#findings + 1] = {
+            id = "dmarc-monitor",
+            title = "DMARC policy requests monitoring only",
+            severity = "low",
+            evidence = "Authoritative complete _dmarc TXT RRset for the designated mail domain publishes an unambiguous p=none monitoring-only policy where enforcement is required.",
+            references = { REFERENCES.dmarc },
+            metadata = {
+              schema_version = 1,
+              policy_kind = "dmarc",
+              effective_mode = "none",
+              scope = "mail_domain",
+              mail_domain = policy.mail_domain,
+              rrset_complete = true,
+              selector_supplied = false,
+              policy_id = policy.policy_id,
+              vantage_class = policy.vantage_class,
+              policy_match = true,
+              rrtype = "TXT",
+              authoritative = true,
+              dmarc_policy = "none",
+              dmarc_record_count = res.dmarc_record_count,
+              txt_record_count = res.txt_record_count,
+            },
+          }
+        elseif res.state == "not_matched" then
+          conditions.dmarc_monitor = "not_matched"
+        else
+          any_inconclusive = true
+        end
+      end
+      if policy.require_dmarc then
+        local state, checked = discover_dmarc_absence(policy.mail_domain, res, do_dns_query)
+        conditions.dmarc_absent = state
+        if state == "matched" then
+          findings[#findings + 1] = {
+            id = "dmarc-absent",
+            title = "No discoverable DMARC policy",
+            severity = "low",
+            evidence = "The selected DNS endpoint returned authoritative negative answers throughout RFC 9989 policy discovery.",
+            references = { REFERENCES.dmarc },
+            metadata = {
+              schema_version = 1, policy_kind = "dmarc", effective_mode = "absent",
+              scope = "mail_domain", mail_domain = policy.mail_domain,
+              rrset_complete = true, policy_match = true, rrtype = "TXT",
+              authoritative = true, discovery_queries = checked, selector_supplied = false,
+              policy_id = policy.policy_id, vantage_class = policy.vantage_class,
+            },
+          }
+        elseif state == "unknown" then
+          any_inconclusive = true
+        end
       end
     end
 

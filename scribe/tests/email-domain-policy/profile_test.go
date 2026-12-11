@@ -121,6 +121,15 @@ func TestEmailDomainPolicySavedProfileRegression(t *testing.T) {
 				Questions: req.Questions,
 			}
 			switch qname {
+			case "_dmarc.empty.absent.test.", "_dmarc.absent.test.", "_dmarc.test.",
+				"_dmarc.a.b.c.d.e.f.g.h.test.", "_dmarc.c.d.e.f.g.h.test.",
+				"_dmarc.d.e.f.g.h.test.", "_dmarc.e.f.g.h.test.",
+				"_dmarc.f.g.h.test.", "_dmarc.g.h.test.", "_dmarc.h.test.",
+				"_dmarc.child.enforcing.example.test.", "_dmarc.child.referral.test.":
+				resp.Authorities = []dnsmessage.Resource{soa("test.")}
+			case "_dmarc.referral.test.":
+				resp.Header.Authoritative = false
+				resp.Authorities = []dnsmessage.Resource{ns("referral.test.")}
 			case "positive.example.test.":
 				if qtype == dnsmessage.TypeTXT {
 					resp.Authorities = []dnsmessage.Resource{soa("example.test.")}
@@ -198,6 +207,38 @@ func TestEmailDomainPolicySavedProfileRegression(t *testing.T) {
 	}
 
 	for _, sc := range []scenario{
+		{
+			name: "DMARC discovery for a.b.c.d.e.f.g.h.test",
+			profile: `{"id":"dmarc-discovery","enabled_scripts":["scribe:email-domain-policy"],
+				"scribe_policy_args":{"email-domain-policy":{"mail_domain":"a.b.c.d.e.f.g.h.test","require_dmarc":true,
+				"policy_id":"prod-sending-enforcement","vantage_class":"loopback","check_spf":false,"check_mx":false}}}`,
+			wantQuery: 8,
+			wantVIDs:  []string{"SCRIBE-EMAIL-DOMAIN-POLICY-DMARC-ABSENT"},
+			wantModes: map[string]string{"SCRIBE-EMAIL-DOMAIN-POLICY-DMARC-ABSENT": "absent"},
+		},
+		{
+			name: "DMARC discovery for child.referral.test",
+			profile: `{"id":"dmarc-discovery","enabled_scripts":["scribe:email-domain-policy"],
+				"scribe_policy_args":{"email-domain-policy":{"mail_domain":"child.referral.test","require_dmarc":true,
+				"policy_id":"prod-sending-enforcement","vantage_class":"loopback","check_spf":false,"check_mx":false}}}`,
+			wantQuery: 2,
+		},
+		{
+			name: "DMARC discovery for child.enforcing.example.test",
+			profile: `{"id":"dmarc-discovery","enabled_scripts":["scribe:email-domain-policy"],
+				"scribe_policy_args":{"email-domain-policy":{"mail_domain":"child.enforcing.example.test","require_dmarc":true,
+				"policy_id":"prod-sending-enforcement","vantage_class":"loopback","check_spf":false,"check_mx":false}}}`,
+			wantQuery: 2,
+		},
+		{
+			name: "DMARC discovery for empty.absent.test",
+			profile: `{"id":"dmarc-discovery","enabled_scripts":["scribe:email-domain-policy"],
+				"scribe_policy_args":{"email-domain-policy":{"mail_domain":"empty.absent.test","require_dmarc":true,
+				"policy_id":"prod-sending-enforcement","vantage_class":"loopback","check_spf":false,"check_mx":false}}}`,
+			wantQuery: 3,
+			wantVIDs:  []string{"SCRIBE-EMAIL-DOMAIN-POLICY-DMARC-ABSENT"},
+			wantModes: map[string]string{"SCRIBE-EMAIL-DOMAIN-POLICY-DMARC-ABSENT": "absent"},
+		},
 		{
 			name: "positive saved profile triggers SPF-ABSENT and DMARC-MONITOR",
 			profile: `{

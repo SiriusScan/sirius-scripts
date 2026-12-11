@@ -27,6 +27,7 @@ manifest `policy_args` (`SiriusScan/Sirius#231`, `SiriusScan/app-scanner#33`):
 - `check_spf` (`type: "boolean"`, default `true`): query `<mail_domain> IN TXT` when policy context is present.
 - `check_mx` (`type: "boolean"`, default `true`): query `<mail_domain> IN MX` when policy context is present.
 - `require_spf` (`type: "boolean"`, default `false`): evaluate `SPF-ABSENT` on the `<mail_domain> IN TXT` result for a designated sending domain (0 extra queries).
+- `require_dmarc` (boolean, default false) enables RFC 9989 discovery for rank 78. The module reports absence only when the selected endpoint gives a complete authoritative answer without a DMARC candidate at every applicable name. A referral or ambiguous candidate ends discovery with an unknown result.
 - `require_dmarc_enforcement` (`type: "boolean"`, default `false`): query `_dmarc.<mail_domain> IN TXT` and evaluate `DMARC-MONITOR` against an exact-domain policy.
 - `dkim_selector` (`type: "identifier"`, optional): active DKIM selector to query at `<dkim_selector>._domainkey.<mail_domain> IN TXT` for `DKIM-SHORT`.
 
@@ -34,13 +35,12 @@ Request budget: **0 queries** when arguments are missing/invalid or the
 endpoint is skipped/TLS; **1 query** for observed-only `dkim_selector` (or
 single-check invocations); **2 queries** for default SPF + MX; **at most 4 queries**
 (`<mail_domain> TXT`, `_dmarc.<mail_domain> TXT`, `<dkim_selector>._domainkey.<mail_domain> TXT`,
-`<mail_domain> MX`, all `RD=0`) per invocation.
+`<mail_domain> MX`, all `RD=0`) per invocation with discovery disabled. Enabling discovery adds up to seven ancestor TXT queries, all sent to the same selected endpoint.
 
 Unauthoritative (`AA=0`), truncated (`TC=1` or RRset cap), referral (`NS` in
 Authority), incomplete negative denial (missing/non-covering SOA), CNAME/DNAME
 aliases, multiple TXT records at a DKIM selector, malformed records, non-email
-DKIM service (`s=`), or missing exact `_dmarc.<mail_domain>` (ambiguous
-ancestry) return `unknown` with zero findings. Raw TXT values, `p=` base64 key
+DKIM service (`s=`), or missing exact `_dmarc.<mail_domain>` with discovery disabled return `unknown` with zero findings. Raw TXT values, `p=` base64 key
 blobs, `n=` notes, `rua`/`ruf` URIs, and MX exchange hostnames are omitted from
 output and mapped vulnerability records.
 
