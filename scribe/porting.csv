@@ -115,7 +115,7 @@ http-robtex-shared-ns,retained/nse/http-robtex-shared-ns.nse,separate profile,,E
 http-sitemap-generator,retained/nse/http-sitemap-generator.nse,native observation,scribe/http-sitemap-generator.lua,Counts structurally complete entries in the Sitemaps 0.9 document at /sitemap.xml. Reads one document and omits all locations.
 http-svn-enum,retained/nse/http-svn-enum.nse,scope review,,Original enumerates contributors from repository history.
 http-svn-info,nse/http-svn-info.nse,native observation,scribe/http-svn-info.lua,Reports directory kind and an explicit decimal revision when present on a corroborated Subversion root index. The HTML representation requires the Apache Subversion footer.
-http-trace,nse/http-trace.nse,scope review,,An advertised TRACE token does not establish TRACE behavior.
+http-trace,nse/http-trace.nse,scope review,,The existing http-methods observation records exact-case TRACE in Allow on HEAD or GET /. Actual TRACE request handling remains unmeasured.
 http-traceroute,retained/nse/http-traceroute.nse,native observation,scribe/http-traceroute.lua,Counts entries declared by complete accepted Via response fields on HEAD /. Repeated entries contribute to the count.
 http-useragent-tester,retained/nse/http-useragent-tester.nse,native observation,scribe/http-useragent-tester.lua,Reads whether a complete named Vary list on HEAD / explicitly includes User-Agent. A wildcard leaves the selection fields unspecified.
 http-vhosts,retained/nse/http-vhosts.nse,scope review,,Original varies virtual host identities. A single selected host has different coverage.
@@ -135,7 +135,7 @@ informix-tables,retained/nse/informix-tables.nse,separate profile,,Useful creden
 ip-forwarding,retained/nse/ip-forwarding.nse,scope review,,This topology check uses a second responding host. Both endpoints and the gateway need to fall within the discovery scope.
 ip-geolocation-geoplugin,retained/nse/ip-geolocation-geoplugin.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 ip-geolocation-ipinfodb,retained/nse/ip-geolocation-ipinfodb.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
-ip-geolocation-maxmind,retained/nse/ip-geolocation-maxmind.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+ip-geolocation-maxmind,retained/nse/ip-geolocation-maxmind.nse,native observation,scribe/ip-geolocation-maxmind.lua,Reports the country ISO code attributed to the literal target IP in an operator-supplied Country MMDB. Runs offline and is opt-in.
 ipidseq,retained/nse/ipidseq.nse,scope review,,"Constrain the supplementary scan phase, protocol exchanges and output to approved scope. Do not infer patch level from approximate evidence."
 ipmi-cipher-zero,nse/ipmi-cipher-zero.nse,scope review,,Ordinary product identity does not establish authentication policy.
 ipv6-multicast-mld-list,retained/nse/ipv6-multicast-mld-list.nse,segment discovery,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
@@ -144,7 +144,7 @@ irc-botnet-channels,retained/nse/irc-botnet-channels.nse,separate profile,,Reads
 iscsi-info,retained/nse/iscsi-info.nse,separate profile,,Attempts an iSCSI login after discovery. Retain the original separately from discovery-only checks.
 jdwp-version,nse/jdwp-version.nse,protocol review,,Review JDWP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 knx-gateway-discover,retained/nse/knx-gateway-discover.nse,protocol review,,Review KNXnet/IP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
-ldap-search,retained/nse/ldap-search.nse,protocol review,,Review LDAP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+ldap-search,retained/nse/ldap-search.nse,protocol review,,Counting namingContexts on the root DSE needs a byte-preserving BER exchange or typed values from an existing measurement. The Lua TCP bridge rejects the request's presence-filter byte and the current ldap-rootdse XML provides formatted text.
 lexmark-config,retained/nse/lexmark-config.nse,scope review,,Useful exposure metadata. Scope collection and minimize returned management or filesystem detail; verify the uncredentialed transport before inclusion.
 llmnr-resolve,retained/nse/llmnr-resolve.nse,scope review,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
 lltd-discovery,retained/nse/lltd-discovery.nse,segment discovery,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."

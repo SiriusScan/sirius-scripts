@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SiriusScan/app-scanner/internal/nse"
 	"github.com/SiriusScan/app-scanner/internal/scribe"
 	"github.com/SiriusScan/app-scanner/modules/nmap"
 	"github.com/SiriusScan/go-api/sirius"
@@ -296,6 +297,9 @@ Checkpoint Transactions: 500</pre></html>`)
 			})
 		}
 	})
+	t.Run("ip_geolocation_maxmind", func(t *testing.T) {
+		runCountryObservationProfile(t, root)
+	})
 	t.Run("scan_observations", func(t *testing.T) {
 		runScanObservationProfile(t, root, manager.scribe)
 	})
@@ -349,6 +353,109 @@ Checkpoint Transactions: 500</pre></html>`)
 		t.Run(greeting.module, func(t *testing.T) {
 			runTCPObservationProfile(t, manager, logger, []string{greeting.module}, map[string]int{"": 1},
 				func(conn *net.TCPConn) (string, error) { return sendGreeting(conn, greeting.data) })
+		})
+	}
+}
+
+func runCountryObservationProfile(t *testing.T, root string) {
+	t.Helper()
+	const id = "ip-geolocation-maxmind"
+	fixturePath, err := filepath.Abs("../scribe/testdata/maxmind-country/GeoIP2-Country-Test.mmdb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(fixturePath); err != nil {
+		t.Fatal(err)
+	}
+	previousBase := nse.NSEBasePath
+	nse.NSEBasePath = root
+	t.Cleanup(func() { nse.NSEBasePath = previousBase })
+	t.Setenv("SIRIUS_API_KEY_FILE", "")
+	t.Setenv("SIRIUS_API_KEY", "test-key")
+
+	start := func(path string) *scribeRuntime {
+		t.Setenv("SIRIUS_GEOIP_COUNTRY_DB", path)
+		runtime := newScribeRuntime(nil)
+		if runtime.runner == nil {
+			t.Fatal("Scribe runner unavailable")
+		}
+		t.Cleanup(runtime.runner.Close)
+		return runtime
+	}
+	unconfigured := start("")
+	configured := start(fixturePath)
+	defaults := admit(t, Template{EnabledScripts: []string{defaultsSelectionEntry}}, configured)
+	if !defaults.includeDefaultModules || slices.Contains(defaults.scribeSelection, id) {
+		t.Fatalf("unexpected defaults selection: %v", defaults.scribeSelection)
+	}
+	ctx := context.Background()
+	for _, fixture := range []struct {
+		name, ip, country string
+		runtime           *scribeRuntime
+	}{
+		{"ipv4_country_gb_registered_us", "81.2.69.142", "GB", configured},
+		{"ipv6_country_se_registered_de", "2001:220::", "SE", configured},
+		{"registered_country_only", "5.83.124.1", "", configured},
+		{"address_absent", "192.0.2.1", "", configured},
+		{"database_unconfigured", "81.2.69.142", "", unconfigured},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			plan := admit(t, Template{EnabledScripts: []string{"scribe:" + id}}, fixture.runtime)
+			if !slices.Equal(plan.scribeSelection, []string{id}) || len(plan.scriptSelection) != 0 || len(plan.droppedScribe) != 0 {
+				t.Fatalf("unexpected selection: NSE=%v Scribe=%v dropped=%v", plan.scriptSelection, plan.scribeSelection, plan.droppedScribe)
+			}
+			nmapCalls := 0
+			previousScan := nmapScanWithConfig
+			nmapScanWithConfig = func(c nmap.ScanConfig) (sirius.Host, error) {
+				nmapCalls++
+				if c.Target != fixture.ip || len(c.ScriptList) != 0 || !c.ServiceDetectionOnly {
+					t.Fatalf("unexpected Nmap configuration: %+v", c)
+				}
+				return sirius.Host{IP: c.Target}, nil
+			}
+			t.Cleanup(func() { nmapScanWithConfig = previousScan })
+			apiCalls := 0
+			api := &http.Client{Transport: inventoryRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				apiCalls++
+				var reported SourcedHostRequest
+				if err := json.NewDecoder(req.Body).Decode(&reported); err != nil {
+					return nil, err
+				}
+				if reported.Host.IP != fixture.ip || reported.Source.Name != "nmap" || len(reported.Host.Vulnerabilities) != 0 {
+					t.Errorf("unexpected inventory request: %+v", reported)
+				}
+				body := fmt.Sprintf(`{"message":"Host added successfully with source attribution","host_ip":%q,"source":"nmap"}`, fixture.ip)
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+			})}
+			logger := &observationFixtureLogger{}
+			kv := &fakeKVStore{data: map[string]string{"scan:a": encodeTestScan(t, activeTestScan("a", 1))}}
+			factory := NewScanToolFactory()
+			factory.SetOptions(plan.currentScanOptions)
+			manager := &ScanManager{
+				ctx: ctx, currentScanID: "a", apiBaseURL: "http://fixture.invalid", apiHTTPClient: api,
+				scanUpdater: &ScanUpdater{kvStore: kv, keyed: true}, kvStore: kv, logger: logger,
+				scribe: fixture.runtime, admittedScanPlan: plan, toolFactory: factory,
+			}
+			if err := manager.runVulnerabilityPhase(ctx, fixture.ip, "443", nil, &inventoryReportTally{}); err != nil {
+				t.Fatal(err)
+			}
+			meta := logger.result
+			if nmapCalls != 1 || apiCalls != 1 || logger.scribeCalls != 1 ||
+				meta["completed"] != 1 || meta["tasks"] != 1 || meta["targets"] != 1 || meta["records"] != 0 {
+				t.Fatalf("Nmap=%d inventory=%d Scribe=%d summary=%v", nmapCalls, apiCalls, logger.scribeCalls, meta)
+			}
+			observations := map[string]any{}
+			assessment := map[string]any{"verdict": "unknown", "outcome": "observed", "observations": observations}
+			want := map[string]any{"schema_version": int64(1), "assessment": assessment}
+			if fixture.country == "" {
+				assessment["outcome"] = "inconclusive"
+				want["reason"] = map[string]any{"status": "unknown", "code": "missing_measurement"}
+			} else {
+				observations["country_iso_code"] = fixture.country
+			}
+			if got := meta["host_observations"]; !reflect.DeepEqual(got, map[string]any{id: want}) {
+				t.Fatalf("host observations = %v, want %v", got, want)
+			}
 		})
 	}
 }

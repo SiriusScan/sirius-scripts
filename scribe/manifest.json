@@ -735,6 +735,19 @@
         ]
       }
     },
+    "ip-geolocation-maxmind": {
+      "id": "ip-geolocation-maxmind",
+      "path": "scribe/ip-geolocation-maxmind.lua",
+      "sha256": "d3760e92047f138b3e49bb8c68cc9eacdb7e12e5822b2022cb2d9df977b771db",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "MaxMind IP Country Attribution",
+      "description": "Reports the country ISO code attributed to the target IP by the operator-configured local MaxMind Country database. Runs offline with an unknown verdict and no findings.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "ip_country"
+    },
     "mongodb-info": {
       "id": "mongodb-info",
       "path": "scribe/mongodb-info.lua",

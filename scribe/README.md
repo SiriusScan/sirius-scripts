@@ -67,6 +67,14 @@ The plaintext TCP observations each open one connection to the selected endpoint
 
 [smb2-vuln-uptime](smb2-vuln-uptime.lua) reports elapsed seconds from the structured `date` and `start_date` fields of an already-selected `smb2-time` result. Missing or unusable timestamps leave the result inconclusive. The vulnerability verdict is always `unknown`, with zero findings. The native module runs offline. See the [module notes](tests/smb2-vuln-uptime/README.md) for the contributor’s format.
 
+The opt-in [ip-geolocation-maxmind](ip-geolocation-maxmind.lua) host module reads
+country attribution for the literal target IP from an operator-supplied
+GeoIP2-Country or GeoLite2-Country MMDB v2 file. Set `SIRIUS_GEOIP_COUNTRY_DB`
+to the readable file path before starting the scanner and restart after
+replacing it. An unavailable `country.iso_code` yields an inconclusive
+observation. The lookup runs offline with an unknown verdict and zero findings.
+See the [module notes](tests/ip-geolocation-maxmind/README.md).
+
 Two opt-in modules summarize existing measurements once at the end of the Community network subscan. Results appear under `scribe_observations` in network subscan metadata. Both modules run offline with an `unknown` vulnerability verdict and zero findings.
 
 | Module | Evidence and interpretation |
