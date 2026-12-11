@@ -1069,6 +1069,9 @@ local function make_context(cfg, target, args, mode)
     uptime_agent_version = function()
       return fixed_tcp_request("ver\n", "\n")
     end,
+    gpsd_greeting = function()
+      return fixed_tcp_request("", "\n")
+    end,
     sanitize_text = function(raw, max_len)
       local cap = max_len or limits.max_string_bytes
       if cap > limits.max_string_bytes then

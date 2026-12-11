@@ -148,35 +148,61 @@ Checkpoint Transactions: 500</pre></html>`)
 	mu.Unlock()
 
 	t.Run("plaintext_TCP", func(t *testing.T) {
-		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		requests := map[string]int{}
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			for {
-				conn, err := listener.AcceptTCP()
-				if err != nil {
-					return
-				}
-				request, err := answerObservationRequest(conn)
-				requests[request]++
-				if err != nil {
-					t.Error(err)
-				}
-			}
-		}()
-		t.Cleanup(func() {
-			listener.Close()
-			<-done
-			if !maps.Equal(requests, map[string]int{"\r\n": 1, "ver\n": 1, "@RSYNCD: 29\n\n": 1}) {
-				t.Errorf("TCP requests = %q", requests)
-			}
-		})
-		runObservationProfile(t, manager, logger, []string{"gopher-ls", "uptime-agent-info", "rsync-list-modules"}, listener.Addr())
+		runTCPObservationProfile(t, manager, logger, []string{"gopher-ls", "uptime-agent-info", "rsync-list-modules"},
+			map[string]int{"\r\n": 1, "ver\n": 1, "@RSYNCD: 29\n\n": 1}, answerObservationRequest)
 	})
+	t.Run("gpsd_greeting", func(t *testing.T) {
+		runTCPObservationProfile(t, manager, logger, []string{"gpsd-info"}, map[string]int{"": 1}, sendGPSDGreeting)
+	})
+}
+
+func runTCPObservationProfile(t *testing.T, manager *ScanManager, logger *observationFixtureLogger, ids []string, expected map[string]int, exchange func(*net.TCPConn) (string, error)) {
+	t.Helper()
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := map[string]int{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			conn, err := listener.AcceptTCP()
+			if err != nil {
+				return
+			}
+			request, err := exchange(conn)
+			requests[request]++
+			if err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		listener.Close()
+		<-done
+		if !maps.Equal(requests, expected) {
+			t.Errorf("TCP requests = %q", requests)
+		}
+	})
+	runObservationProfile(t, manager, logger, ids, listener.Addr())
+}
+
+func sendGPSDGreeting(conn *net.TCPConn) (string, error) {
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		return "", err
+	}
+	if _, err := fmt.Fprintln(conn, `{"class":"VERSION","release":"3.25","proto_major":3,"proto_minor":15}`); err != nil {
+		return "", err
+	}
+	// Keep the write side open. The client should close after reading the greeting.
+	var b [1]byte
+	n, err := conn.Read(b[:])
+	if n != 0 || err != io.EOF {
+		return string(b[:n]), fmt.Errorf("expected client EOF after gpsd greeting, got %d bytes and %v", n, err)
+	}
+	return "", nil
 }
 
 func answerObservationRequest(conn *net.TCPConn) (string, error) {

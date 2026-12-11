@@ -72,7 +72,7 @@ flume-master-info,retained/nse/flume-master-info.nse,native observation,scribe/f
 ftp-anon,retained/nse/ftp-anon.nse,separate profile,,"Sends anonymous FTP login credentials. Retain for an anonymous-access profile, outside strict zero-auth."
 giop-info,nse/giop-info.nse,protocol review,,Review GIOP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 gopher-ls,retained/nse/gopher-ls.nse,native observation,scribe/gopher-ls.lua,"Counts selectable text, directory and other entries in a complete Gopher root menu. Menu links are never followed."
-gpsd-info,retained/nse/gpsd-info.nse,protocol review,,Review GPSD evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+gpsd-info,retained/nse/gpsd-info.nse,native observation,scribe/gpsd-info.lua,Reads the unsolicited gpsd VERSION line on one plaintext TCP connection. Reports the advertised software and protocol versions.
 hadoop-datanode-info,nse/hadoop-datanode-info.nse,native observation,scribe/hadoop-datanode-info.lua,"Legacy DataNode page, with schema and summary counts."
 hadoop-jobtracker-info,retained/nse/hadoop-jobtracker-info.nse,native observation,scribe/hadoop-jobtracker-info.lua,"Legacy JobTracker status page, omitting job and peer lists."
 hadoop-namenode-info,retained/nse/hadoop-namenode-info.nse,native observation,scribe/hadoop-namenode-info.lua,"Legacy NameNode health summary, omitting peer addresses."
