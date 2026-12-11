@@ -17,6 +17,27 @@ have their own directories and do not appear in this manifest.
 | `ssh2-enum-algos` | Reports configured SSH algorithms for policy comparison. |
 | `ssl-known-key` | Compares the public TLS key against a list of known-compromised keys. |
 | `telnet-encryption` | Checks whether Telnet supports its encryption option. |
+| `amqp-info` | AMQP protocol and server properties. |
+| `dns-nsid` | DNS server identity and advertised software version. |
+| `dns-recursion` | Whether the DNS service answers recursive queries. |
+| `ftp-syst` | FTP server system type and status. |
+| `http-server-header` | Advertised HTTP server identity. |
+| `http-title` | HTTP page title for service identification. |
+| `imap-capabilities` | IMAP capability and authentication advertisements. |
+| `mysql-info` | MySQL initial handshake and server version. |
+| `pop3-capabilities` | POP3 capabilities advertised before authentication. |
+| `rfc868-time` | RFC 868 time service response. |
+| `rtsp-methods` | RTSP methods advertised through OPTIONS. |
+| `smb2-time` | Server time from negotiation of an SMB2 session. |
+| `smtp-commands` | SMTP extensions advertised before authentication. |
+| `ssh-hostkey` | Public SSH host keys and fingerprints. |
+| `ssl-cert` | Public TLS certificate metadata. |
+| `ssl-date` | Timestamp observation from a TLS handshake. |
+| `sslv2` | Whether the service negotiates obsolete SSLv2. |
+| `tls-alpn` | Application protocols advertised during ALPN negotiation. |
+| `tls-nextprotoneg` | Application protocols advertised during legacy NPN negotiation. |
+| `vnc-info` | VNC protocol version and advertised security types. |
+| `xmpp-info` | XMPP protocol and stream capability information. |
 
 These files are unchanged from the
 [legacy SiriusScan catalog](https://github.com/SiriusScan/sirius-nse/tree/a58e8c5330b49bd8f4e93c27e340c43c1fa89fa9/scripts).

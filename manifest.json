@@ -3,6 +3,26 @@
   "version": "1.0.0",
   "description": "Curated SiriusScan community NSE checks",
   "scripts": {
+    "amqp-info": {
+      "name": "amqp-info",
+      "path": "nse/amqp-info.nse",
+      "protocol": "*"
+    },
+    "dns-nsid": {
+      "name": "dns-nsid",
+      "path": "nse/dns-nsid.nse",
+      "protocol": "dns"
+    },
+    "dns-recursion": {
+      "name": "dns-recursion",
+      "path": "nse/dns-recursion.nse",
+      "protocol": "dns"
+    },
+    "ftp-syst": {
+      "name": "ftp-syst",
+      "path": "nse/ftp-syst.nse",
+      "protocol": "ftp"
+    },
     "http-cookie-flags": {
       "name": "http-cookie-flags",
       "path": "nse/http-cookie-flags.nse",
@@ -13,15 +33,50 @@
       "path": "nse/http-security-headers.nse",
       "protocol": "http"
     },
+    "http-server-header": {
+      "name": "http-server-header",
+      "path": "nse/http-server-header.nse",
+      "protocol": "http"
+    },
+    "http-title": {
+      "name": "http-title",
+      "path": "nse/http-title.nse",
+      "protocol": "http"
+    },
+    "imap-capabilities": {
+      "name": "imap-capabilities",
+      "path": "nse/imap-capabilities.nse",
+      "protocol": "imap"
+    },
+    "mysql-info": {
+      "name": "mysql-info",
+      "path": "nse/mysql-info.nse",
+      "protocol": "mysql"
+    },
+    "pop3-capabilities": {
+      "name": "pop3-capabilities",
+      "path": "nse/pop3-capabilities.nse",
+      "protocol": "pop3"
+    },
     "rdp-enum-encryption": {
       "name": "rdp-enum-encryption",
       "path": "nse/rdp-enum-encryption.nse",
       "protocol": "rdp"
     },
+    "rfc868-time": {
+      "name": "rfc868-time",
+      "path": "nse/rfc868-time.nse",
+      "protocol": "*"
+    },
     "rsa-vuln-roca": {
       "name": "rsa-vuln-roca",
       "path": "nse/rsa-vuln-roca.nse",
       "protocol": "*"
+    },
+    "rtsp-methods": {
+      "name": "rtsp-methods",
+      "path": "nse/rtsp-methods.nse",
+      "protocol": "rtsp"
     },
     "smb-protocols": {
       "name": "smb-protocols",
@@ -33,6 +88,21 @@
       "path": "nse/smb2-security-mode.nse",
       "protocol": "smb"
     },
+    "smb2-time": {
+      "name": "smb2-time",
+      "path": "nse/smb2-time.nse",
+      "protocol": "smb"
+    },
+    "smtp-commands": {
+      "name": "smtp-commands",
+      "path": "nse/smtp-commands.nse",
+      "protocol": "smtp"
+    },
+    "ssh-hostkey": {
+      "name": "ssh-hostkey",
+      "path": "nse/ssh-hostkey.nse",
+      "protocol": "ssh"
+    },
     "ssh2-enum-algos": {
       "name": "ssh2-enum-algos",
       "path": "nse/ssh2-enum-algos.nse",
@@ -41,6 +111,16 @@
     "sshv1": {
       "name": "sshv1",
       "path": "nse/sshv1.nse",
+      "protocol": "*"
+    },
+    "ssl-cert": {
+      "name": "ssl-cert",
+      "path": "nse/ssl-cert.nse",
+      "protocol": "*"
+    },
+    "ssl-date": {
+      "name": "ssl-date",
+      "path": "nse/ssl-date.nse",
       "protocol": "*"
     },
     "ssl-dh-params": {
@@ -58,10 +138,35 @@
       "path": "nse/ssl-poodle.nse",
       "protocol": "*"
     },
+    "sslv2": {
+      "name": "sslv2",
+      "path": "nse/sslv2.nse",
+      "protocol": "*"
+    },
     "telnet-encryption": {
       "name": "telnet-encryption",
       "path": "nse/telnet-encryption.nse",
       "protocol": "telnet"
+    },
+    "tls-alpn": {
+      "name": "tls-alpn",
+      "path": "nse/tls-alpn.nse",
+      "protocol": "*"
+    },
+    "tls-nextprotoneg": {
+      "name": "tls-nextprotoneg",
+      "path": "nse/tls-nextprotoneg.nse",
+      "protocol": "*"
+    },
+    "vnc-info": {
+      "name": "vnc-info",
+      "path": "nse/vnc-info.nse",
+      "protocol": "vnc"
+    },
+    "xmpp-info": {
+      "name": "xmpp-info",
+      "path": "nse/xmpp-info.nse",
+      "protocol": "*"
     }
   }
 }
