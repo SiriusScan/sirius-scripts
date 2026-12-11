@@ -1107,6 +1107,76 @@
           "tcp"
         ]
       }
+    },
+    "smb1-negotiate": {
+      "id": "smb1-negotiate",
+      "path": "scribe/smb1-negotiate.lua",
+      "sha256": "2e2e20b5a3d1dd8516d2a1954e7b6686919f254bbe3a80b07a5cad4832cd085e",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "SMBv1 Dialect Negotiation Check",
+      "description": "Evaluates whether an explicit TCP SMB endpoint accepts the legacy SMBv1 (NT LM 0.12) dialect during pre-authentication negotiation.",
+      "severity": "high",
+      "capabilities": [
+        "smb.negotiate_v1"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://learn.microsoft.com/en-us/windows-server/storage/file-server/troubleshoot/detect-enable-and-disable-smbv1-v2-v3",
+        "https://www.tenable.com/plugins/nessus/96982"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "rdp-negotiation": {
+      "id": "rdp-negotiation",
+      "path": "scribe/rdp-negotiation.lua",
+      "sha256": "b8de5a3a935b0074dbf64039b496ad00bf929951313c0642c98dbdfe17bf2147",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "RDP Pre-Authentication Negotiation Check",
+      "description": "Evaluates whether an explicit TCP Remote Desktop endpoint accepts non-NLA security modes or negotiates weak (Low or Client Compatible) legacy Standard RDP encryption.",
+      "severity": "medium",
+      "capabilities": [
+        "rdp.negotiate"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpbcgr/",
+        "https://www.tenable.com/plugins/nessus/58453",
+        "https://www.tenable.com/plugins/nessus/57690"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check_legacy_encryption": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
