@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -223,5 +224,255 @@ func TestWebPublishedReleaseProfile(t *testing.T) {
 		if _, err := module.ValidatePolicyArgs(args); err == nil {
 			t.Fatalf("forged profile arguments admitted: %s", args)
 		}
+	}
+}
+
+const drupalVID = "SCRIBE-WEB-PUBLISHED-RELEASE-DRUPAL-CORE-EOL"
+const zabbixVID = "SCRIBE-WEB-PUBLISHED-RELEASE-ZABBIX-EOL"
+const zabbixVersionQuery = `{"jsonrpc":"2.0","method":"apiinfo.version","params":[],"id":1}`
+
+func TestWebPublishedReleaseAdditionalProfiles(t *testing.T) {
+	t.Setenv("SIRIUS_API_KEY_FILE", "")
+	t.Setenv("SIRIUS_API_KEY", "loopback-fixture-key")
+	catalog := scribe.NewCatalog(os.Getenv("WEB_RELEASE_REPO"), nil)
+	if err := catalog.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := scribe.NewRunner(catalog, scribe.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runner.Close()
+
+	drupalHeaders := func(major, site string) http.Header {
+		return http.Header{"Content-Type": {"text/html; charset=UTF-8"}, "X-Generator": {"Drupal " + major + " (" + site + ")"}}
+	}
+	zabbixHeaders := func(branch string) http.Header {
+		h := http.Header{
+			"Content-Type": {"application/json"}, "Access-Control-Allow-Origin": {"*"}, "Access-Control-Max-Age": {"1000"},
+			"Access-Control-Allow-Headers": {"Content-Type,Authorization"}, "Access-Control-Allow-Methods": {"POST,OPTIONS"},
+		}
+		if branch == "6.0" {
+			h.Set("Access-Control-Allow-Headers", "Content-Type")
+			h.Set("Access-Control-Allow-Methods", "POST")
+		}
+		return h
+	}
+	const drupal7 = "http://drupal.org"
+	const drupalModern = "https://www.drupal.org"
+	const oldRPC = `{"jsonrpc":"2.0","result":"7.2.15","id":1}`
+	const currentRPC = `{"jsonrpc":"2.0","result":"6.0.40","id":1}`
+	const genericHTML = `<html><head><meta name="Generator" content="Drupal 9 (https://www.drupal.org)"></head></html>`
+	type fixture struct {
+		name, arg, body, vid string
+		headers              http.Header
+		status               int
+		want                 map[string]any
+	}
+	drupal9Fields := map[string]any{"release_major": float64(9), "end_of_support": "2023-11-01"}
+	zabbix72Fields := map[string]any{"release": "7.2.15", "component": "web_frontend_api", "unsupported_as_of": "2026-12-11"}
+	cases := []fixture{
+		{name: "Drupal 7", headers: drupalHeaders("7", drupal7), vid: drupalVID, want: map[string]any{"release_major": float64(7), "end_of_support": "2025-01-05"}},
+		{name: "Drupal 8", headers: drupalHeaders("8", drupalModern), vid: drupalVID, want: map[string]any{"release_major": float64(8), "end_of_support": "2021-11-17"}},
+		{name: "Drupal 9", headers: drupalHeaders("9", drupalModern), vid: drupalVID, want: drupal9Fields},
+		{name: "Drupal unknown whole major", headers: drupalHeaders("11", drupalModern)},
+		{name: "Drupal generic meta only", headers: http.Header{"Content-Type": {"text/html"}}, body: genericHTML},
+		{name: "Drupal exact spoof", headers: drupalHeaders("9.5.11", drupalModern)},
+		{name: "Drupal wrong product site", headers: drupalHeaders("9", "https://drupal.org.example.test")},
+		{name: "Drupal multiple generators", headers: http.Header{"Content-Type": {"text/html"}, "X-Generator": {"Drupal 9 (https://www.drupal.org)", "Drupal 11 (https://www.drupal.org)"}}},
+		{name: "Drupal error template", headers: drupalHeaders("9", drupalModern), status: 404},
+		{name: "Zabbix unsupported frontend", arg: "zabbix_api_path", body: oldRPC, headers: zabbixHeaders("7.2"), vid: zabbixVID,
+			want: zabbix72Fields},
+		{name: "Zabbix supported frontend", arg: "zabbix_api_path", body: currentRPC, headers: zabbixHeaders("6.0")},
+		{name: "Zabbix generic JSON-RPC stub", arg: "zabbix_api_path", body: oldRPC, headers: http.Header{"Content-Type": {"application/json"}}},
+		{name: "Zabbix wrong version-specific headers", arg: "zabbix_api_path", body: oldRPC, headers: zabbixHeaders("6.0")},
+		{name: "Zabbix wrong id", arg: "zabbix_api_path", body: strings.Replace(oldRPC, `"id":1`, `"id":2`, 1), headers: zabbixHeaders("7.2")},
+		{name: "Zabbix string id", arg: "zabbix_api_path", body: strings.Replace(oldRPC, `"id":1`, `"id":"1"`, 1), headers: zabbixHeaders("7.2")},
+		{name: "Zabbix duplicate result", arg: "zabbix_api_path", body: strings.Replace(oldRPC, `"id":1`, `"result":"6.0.40","id":1`, 1), headers: zabbixHeaders("7.2")},
+		{name: "Zabbix authentication error", arg: "zabbix_api_path", body: `{"jsonrpc":"2.0","error":{"code":-32602},"id":1}`, headers: zabbixHeaders("7.2")},
+		{name: "Zabbix unofficial patch", arg: "zabbix_api_path", body: strings.Replace(oldRPC, "7.2.15", "7.2.999", 1), headers: zabbixHeaders("7.2")},
+		{name: "Zabbix downstream build", arg: "zabbix_api_path", body: strings.Replace(oldRPC, "7.2.15", "7.2.15-custom", 1), headers: zabbixHeaders("7.2")},
+		{name: "Zabbix HTTP redirect", arg: "zabbix_api_path", body: oldRPC, headers: zabbixHeaders("7.2"), status: 302},
+	}
+
+	assertReport := func(t *testing.T, addr, resource, arg, vid string, want map[string]any, file string) {
+		t.Helper()
+		ip, rawPort, err := net.SplitHostPort(addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		port, err := strconv.Atoi(rawPort)
+		if err != nil {
+			t.Fatal(err)
+		}
+		profileJSON := fmt.Sprintf(`{"enabled_scripts":["scribe:web-published-release"],"scribe_policy_args":{"web-published-release":{%q:%q}}}`, arg, resource)
+		var profile Template
+		if err := json.Unmarshal([]byte(profileJSON), &profile); err != nil {
+			t.Fatal(err)
+		}
+		rt := &scribeRuntime{catalog: catalog, runner: runner}
+		plan := admit(t, profile, rt)
+		selection := scribe.Selection{IDs: plan.scribeSelection, PolicyArgs: plan.scribePolicyArgs}
+		if file == "" {
+			records, summary, err := runner.RunForHost(t.Context(), scribe.HostFacts{
+				IP: ip, Hostname: ip, Ports: []scribe.PortFact{{Port: port, Protocol: "tcp", State: "open"}},
+			}, selection)
+			if err != nil || summary.Tasks != 1 || summary.Completed != 1 {
+				t.Fatalf("summary=%+v error=%v", summary, err)
+			}
+			if vid == "" {
+				if len(records) != 0 {
+					t.Fatalf("unexpected findings: %+v", records)
+				}
+				return
+			}
+			if len(records) != 1 || records[0].VID != vid || records[0].CVEID != "" {
+				t.Fatalf("unexpected findings: %+v", records)
+			}
+			raw, err := json.Marshal(records[0].Metadata["finding_metadata"])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var metadata map[string]any
+			if err := json.Unmarshal(raw, &metadata); err != nil {
+				t.Fatal(err)
+			}
+			assertReleaseFields(t, metadata, want)
+			return
+		}
+
+		report := make(chan []byte, 1)
+		api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost || r.URL.Path != "/host/with-source" {
+				t.Errorf("unexpected report route: %s %s", r.Method, r.URL)
+			}
+			payload, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			select {
+			case report <- payload:
+			default:
+				t.Error("duplicate report")
+			}
+		}))
+		defer api.Close()
+		kv := &fakeKVStore{data: map[string]string{"scan:a": encodeTestScan(t, activeTestScan("a", 1))}}
+		manager := &ScanManager{
+			ctx: t.Context(), currentScanID: "a", apiBaseURL: api.URL, apiHTTPClient: api.Client(),
+			scanUpdater: &ScanUpdater{kvStore: kv, keyed: true}, kvStore: kv, logger: &memoryScanLogger{},
+			scribe: rt, admittedScanPlan: plan, targetHostnames: map[string]string{ip: ip},
+		}
+		manager.runScribePhase(t.Context(), ip, sirius.Host{IP: ip, Ports: []sirius.Port{
+			{Number: port, Protocol: "tcp", State: "open", ServiceName: "http"},
+		}}, nil, nil, &inventoryReportTally{})
+		if len(report) != 1 {
+			t.Fatalf("sources submitted = %d", len(report))
+		}
+		payload := <-report
+		var submitted SourcedHostRequest
+		if err := json.Unmarshal(payload, &submitted); err != nil {
+			t.Fatal(err)
+		}
+		findings := submitted.Host.Vulnerabilities
+		if submitted.Source.Name != "scribe" || len(findings) != 1 ||
+			findings[0].VID != vid || findings[0].CVEID != "" {
+			t.Fatalf("unexpected source report: %s", payload)
+		}
+		metadata, _ := findings[0].Metadata["finding_metadata"].(map[string]any)
+		assertReleaseFields(t, metadata, want)
+		if err := os.WriteFile(filepath.Join(os.Getenv("WEB_RELEASE_REPORT_DIR"), file), payload, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "Zabbix supported frontend" && time.Now().UTC().Format(time.DateOnly) >= "2027-02-28" {
+				t.Skip("supported fixture reached its calendar window")
+			}
+			var requests atomic.Int64
+			arg, method := tc.arg, http.MethodPost
+			if arg == "" {
+				arg, method = "drupal_path", http.MethodGet
+			}
+			const resource = "/operator/selected"
+			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.Method != method || r.URL.RequestURI() != resource || !r.Close ||
+					r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" ||
+					r.Header.Get("Proxy-Authorization") != "" {
+					t.Errorf("unexpected origin request %s %s close=%t", r.Method, r.URL, r.Close)
+				}
+				body, err := io.ReadAll(r.Body)
+				if err != nil || (method == http.MethodGet && len(body) != 0) ||
+					(method == http.MethodPost && (string(body) != zabbixVersionQuery || r.Header.Get("Content-Type") != "application/json")) {
+					t.Errorf("unexpected body=%q error=%v", body, err)
+				}
+				for key, values := range tc.headers {
+					for _, value := range values {
+						w.Header().Add(key, value)
+					}
+				}
+				if tc.status == 302 {
+					w.Header().Set("Location", "/unselected")
+				}
+				if tc.status != 0 {
+					w.WriteHeader(tc.status)
+				}
+				fmt.Fprint(w, tc.body)
+			}))
+			defer target.Close()
+			assertReport(t, target.Listener.Addr().String(), resource, arg, tc.vid, tc.want, "")
+			if requests.Load() != 1 {
+				t.Fatalf("requests=%d", requests.Load())
+			}
+		})
+	}
+
+	for _, live := range []struct {
+		env, resource, arg, vid, file string
+		want                          map[string]any
+	}{
+		{"WEB_RELEASE_DRUPAL", "/user/login", "drupal_path", drupalVID, "drupal.json", drupal9Fields},
+		{"WEB_RELEASE_ZABBIX", "/api_jsonrpc.php", "zabbix_api_path", zabbixVID, "zabbix.json", zabbix72Fields},
+		{"WEB_RELEASE_ZABBIX_SUPPORTED", "/api_jsonrpc.php", "zabbix_api_path", "", "", nil},
+	} {
+		if addr := os.Getenv(live.env); addr != "" {
+			t.Run(live.env, func(t *testing.T) {
+				if live.vid == "" && time.Now().UTC().Format(time.DateOnly) >= "2027-02-28" {
+					t.Skip("pinned supported live fixture reached its calendar window")
+				}
+				ip, _, err := net.SplitHostPort(addr)
+				if err != nil || !net.ParseIP(ip).IsLoopback() {
+					t.Fatalf("%s must point at a controlled loopback endpoint", live.env)
+				}
+				file := live.file
+				if os.Getenv("WEB_RELEASE_REPORT_DIR") == "" {
+					file = ""
+				}
+				assertReport(t, addr, live.resource, live.arg, live.vid, live.want, file)
+			})
+		}
+	}
+}
+
+func assertReleaseFields(t *testing.T, meta map[string]any, want map[string]any) {
+	t.Helper()
+	if meta["credentialless"] != true || meta["response_status"] != float64(200) {
+		t.Fatalf("unexpected typed evidence: %#v", meta)
+	}
+	for key, value := range want {
+		if meta[key] != value {
+			t.Errorf("%s=%#v want %#v", key, meta[key], value)
+		}
+	}
+	if meta["component"] == "web_frontend_api" && meta["server_daemon_release"] != nil {
+		t.Errorf("finding inferred a daemon release: %#v", meta)
+	}
+	if meta["product"] == "Drupal" && meta["release"] != nil {
+		t.Errorf("finding inferred a Drupal patch version: %#v", meta)
 	}
 }

@@ -24,7 +24,7 @@ def main():
         env = {**os.environ, "WEB_RELEASE_REPO": str(fixture.parents[3]), "DB_HOST": temp}
         subprocess.run(
             ["go", "test", "-mod=readonly", "-race", "-overlay", str(overlay), "-count=1",
-             "-run", "^TestWebPublishedReleaseProfile$", "-v", "./internal/scan"],
+             "-run", "^TestWebPublishedRelease(Profile|AdditionalProfiles)$", "-v", "./internal/scan"],
             cwd=scanner, env=env, check=True,
         )
 

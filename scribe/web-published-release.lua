@@ -396,6 +396,10 @@ local function validate_spec(spec)
     error("unsupported tls_policy '" .. tls_policy .. "' for udp transport (must be 'forbidden')")
   end
 
+  local json_query = spec.read_only_json_query
+  if json_query ~= nil and (type(json_query) ~= "string" or #json_query == 0 or #json_query > 4096) then
+    error("observation spec.read_only_json_query must be a fixed JSON string of 1..4096 bytes")
+  end
   local cap_set = {}
   local cap_list = {}
   if spec.capabilities ~= nil then
@@ -411,10 +415,12 @@ local function validate_spec(spec)
     end
     for i = 1, count do
       local cap = spec.capabilities[i]
-      if type(cap) ~= "string" or not READ_ONLY_CAPABILITIES[cap] then
+      local transport = READ_ONLY_CAPABILITIES[cap]
+      if cap == "http.post" and json_query then transport = "tcp" end
+      if not transport then
         error("unsupported or non-read-only capability: " .. tostring(cap))
       end
-      if READ_ONLY_CAPABILITIES[cap] ~= spec.transport then
+      if transport ~= spec.transport then
         error("capability '" .. cap .. "' is incompatible with transport '" .. spec.transport .. "'")
       end
       if not cap_set[cap] then
@@ -530,6 +536,7 @@ local function validate_spec(spec)
     tls_policy = tls_policy,
     capabilities = cap_set,
     capability_list = cap_list,
+    read_only_json_query = json_query,
     default_mode = default_mode,
     allowed_modes = allowed_modes,
     identity = {
@@ -966,7 +973,7 @@ local function make_context(cfg, target, args, mode)
     return true
   end
 
-  local function do_http(cap_name, path, headers, selected_origin)
+  local function do_http(cap_name, path, headers, selected_origin, json_body)
     require_cap(cap_name)
     if target.protocol ~= "tcp" or not is_integer(target.port) or target.port < 1 then
       error(cap_name .. " requires an explicit TCP endpoint")
@@ -981,7 +988,9 @@ local function make_context(cfg, target, args, mode)
       }
     end
     local ok, response
-    if selected_origin then
+    if json_body then
+      ok, response = pcall(sirius.call, cap_name, path, json_body, "selected-origin-json")
+    elseif selected_origin then
       ok, response = pcall(sirius.call, cap_name, path, "selected-origin")
     elseif clean_headers then
       ok, response = pcall(sirius.call, cap_name, path, clean_headers)
@@ -1031,6 +1040,10 @@ local function make_context(cfg, target, args, mode)
     end,
     http_get_selected_origin = function(path)
       return do_http("http.get", path, nil, true)
+    end,
+    http_post_selected_json = function(path)
+      if not cfg.read_only_json_query then error("a fixed read-only JSON query is required") end
+      return do_http("http.post", path, nil, true, cfg.read_only_json_query)
     end,
     http_head = function(path, headers)
       return do_http("http.head", path, headers)
@@ -1609,10 +1622,10 @@ local CALENDAR = {
   } },
 }
 
--- Siteinfo is a bounded JSON document. Preserve string escapes as supplied so
+-- The HTTP response limit bounds the JSON document. Preserve string escapes as supplied so
 -- escaped spellings cannot establish identity. Reject escaped or repeated keys
 -- anywhere in the document to avoid ambiguous declarations.
-local function decode_siteinfo(body)
+local function decode_json_object(body)
   local cursor = 1
   local function take(pattern, adjacent)
     local prefix = adjacent and "^" or "^[ \t\r\n]*"
@@ -1672,10 +1685,12 @@ local function decode_siteinfo(body)
     if take("true") then return true end
     if take("false") then return false end
     if take("null") then return null end
-    if take("%-?[1-9]%d*") or take("%-?0") then
+    local number = take("(%-?[1-9]%d*)") or take("(%-?0)")
+    if number then
+      local first = cursor - #number
       if take("%.", true) and not take("%d+", true) then return nil end
       if take("[eE]", true) and not take("[+%-]?%d+", true) then return nil end
-      return 0
+      return tonumber(body:sub(first, cursor - 1))
     end
     return read_string()
   end
@@ -1685,20 +1700,27 @@ local function decode_siteinfo(body)
   if document and take("$") then return document end
 end
 
-local function mediawiki_release(resp)
-  if resp.status ~= 200 or not resp.origin_scheme or not resp.headers_complete
-      or not resp.body_available or resp.body_truncated then return nil end
-  for _, header in ipairs({ "age", "via", "x-cache", "content-encoding",
-      "content-disposition", "mediawiki-api-error" }) do
-    if resp.has_header(header) then return nil end
-  end
-  local media = resp.header_values("content-type")
-  if #media ~= 1 or resp.header_truncated("content-type") then return nil end
-  local content_type = media[1]:lower()
-  if content_type ~= "application/json"
-      and not content_type:match("^application/json[ \t]*;[ \t]*charset[ \t]*=[ \t]*utf%-8$") then return nil end
+local function single_header(resp, name)
+  local values = resp.header_values(name)
+  if #values == 1 and not resp.header_truncated(name) then return values[1] end
+end
 
-  local doc = decode_siteinfo(resp.body_slice)
+local function direct_response(resp, media_type)
+  if resp.status ~= 200 or not resp.origin_scheme or not resp.headers_complete
+      or not resp.body_available or resp.body_truncated then return false end
+  for _, header in ipairs({ "age", "via", "x-cache", "content-encoding", "content-disposition" }) do
+    if resp.has_header(header) then return false end
+  end
+  local media = single_header(resp, "content-type")
+  if not media then return false end
+  local content_type = media:lower()
+  return content_type == media_type
+      or content_type:match("^" .. media_type .. "[ \t]*;[ \t]*charset[ \t]*=[ \t]*utf%-8$") ~= nil
+end
+
+local function mediawiki_release(resp)
+  if not direct_response(resp, "application/json") or resp.has_header("mediawiki-api-error") then return nil end
+  local doc = decode_json_object(resp.body_slice)
   if not doc or doc.batchcomplete ~= true or doc.error ~= nil or doc.errors ~= nil
       or doc.warnings ~= nil or doc.continue ~= nil or type(doc.query) ~= "table" then return nil end
   local general = doc.query.general
@@ -1726,15 +1748,13 @@ local function assessment(outcome, summary, observations, findings)
   }
 end
 
-local function observe(ctx)
-  local path = ctx.args.siteinfo_path
-  if path == nil then
-    return assessment("inconclusive", "Select the public MediaWiki Action API path in the scan profile.")
-  end
-  local resp = ctx.http_get_selected_origin(path .. QUERY)
-  if not resp.ok then
-    return assessment("unavailable", "The selected origin did not return an HTTP response.")
-  end
+local function receipt_date(resp)
+  local observed = resp.observed_at
+  return observed and observed:match("^(%d%d%d%d%-%d%d%-%d%d)T%d%d:%d%d:%d%d[.%d]*Z$")
+end
+
+local function observe_mediawiki(resp)
+
   local version = mediawiki_release(resp)
   local parsed = version and release and release.parse and release.parse(version, "numeric")
   if not parsed or parsed.canonical ~= version or parsed.backport_risk or #parsed.components ~= 3 then
@@ -1745,7 +1765,7 @@ local function observe(ctx)
   local term = CALENDAR[major .. "." .. minor]
   local published = term and term.published[patch]
   local evaluated_at = resp.observed_at
-  local date = evaluated_at and evaluated_at:match("^(%d%d%d%d%-%d%d%-%d%d)T%d%d:%d%d:%d%d[.%d]*Z$")
+  local date = receipt_date(resp)
   if not published or not date or date < published then
     return assessment("inconclusive", "The release publication or observation date is outside the known calendar.")
   end
@@ -1775,17 +1795,166 @@ local function observe(ctx)
   }})
 end
 
+local DRUPAL = {
+  ["7"] = { cutoff = "2025-01-05", reference = "https://www.drupal.org/psa-2023-06-07", site = "http://drupal.org" },
+  -- The original Drupal 8 announcement gave November 2. Upstream published
+  -- 8.9.20 on November 17 and records that later date in its lifecycle history.
+  ["8"] = {
+    cutoff = "2021-11-17", reference = "https://www.drupal.org/project/drupal/releases/8.9.20",
+    site = "https://www.drupal.org",
+  },
+  ["9"] = { cutoff = "2023-11-01", reference = "https://www.drupal.org/psa-2023-11-01", site = "https://www.drupal.org" },
+}
+
+local function observe_drupal(resp)
+  local generator = direct_response(resp, "text/html") and single_header(resp, "x-generator")
+  local major, site
+  if generator then major, site = generator:match("^Drupal (%d+) %(([^()]+)%)$") end
+  local term = DRUPAL[major]
+  local date = receipt_date(resp)
+  if not term or site ~= term.site or not date or date <= term.cutoff then
+    return assessment("inconclusive", "The response did not establish a Drupal core major past its whole-major cutoff.")
+  end
+  local summary = "The declared Drupal core major is past its published upstream security-support term."
+  return assessment("matched", summary, { deployment_support = "unknown" }, {{
+    id = "drupal-core-eol",
+    title = "Drupal core release has reached upstream end of security support",
+    severity = "medium",
+    evidence = summary,
+    references = { term.reference, "https://www.drupal.org/about/core/policies/core-release-cycles/schedule#major-eol" },
+    metadata = {
+      product = "Drupal", component = "core", release_major = tonumber(major), release_precision = "major",
+      source_kind = "drupal_core_x_generator", support_tier = "upstream_security_support",
+      end_of_support = term.cutoff, evaluated_at = resp.observed_at, response_status = resp.status,
+      credentialless = true,
+    },
+  }})
+end
+
+local ZABBIX_POLICY = "https://www.zabbix.com/life_cycle_and_release_policy"
+local ZABBIX_QUERY = '{"jsonrpc":"2.0","method":"apiinfo.version","params":[],"id":1}'
+local ZABBIX = {
+  ["6.0"] = { cutoff = "2027-02-28", published = {
+    [0] = "2022-02-15", [1] = "2022-03-01", [2] = "2022-03-14", [3] = "2022-04-04",
+    [4] = "2022-05-03", [5] = "2022-05-30", [6] = "2022-06-27", [7] = "2022-07-25",
+    [8] = "2022-08-29", [9] = "2022-09-21", [10] = "2022-11-02", [11] = "2022-11-28",
+    [12] = "2022-12-05", [13] = "2023-02-01", [14] = "2023-03-08", [15] = "2023-03-31",
+    [16] = "2023-04-11", [17] = "2023-04-24", [18] = "2023-05-30", [19] = "2023-06-27",
+    [20] = "2023-07-31", [21] = "2023-08-22", [22] = "2023-09-25", [23] = "2023-10-31",
+    [24] = "2023-11-30", [25] = "2023-12-13", [26] = "2024-01-29", [27] = "2024-02-26",
+    [28] = "2024-03-25", [29] = "2024-04-22", [30] = "2024-05-21", [31] = "2024-06-17",
+    [32] = "2024-07-15", [33] = "2024-08-13", [34] = "2024-09-26", [35] = "2024-10-21",
+    [36] = "2024-11-19", [37] = "2024-12-17", [38] = "2025-01-27", [39] = "2025-02-24",
+    [40] = "2025-04-22", [41] = "2025-08-19", [42] = "2025-09-30", [43] = "2025-12-17",
+    [44] = "2026-02-11", [45] = "2026-03-10", [46] = "2026-05-05", [47] = "2026-07-07",
+    [48] = "2026-07-28", [49] = "2026-10-20",
+  } },
+  ["7.2"] = { unsupported_as_of = "2026-12-11", published = {
+    [0] = "2024-12-10", [1] = "2024-12-20", [2] = "2025-01-06", [3] = "2025-01-28",
+    [4] = "2025-02-25", [5] = "2025-03-27", [6] = "2025-04-23", [7] = "2025-05-20",
+    [8] = "2025-06-18", [9] = "2025-06-20", [10] = "2025-06-27", [11] = "2025-07-22",
+    [12] = "2025-08-19", [13] = "2025-10-01", [14] = "2025-10-28", [15] = "2025-12-17",
+  } },
+}
+
+local function observe_zabbix(resp)
+  local methods = single_header(resp, "access-control-allow-methods")
+  local headers = (single_header(resp, "access-control-allow-headers") or ""):lower()
+  local frontend_shape
+  if methods == "POST" and headers == "content-type" then
+    frontend_shape = "6.0"
+  elseif methods == "POST,OPTIONS" and headers == "content-type,authorization" then
+    frontend_shape = "7.2"
+  end
+  local response
+  if frontend_shape and direct_response(resp, "application/json")
+      and single_header(resp, "access-control-allow-origin") == "*"
+      and single_header(resp, "access-control-max-age") == "1000" then
+    response = decode_json_object(resp.body_slice)
+  end
+  local version
+  if response and response.jsonrpc == "2.0" and math.type(response.id) == "integer" and response.id == 1
+      and type(response.result) == "string" and response.result:match("^%d+%.%d+%.%d+$") then
+    local count = 0
+    for _ in pairs(response) do count = count + 1 end
+    if count == 3 then version = response.result end
+  end
+  local parsed = version and release and release.parse and release.parse(version, "numeric")
+  if not parsed or parsed.canonical ~= version or parsed.backport_risk or #parsed.components ~= 3 then
+    return assessment("inconclusive", "The response did not establish an exact Zabbix frontend API release.")
+  end
+  local major, minor, patch = table.unpack(parsed.components)
+  local branch = major .. "." .. minor
+  local term = branch == frontend_shape and ZABBIX[branch]
+  local date = receipt_date(resp)
+  local publication = term and term.published[patch]
+  if not publication or not date or date < publication then
+    return assessment("inconclusive", "The Zabbix frontend API release is outside the verified upstream calendar.")
+  end
+
+  local observations = { deployment_support = "unknown", server_daemon_release = "unknown" }
+  if term.cutoff and date < term.cutoff then
+    return assessment("not_matched", "The Zabbix frontend API branch is within its published limited support term.", observations)
+  end
+  if (term.cutoff and date <= term.cutoff) or (term.unsupported_as_of and date < term.unsupported_as_of) then
+    return assessment("inconclusive", "The observation does not establish that upstream limited support has ended.", observations)
+  end
+
+  local docs = "https://www.zabbix.com/documentation/" .. branch .. "/en/manual/api/reference/apiinfo/version"
+  local summary = "The declared Zabbix web frontend API branch is outside upstream security support."
+  return assessment("matched", summary, observations, {{
+    id = "zabbix-eol",
+    title = "Zabbix web frontend API release has reached upstream end of security support",
+    severity = "medium",
+    evidence = summary,
+    references = { docs, ZABBIX_POLICY },
+    metadata = {
+      product = "Zabbix", component = "web_frontend_api", release = version, release_precision = "exact",
+      source_kind = "zabbix_apiinfo_version", support_tier = "upstream_security_support",
+      end_of_support = term.cutoff, unsupported_as_of = term.unsupported_as_of,
+      evaluated_at = resp.observed_at, response_status = resp.status, credentialless = true,
+    },
+  }})
+end
+
+local function observe(ctx)
+  local path, evaluate
+  if ctx.args.zabbix_api_path then
+    path, evaluate = ctx.args.zabbix_api_path, observe_zabbix
+  elseif ctx.args.drupal_path then
+    path, evaluate = ctx.args.drupal_path, observe_drupal
+  elseif ctx.args.siteinfo_path then
+    path, evaluate = ctx.args.siteinfo_path .. QUERY, observe_mediawiki
+  else
+    return assessment("inconclusive", "Select a public release resource in the scan profile.")
+  end
+  local resp
+  if ctx.args.zabbix_api_path then
+    resp = ctx.http_post_selected_json(path)
+  else
+    resp = ctx.http_get_selected_origin(path)
+  end
+  if not resp.ok then
+    return assessment("unavailable", "The selected origin did not return an HTTP response.")
+  end
+  return evaluate(resp)
+end
+
 local function validate_args(args)
-  for key in pairs(args) do
-    if key ~= "siteinfo_path" and key ~= "dispatch_mode" then
+  local paths = 0
+  for key, value in pairs(args) do
+    if key == "siteinfo_path" or key == "drupal_path" or key == "zabbix_api_path" then
+      paths = paths + 1
+      local max_path = key == "siteinfo_path" and 256 - #QUERY or 256
+      if type(value) ~= "string" or #value > max_path or value:sub(1, 1) ~= "/"
+          or value:sub(1, 2) == "//" or value:find("[%s%c?#\\]") then
+        return false, key .. " must be an origin-form path without a query or fragment"
+      end
+    elseif key ~= "dispatch_mode" then
       return false, "unsupported web-published-release argument"
     end
   end
-  local path = args.siteinfo_path
-  if path ~= nil and (type(path) ~= "string" or #path > 256 - #QUERY or path:sub(1, 1) ~= "/"
-      or path:sub(1, 2) == "//" or path:find("[%s%c?#\\]")) then
-    return false, "siteinfo_path must be an origin-form path without a query or fragment"
-  end
+  if paths > 1 then return false, "select exactly one release resource path per invocation" end
   return true
 end
 
@@ -1793,7 +1962,8 @@ local MODULE_SPEC = {
   id = "web-published-release",
   name = "Web-published release lifecycle",
   transport = "tcp",
-  capabilities = { "http.get" },
+  capabilities = { "http.get", "http.post" },
+  read_only_json_query = ZABBIX_QUERY,
   limits = { max_requests = 1, max_read_bytes = 16384 },
   validate_args = validate_args,
   observe = observe,
