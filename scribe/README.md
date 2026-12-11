@@ -11,5 +11,16 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [http-cross-domain-policy](http-cross-domain-policy.lua) | Reads the Flash and Silverlight policy documents at their standard paths. Reports declared wildcards and scoped rules without fetching external resources. |
 | [hadoop-datanode-info](hadoop-datanode-info.lua) | Recognizes a legacy Hadoop DataNode status page. Records whether it links to a local log directory. |
 | [hadoop-tasktracker-info](hadoop-tasktracker-info.lua) | Recognizes a legacy MapReduce TaskTracker status page and records corroborated version and build information. Worker names and task details are omitted. |
+| [http-cors](http-cors.lua) | Classifies CORS response headers on an ordinary GET or HEAD. A response without CORS headers leaves origin-specific and preflight behavior unresolved. |
+| [http-ls](http-ls.lua) | Identifies common directory index pages and counts entries in the inspected response. Listed files are never fetched. |
+| [hadoop-jobtracker-info](hadoop-jobtracker-info.lua) | Corroborates a legacy JobTracker status page. Reports its version and aggregate section indicators without reading job history. |
 
-Set `dispatch_mode` to `identity-filtered` to require matching service or product hints, or to `disabled` to skip before sending. Each module's [fixtures and authoring spec](tests/) document its evidence and limits.
+When invoking a module with Scribe, set `dispatch_mode` to `identity-filtered` to require matching service or product hints, or to `disabled` to skip before sending. Each module's [fixtures and authoring spec](tests/) document its evidence and limits.
+
+## Community profile verification
+
+From this checkout, run the fixture against an app-scanner checkout with the Scribe phase. It admits an explicit Community profile and runs it on one ephemeral loopback endpoint with no service label. The fixture checks request counts and vulnerability record counts. Its local database socket is intentionally unused. This exercises the scan phase independently of profile storage, deployment, or a live network scan.
+
+```sh
+python3 scribe/tests/community/verify_profile.py /path/to/app-scanner
+```

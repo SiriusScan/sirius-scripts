@@ -1,0 +1,312 @@
+{
+  "fixtures": {
+    "/": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "application/json"],
+        ["Access-Control-Allow-Origin", "https://portal.tenant-secret.example:8443"],
+        ["Access-Control-Allow-Credentials", "true"],
+        ["Access-Control-Allow-Methods", "GET, POST, PUT, DELETE"],
+        ["Access-Control-Allow-Headers", "Content-Type, X-Secret-Req-Header"],
+        ["Access-Control-Expose-Headers", "X-Secret-Expose-Header, X-Request-Id"],
+        ["Access-Control-Max-Age", "600"],
+        ["Vary", "Accept-Encoding, Origin"],
+        ["Set-Cookie", "sid=ROOT_COOKIE_SECRET_111; HttpOnly; Secure"],
+        ["X-Internal-Debug", "RAW_HEADER_SECRET_222"]
+      ],
+      "body": "{\"secret_body\":\"BODY_SECRET_333\"}",
+      "forbidden_in_output": [
+        "portal.tenant-secret.example",
+        "X-Secret-Req-Header",
+        "X-Secret-Expose-Header",
+        "ROOT_COOKIE_SECRET_111",
+        "RAW_HEADER_SECRET_222",
+        "BODY_SECRET_333"
+      ]
+    },
+    "/positive-null-origin": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Origin", "null"],
+        ["Access-Control-Allow-Methods", "GET, HEAD"],
+        ["Access-Control-Max-Age", "0"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": []
+    },
+    "/positive-wildcard": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Origin", "*"],
+        ["Access-Control-Allow-Methods", "*"],
+        ["Access-Control-Allow-Headers", "*, X-Wildcard-Secret-Hdr"],
+        ["Access-Control-Expose-Headers", "*"],
+        ["Vary", "*"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": [
+        "X-Wildcard-Secret-Hdr"
+      ]
+    },
+    "/wildcard-with-credentials": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Origin", "*"],
+        ["Access-Control-Allow-Credentials", "true"],
+        ["Access-Control-Allow-Methods", "GET, POST"],
+        ["Set-Cookie", "session=WC_CRED_COOKIE_SECRET_444; Path=/"]
+      ],
+      "body": "sensitive-session-body-555",
+      "forbidden_in_output": [
+        "WC_CRED_COOKIE_SECRET_444",
+        "sensitive-session-body-555"
+      ]
+    },
+    "/nonstandard-cors-only": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Private-Network", "true"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": [
+        "Access-Control-Allow-Private-Network"
+      ]
+    },
+    "/absent-plain": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "text/html; charset=utf-8"],
+        ["Vary", "Accept-Encoding"],
+        ["Set-Cookie", "sid=ABSENT_COOKIE_SECRET_666; HttpOnly"]
+      ],
+      "body": "<html><body>Access-Control-Allow-Origin: *\nAccess-Control-Allow-Credentials: true</body></html>",
+      "forbidden_in_output": [
+        "ABSENT_COOKIE_SECRET_666"
+      ]
+    },
+    "/absent-vary-origin-only": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Vary", "Origin"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": []
+    },
+    "/absent-404": {
+      "status": 404,
+      "reason": "Not Found",
+      "headers": [
+        ["Content-Type", "text/plain"]
+      ],
+      "body": "Not Found",
+      "forbidden_in_output": []
+    },
+    "/login-401": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [
+        ["WWW-Authenticate", "Basic realm=\"PrivateLoginSecretRealm\""],
+        ["Set-Cookie", "login_sid=LOGIN_401_COOKIE_777; HttpOnly"]
+      ],
+      "body": "Authentication required",
+      "forbidden_in_output": [
+        "PrivateLoginSecretRealm",
+        "LOGIN_401_COOKIE_777"
+      ]
+    },
+    "/login-html-200": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "text/html"],
+        ["Set-Cookie", "csrf=LOGIN_CSRF_SECRET_888; Path=/"]
+      ],
+      "body": "<html><title>Sign In</title><form>Access-Control-Allow-Origin: https://fake.body.example</form></html>",
+      "forbidden_in_output": [
+        "LOGIN_CSRF_SECRET_888",
+        "fake.body.example"
+      ]
+    },
+    "/redirect-with-cors": {
+      "status": 302,
+      "reason": "Found",
+      "headers": [
+        ["Location", "https://sso.internal-secret.example/oauth?state=STATE_SECRET_999"],
+        ["Access-Control-Allow-Origin", "https://ui.internal-secret.example"],
+        ["Set-Cookie", "redir_sid=REDIR_COOKIE_SECRET_000"]
+      ],
+      "body": "",
+      "forbidden_in_output": [
+        "sso.internal-secret.example",
+        "STATE_SECRET_999",
+        "ui.internal-secret.example",
+        "REDIR_COOKIE_SECRET_000"
+      ]
+    },
+    "/invalid-origin-no-scheme": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Origin", "bad-origin-no-scheme.example"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": [
+        "bad-origin-no-scheme.example"
+      ]
+    },
+    "/invalid-origin-empty": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Origin", "   "]
+      ],
+      "body": "ok",
+      "forbidden_in_output": []
+    },
+    "/invalid-origin-trailing-slash": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Origin", "https://slash-origin.example/"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": [
+        "slash-origin.example"
+      ]
+    },
+    "/invalid-origin-userinfo": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Origin", "https://user:secretpass@userinfo.example"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": [
+        "secretpass",
+        "userinfo.example"
+      ]
+    },
+    "/invalid-origin-bad-port": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Origin", "https://badport.example:99999"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": [
+        "badport.example"
+      ]
+    },
+    "/invalid-credentials-false": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Origin", "https://valid.example"],
+        ["Access-Control-Allow-Credentials", "false"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": [
+        "valid.example"
+      ]
+    },
+    "/invalid-max-age": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Origin", "https://valid.example"],
+        ["Access-Control-Max-Age", "-1"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": [
+        "valid.example"
+      ]
+    },
+    "/invalid-methods-empty-slot": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Methods", "GET, , POST"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": []
+    },
+    "/invalid-headers-space": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Headers", "Bad Header Secret"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": [
+        "Bad Header Secret"
+      ]
+    },
+    "/duplicate-origin-lines": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Origin", "https://first-dup.example"],
+        ["Access-Control-Allow-Origin", "https://second-dup.example"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": [
+        "first-dup.example",
+        "second-dup.example"
+      ]
+    },
+    "/duplicate-origin-folded": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Origin", "https://folded-a.example, https://folded-b.example"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": [
+        "folded-a.example",
+        "folded-b.example"
+      ]
+    },
+    "/duplicate-credentials-lines": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Origin", "https://dup-cred.example"],
+        ["Access-Control-Allow-Credentials", "true"],
+        ["Access-Control-Allow-Credentials", "true"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": [
+        "dup-cred.example"
+      ]
+    },
+    "/duplicate-methods-lines": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Methods", "GET, POST"],
+        ["Access-Control-Allow-Methods", "DELETE"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": []
+    },
+    "/duplicate-headers-items": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Access-Control-Allow-Headers", "X-Dup-Secret, x-dup-secret, Content-Type"]
+      ],
+      "body": "ok",
+      "forbidden_in_output": [
+        "X-Dup-Secret",
+        "x-dup-secret"
+      ]
+    }
+  }
+}
