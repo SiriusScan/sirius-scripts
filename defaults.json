@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "nse": {
+    "default_scripts": [
+      "rsa-vuln-roca",
+      "smb2-security-mode",
+      "sshv1",
+      "ssl-dh-params",
+      "ssl-poodle"
+    ]
+  }
+}
