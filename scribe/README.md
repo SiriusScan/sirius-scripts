@@ -37,6 +37,7 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [couchdb-databases](couchdb-databases.lua) | Counts entries in the string array on GET `/_all_dbs`. The count can be a lower bound on a truncated response. Entry names are omitted. |
 | [http-traceroute](http-traceroute.lua) | Counts entries declared in complete `Via` fields on HEAD `/`. Multiple entries can describe the same intermediary. |
 | [cups-queue-info](cups-queue-info.lua) | Counts displayed active jobs on the first English CUPS `/jobs/` page. The CGI can return the same page for an empty queue and a denied query, so that page yields an inconclusive result. |
+| [http-wordpress-enum](http-wordpress-enum.lua) | Counts script and stylesheet references to conventional WordPress plugin and theme paths in the root HTML. The counts describe references on that page. |
 
 The following modules compare existing endpoint facts and send zero requests.
 

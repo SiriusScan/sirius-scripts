@@ -125,7 +125,7 @@ http-vuln-cve2014-2127,nse/http-vuln-cve2014-2127.nse,protocol review,,Original 
 http-vuln-cve2014-2128,nse/http-vuln-cve2014-2128.nse,protocol review,,Original uses pre-login Cisco VPN version evidence. Review the evidence source and advisory applicability separately.
 http-vuln-cve2014-2129,nse/http-vuln-cve2014-2129.nse,protocol review,,Original uses pre-login Cisco VPN version evidence. Review the evidence source and advisory applicability separately.
 http-webdav-scan,retained/nse/http-webdav-scan.nse,native observation,scribe/http-webdav-scan.lua,DAV compliance classes volunteered on HEAD /. Directory listings and write access are outside this observation.
-http-wordpress-enum,retained/nse/http-wordpress-enum.nse,scope review,,Original enumerates installed components. A public generator tag provides different evidence.
+http-wordpress-enum,retained/nse/http-wordpress-enum.nse,native observation,scribe/http-wordpress-enum.lua,Counts script and stylesheet references to conventional WordPress plugin or theme asset paths in the root HTML. Counts describe static markup.
 http-xssed,retained/nse/http-xssed.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 iec-identify,retained/nse/iec-identify.nse,scope review,,"Use an authorized ICS segment, bounded read-only operations and the correct target protocol or device class."
 iec61850-mms,retained/nse/iec61850-mms.nse,protocol review,,Review MMS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.

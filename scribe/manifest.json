@@ -591,6 +591,24 @@
         ]
       }
     },
+    "http-wordpress-enum": {
+      "id": "http-wordpress-enum",
+      "path": "scribe/http-wordpress-enum.lua",
+      "sha256": "877f19fe09c335ae67fb53455860315cdbf1fa0cb1b9b6d7f6e4c1ca92e66397",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP WordPress Asset Reference Observer",
+      "description": "Counts script and stylesheet references to conventional WordPress plugin or theme asset paths in the root HTML. Counts describe static markup.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "ovs-agent-version": {
       "id": "ovs-agent-version",
       "path": "scribe/ovs-agent-version.lua",
