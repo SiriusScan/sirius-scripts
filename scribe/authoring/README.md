@@ -3,7 +3,9 @@
 Scribe loads each native module as a self-contained Lua descriptor. Keep the
 module-specific spec beside its fixtures, then compose the catalog file from
 that spec and the shared core. Regenerate the catalog file when either input
-changes. The unconfigured template defaults to disabled.
+changes. Register the composed path, capabilities and SHA-256 digest in
+[the Scribe manifest](../manifest.json) so Community can select it by ID.
+The unconfigured template defaults to disabled.
 
 ```sh
 python3 scribe/authoring/compose.py --spec path/to/module.spec.lua \
@@ -20,7 +22,8 @@ host provides TLS verification, connection pooling, deadlines and body limits.
 A module that only interprets supplied endpoint facts can set `transport = "any"`
 and `capabilities = {}`. The composer then matches TCP and UDP. The shared core
 requires a zero request budget for this mode and rejects network capability declarations.
-Its usual endpoint-state and dispatch checks still apply.
+Set the transport to TCP or UDP when a zero-request comparison only applies
+to one protocol. The usual endpoint-state and dispatch checks still apply.
 
 Choose `default_mode = "permissive"` for production observations so that an
 unknown service or a nonstandard port remains eligible. Declare transport as
@@ -55,6 +58,16 @@ semantics. Both expose status, a bounded body slice, truncation state and
 case-insensitive header access. Use `header_truncated(name)` when a complete
 field is required. Response slicing limits how much the hook examines. The
 host HTTP client's response-size limit governs bytes read from the network.
+Request budgets count calls to the host. Its HTTP transport can replay an
+idempotent request when a reused connection breaks.
+
+On hosts that return TLS metadata, `response.certificate_name("subject")` and
+`response.certificate_name("issuer")` expose the negotiated leaf certificate’s
+distinguished names for local classification. The second return value is
+`complete` for a string of at most 2048 bytes, `oversized` for a longer
+field, or `unavailable` when the host omitted it. The latter two return
+`nil` as the value. Keep raw names out of module output. Body truncation
+includes both the host’s truncation flag and the per-module read limit.
 
 Return `identity` with observed signals, `assessment` with an explicit verdict,
 outcome and confidence, and `reason` when evidence is inconclusive. Output

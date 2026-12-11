@@ -37,14 +37,15 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"hbase-master-info", "hbase-region-info", "hadoop-secondary-namenode-info",
 		"http-methods", "http-internal-ip-disclosure", "http-webdav-scan",
 		"http-apache-negotiation", "http-referer-checker", "flume-master-info", "http-auth-finder",
-		"http-devframework",
+		"http-devframework", "unusual-port", "smtp-strangeport", "http-errors", "http-comments-displayer",
+		"http-gitweb-projects-enum", "cups-info", "http-sitemap-generator", "ssl-cert-intaddr",
 	}
 	expected := map[string]int{
 		"GET /master.jsp":             1,
 		"GET /dfshealth.jsp":          1,
 		"GET /jobtracker.jsp":         1,
-		"GET /":                       7,
-		"HEAD /":                      4,
+		"GET /":                       10,
+		"HEAD /":                      5,
 		"GET /robots.txt":             1,
 		"GET /server-status":          1,
 		"GET /crossdomain.xml":        1,
@@ -54,6 +55,8 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"GET /rs-status":              1,
 		"GET /status.jsp":             1,
 		"GET /flumemaster.jsp":        1,
+		"GET /printers/":              1,
+		"GET /sitemap.xml":            1,
 	}
 	catalog := scribe.NewCatalog(root, nil)
 	if err := catalog.Refresh(context.Background()); err != nil {
@@ -105,6 +108,9 @@ func TestPublishedObservationProfile(t *testing.T) {
 		case "/robots.txt":
 			w.Header().Set("Content-Type", "text/plain")
 			fmt.Fprintln(w, "User-agent: *\nDisallow: /fixture")
+		case "/sitemap.xml":
+			w.Header().Set("Content-Type", "application/xml")
+			fmt.Fprintf(w, `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>http://%s/child.xml</loc></sitemap></sitemapindex>`, r.Host)
 		case "/crossdomain.xml":
 			w.Header().Set("Content-Type", "application/xml")
 			fmt.Fprint(w, `<cross-domain-policy><site-control permitted-cross-domain-policies="none"/></cross-domain-policy>`)
@@ -122,7 +128,7 @@ func TestPublishedObservationProfile(t *testing.T) {
 			w.Header().Set("Content-Type", "text/html")
 			fmt.Fprint(w, `<html><title>Hadoop SecondaryNameNode</title><pre>Checkpoint Period: 3600 seconds
 Checkpoint Transactions: 500</pre></html>`)
-		case "/dfshealth.jsp", "/jobtracker.jsp", "/clientaccesspolicy.xml", "/tasktracker.jsp", "/browseDirectory.jsp":
+		case "/printers/", "/dfshealth.jsp", "/jobtracker.jsp", "/clientaccesspolicy.xml", "/tasktracker.jsp", "/browseDirectory.jsp":
 			http.NotFound(w, r)
 		case "/server-status":
 			w.Header().Set("Content-Type", "text/html")

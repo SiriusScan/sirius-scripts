@@ -46,7 +46,7 @@ citrix-enum-servers-xml,nse/citrix-enum-servers-xml.nse,scope review,,Original q
 clock-skew,retained/nse/clock-skew.nse,scan facts,,Requires service timestamp samples paired with scanner times and timing uncertainty. The current endpoint facts contain no samples.
 coap-resources,nse/coap-resources.nse,protocol review,,Review CoAP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 couchdb-databases,retained/nse/couchdb-databases.nse,scope review,,"Original lists database names. Evaluate an aggregate, identifier-free observation."
-cups-info,nse/cups-info.nse,protocol review,,Review IPP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+cups-info,nse/cups-info.nse,native observation,scribe/cups-info.lua,Counts queue states displayed on the first English CUPS printer listing page. Sends one GET /printers/ and omits per-queue details.
 cups-queue-info,retained/nse/cups-queue-info.nse,protocol review,,Review IPP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 db2-das-info,nse/db2-das-info.nse,protocol review,,Review DB2 DAS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 dhcp-discover,retained/nse/dhcp-discover.nse,segment discovery,,Use a single DHCPINFORM query. Other request types and address-selection overrides require separate network scope.
@@ -89,15 +89,15 @@ http-apache-server-status,nse/http-apache-server-status.nse,native observation,s
 http-auth,nse/http-auth.nse,native observation,scribe/http-auth.lua,Advertised authentication challenges on one response.
 http-auth-finder,retained/nse/http-auth-finder.nse,native observation,scribe/http-auth-finder.lua,Root-page password-form counts and HTTP challenge presence. The page is never crawled and forms are never submitted.
 http-bigip-cookie,nse/http-bigip-cookie.nse,native observation,scribe/http-bigip-cookie.lua,Persistence cookie format and address scope counts. Backend endpoints are omitted.
-http-comments-displayer,retained/nse/http-comments-displayer.nse,scope review,,Original outputs page comments. Define the purpose of a count-only or redacted observation before porting.
+http-comments-displayer,retained/nse/http-comments-displayer.nse,native observation,scribe/http-comments-displayer.lua,Counts complete HTML markup comments in the root page. Reports a lower bound for partial scans and omits comment contents.
 http-cors,nse/http-cors.nse,native observation,scribe/http-cors.lua,CORS headers from an ordinary response. Preflight behavior is outside the native observation.
 http-cross-domain-policy,retained/nse/http-cross-domain-policy.nse,native observation,scribe/http-cross-domain-policy.lua,"Declared legacy browser policies from two documents, without third-party lookup."
 http-csrf,retained/nse/http-csrf.nse,scope review,,Form markup alone cannot prove how a server enforces request integrity.
 http-devframework,retained/nse/http-devframework.nse,native observation,scribe/http-devframework.lua,Self-declared generator families in root-page HTML metadata. No fingerprint callbacks or extra paths.
 http-dombased-xss,retained/nse/http-dombased-xss.nse,scope review,,Client-side pattern matching alone cannot establish whether untrusted input reaches an executable context.
 http-drupal-enum,retained/nse/http-drupal-enum.nse,scope review,,"Original enumerates components, which exceeds a single-page product observation."
-http-errors,retained/nse/http-errors.nse,scope review,,Original crawls pages to collect errors. A response status alone has different coverage.
-http-gitweb-projects-enum,retained/nse/http-gitweb-projects-enum.nse,scope review,,"Original lists repositories, owners and descriptions. Determine whether an index-presence observation is sufficient."
+http-errors,retained/nse/http-errors.nse,native observation,scribe/http-errors.lua,Records the status and class of one GET of the root resource. Other paths and application errors encoded in a 200 response are outside its scope.
+http-gitweb-projects-enum,retained/nse/http-gitweb-projects-enum.nse,native observation,scribe/http-gitweb-projects-enum.lua,Counts identifiable Gitweb project rows on the root index. Repository and owner details are omitted.
 http-google-malware,retained/nse/http-google-malware.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 http-grep,retained/nse/http-grep.nse,scope review,,Original performs operator-defined text search across crawled pages.
 http-internal-ip-disclosure,nse/http-internal-ip-disclosure.nse,native observation,scribe/http-internal-ip-disclosure.lua,Address scope in an ordinary HEAD or GET redirect. Omits the original missing-Host trigger and fallback path.
@@ -112,7 +112,7 @@ http-referer-checker,retained/nse/http-referer-checker.nse,native observation,sc
 http-robots.txt,nse/http-robots.txt.nse,native observation,scribe/http-robots-txt.lua,Directive inventory from /robots.txt. Listed resources are never fetched.
 http-robtex-reverse-ip,retained/nse/http-robtex-reverse-ip.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 http-robtex-shared-ns,retained/nse/http-robtex-shared-ns.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
-http-sitemap-generator,retained/nse/http-sitemap-generator.nse,scope review,,Original builds a site map by following links. robots.txt metadata covers only declared references.
+http-sitemap-generator,retained/nse/http-sitemap-generator.nse,native observation,scribe/http-sitemap-generator.lua,Counts structurally complete entries in the Sitemaps 0.9 document at /sitemap.xml. Reads one document and omits all locations.
 http-svn-enum,retained/nse/http-svn-enum.nse,scope review,,Original enumerates contributors from repository history.
 http-svn-info,nse/http-svn-info.nse,scope review,,Original needs WebDAV repository properties absent from a normal HTTP response.
 http-trace,nse/http-trace.nse,scope review,,An advertised TRACE token does not establish TRACE behavior.
@@ -210,7 +210,7 @@ smb-system-info,retained/nse/smb-system-info.nse,separate profile,,"Starts a nam
 smb2-vuln-uptime,retained/nse/smb2-vuln-uptime.nse,scope review,,Uptime alone cannot establish installed patches.
 smtp-ntlm-info,retained/nse/smtp-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
 smtp-open-relay,retained/nse/smtp-open-relay.nse,scope review,,Original tests message handling across endpoints. A greeting is insufficient.
-smtp-strangeport,nse/smtp-strangeport.nse,protocol review,,Review SMTP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+smtp-strangeport,nse/smtp-strangeport.nse,native observation,scribe/smtp-strangeport.lua,Compares a supplied SMTP-family service label against the three conventional mail ports on open TCP. Sends zero requests.
 sniffer-detect,retained/nse/sniffer-detect.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
 snmp-info,nse/snmp-info.nse,protocol review,,Review SNMP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 snmp-interfaces,retained/nse/snmp-interfaces.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
@@ -223,7 +223,7 @@ snmp-win32-software,retained/nse/snmp-win32-software.nse,separate profile,,Usefu
 snmp-win32-users,retained/nse/snmp-win32-users.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
 socks-open-proxy,retained/nse/socks-open-proxy.nse,scope review,,Original establishes forwarding. A greeting is insufficient.
 ssh-auth-methods,retained/nse/ssh-auth-methods.nse,separate profile,,Starts SSH user authentication even to enumerate methods. Transport-only SSH checks can run separately.
-ssl-cert-intaddr,nse/ssl-cert-intaddr.nse,protocol review,,Review TLS handshake and certificate evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+ssl-cert-intaddr,nse/ssl-cert-intaddr.nse,native observation,scribe/ssl-cert-intaddr.lua,Counts complete RFC1918 IPv4 literals in named leaf subject and issuer attributes supplied by the HTTP host. Missing certificate metadata is inconclusive.
 ssl-enum-ciphers,nse/ssl-enum-ciphers.nse,protocol review,,Review TLS handshake and certificate evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 targets-asn,retained/nse/targets-asn.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
 targets-ipv6-eui64,retained/nse/targets-ipv6-eui64.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
@@ -237,7 +237,7 @@ targets-xml,retained/nse/targets-xml.nse,separate profile,,Produces or expands t
 telnet-ntlm-info,retained/nse/telnet-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
 tor-consensus-checker,retained/nse/tor-consensus-checker.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 ubiquiti-discovery,retained/nse/ubiquiti-discovery.nse,scope review,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
-unusual-port,retained/nse/unusual-port.nse,scan facts,,Compare a measured service label and its confidence with a versioned transport and port mapping. The draft Community runner supplies labels without their Nmap identification confidence.
+unusual-port,retained/nse/unusual-port.nse,native observation,scribe/unusual-port.lua,Compares supplied TCP or UDP service facts with a limited common-port map. Requires a supplied confidence of at least 0.7 and sends zero requests.
 upnp-info,retained/nse/upnp-info.nse,scope review,,Original combines SSDP and a description URL. Verify endpoint ownership before treating these as one observation.
 uptime-agent-info,retained/nse/uptime-agent-info.nse,scope review,,Useful exposure metadata. Scope collection and minimize returned management or filesystem detail; verify the uncredentialed transport before inclusion.
 vulners,retained/nse/vulners.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
