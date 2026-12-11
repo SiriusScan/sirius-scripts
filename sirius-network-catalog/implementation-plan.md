@@ -31,7 +31,7 @@ The worklist assigns every catalog ID to a collector and, for release checks, a 
 
 ## Reading implementation status
 
-`planned` is a research row. `in-development` means a module owner has the condition in scope. `evidence-limited` records the missing prerequisite that prevents an affirmative result. `pr-open` identifies a concrete implementation. Read its verification column for the furthest tested layer. A CLI result, a scanner-mapped record, a PostgreSQL source record and a rendered detail view are distinct milestones. The module and dependency columns link the changes needed for the row. Several links in one cell are space-separated. Each group can have implemented and outstanding rows at the same time.
+`planned` is a research row. `in-development` means a module owner has the condition in scope. `evidence-limited` records the missing prerequisite that prevents an affirmative result. `pr-open` identifies a concrete implementation. `merged` means the module reached the catalog default branch. The dependency links and verification column record scanner integration and test coverage. Read its verification column for the furthest tested layer. A CLI result, a scanner-mapped record, a PostgreSQL source record and a rendered detail view are distinct milestones. The module and dependency columns link the changes needed for the row. Several links in one cell are space-separated. Each group can have implemented and outstanding rows at the same time.
 
 ### Authoring the first live modules
 
