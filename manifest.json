@@ -3,19 +3,694 @@
   "version": "1.0.0",
   "description": "Curated SiriusScan community NSE checks",
   "scripts": {
+    "acarsd-info": {
+      "name": "acarsd-info",
+      "path": "nse/acarsd-info.nse",
+      "protocol": "*"
+    },
+    "address-info": {
+      "name": "address-info",
+      "path": "nse/address-info.nse",
+      "protocol": "*"
+    },
+    "afp-serverinfo": {
+      "name": "afp-serverinfo",
+      "path": "nse/afp-serverinfo.nse",
+      "protocol": "*"
+    },
+    "ajp-auth": {
+      "name": "ajp-auth",
+      "path": "nse/ajp-auth.nse",
+      "protocol": "*"
+    },
+    "ajp-headers": {
+      "name": "ajp-headers",
+      "path": "nse/ajp-headers.nse",
+      "protocol": "*"
+    },
+    "ajp-methods": {
+      "name": "ajp-methods",
+      "path": "nse/ajp-methods.nse",
+      "protocol": "*"
+    },
+    "allseeingeye-info": {
+      "name": "allseeingeye-info",
+      "path": "nse/allseeingeye-info.nse",
+      "protocol": "*"
+    },
+    "amqp-info": {
+      "name": "amqp-info",
+      "path": "nse/amqp-info.nse",
+      "protocol": "*"
+    },
+    "auth-spoof": {
+      "name": "auth-spoof",
+      "path": "nse/auth-spoof.nse",
+      "protocol": "*"
+    },
+    "bacnet-info": {
+      "name": "bacnet-info",
+      "path": "nse/bacnet-info.nse",
+      "protocol": "*"
+    },
+    "banner": {
+      "name": "banner",
+      "path": "nse/banner.nse",
+      "protocol": "*"
+    },
+    "bitcoin-info": {
+      "name": "bitcoin-info",
+      "path": "nse/bitcoin-info.nse",
+      "protocol": "*"
+    },
+    "bjnp-discover": {
+      "name": "bjnp-discover",
+      "path": "nse/bjnp-discover.nse",
+      "protocol": "*"
+    },
+    "cccam-version": {
+      "name": "cccam-version",
+      "path": "nse/cccam-version.nse",
+      "protocol": "*"
+    },
+    "citrix-enum-apps": {
+      "name": "citrix-enum-apps",
+      "path": "nse/citrix-enum-apps.nse",
+      "protocol": "*"
+    },
+    "citrix-enum-apps-xml": {
+      "name": "citrix-enum-apps-xml",
+      "path": "nse/citrix-enum-apps-xml.nse",
+      "protocol": "*"
+    },
+    "citrix-enum-servers": {
+      "name": "citrix-enum-servers",
+      "path": "nse/citrix-enum-servers.nse",
+      "protocol": "*"
+    },
+    "citrix-enum-servers-xml": {
+      "name": "citrix-enum-servers-xml",
+      "path": "nse/citrix-enum-servers-xml.nse",
+      "protocol": "*"
+    },
+    "coap-resources": {
+      "name": "coap-resources",
+      "path": "nse/coap-resources.nse",
+      "protocol": "*"
+    },
+    "couchdb-stats": {
+      "name": "couchdb-stats",
+      "path": "nse/couchdb-stats.nse",
+      "protocol": "couchdb"
+    },
+    "cups-info": {
+      "name": "cups-info",
+      "path": "nse/cups-info.nse",
+      "protocol": "*"
+    },
+    "daytime": {
+      "name": "daytime",
+      "path": "nse/daytime.nse",
+      "protocol": "*"
+    },
+    "db2-das-info": {
+      "name": "db2-das-info",
+      "path": "nse/db2-das-info.nse",
+      "protocol": "*"
+    },
+    "dicom-ping": {
+      "name": "dicom-ping",
+      "path": "nse/dicom-ping.nse",
+      "protocol": "*"
+    },
+    "dict-info": {
+      "name": "dict-info",
+      "path": "nse/dict-info.nse",
+      "protocol": "*"
+    },
+    "dns-nsid": {
+      "name": "dns-nsid",
+      "path": "nse/dns-nsid.nse",
+      "protocol": "dns"
+    },
+    "dns-recursion": {
+      "name": "dns-recursion",
+      "path": "nse/dns-recursion.nse",
+      "protocol": "dns"
+    },
+    "docker-version": {
+      "name": "docker-version",
+      "path": "nse/docker-version.nse",
+      "protocol": "*"
+    },
+    "drda-info": {
+      "name": "drda-info",
+      "path": "nse/drda-info.nse",
+      "protocol": "*"
+    },
+    "enip-info": {
+      "name": "enip-info",
+      "path": "nse/enip-info.nse",
+      "protocol": "*"
+    },
+    "epmd-info": {
+      "name": "epmd-info",
+      "path": "nse/epmd-info.nse",
+      "protocol": "*"
+    },
+    "fcrdns": {
+      "name": "fcrdns",
+      "path": "nse/fcrdns.nse",
+      "protocol": "*"
+    },
+    "fingerprint-strings": {
+      "name": "fingerprint-strings",
+      "path": "nse/fingerprint-strings.nse",
+      "protocol": "*"
+    },
+    "fox-info": {
+      "name": "fox-info",
+      "path": "nse/fox-info.nse",
+      "protocol": "*"
+    },
+    "freelancer-info": {
+      "name": "freelancer-info",
+      "path": "nse/freelancer-info.nse",
+      "protocol": "*"
+    },
+    "ftp-syst": {
+      "name": "ftp-syst",
+      "path": "nse/ftp-syst.nse",
+      "protocol": "ftp"
+    },
+    "ganglia-info": {
+      "name": "ganglia-info",
+      "path": "nse/ganglia-info.nse",
+      "protocol": "*"
+    },
+    "giop-info": {
+      "name": "giop-info",
+      "path": "nse/giop-info.nse",
+      "protocol": "*"
+    },
+    "gkrellm-info": {
+      "name": "gkrellm-info",
+      "path": "nse/gkrellm-info.nse",
+      "protocol": "*"
+    },
+    "hadoop-datanode-info": {
+      "name": "hadoop-datanode-info",
+      "path": "nse/hadoop-datanode-info.nse",
+      "protocol": "*"
+    },
+    "hadoop-tasktracker-info": {
+      "name": "hadoop-tasktracker-info",
+      "path": "nse/hadoop-tasktracker-info.nse",
+      "protocol": "*"
+    },
+    "hddtemp-info": {
+      "name": "hddtemp-info",
+      "path": "nse/hddtemp-info.nse",
+      "protocol": "*"
+    },
+    "hnap-info": {
+      "name": "hnap-info",
+      "path": "nse/hnap-info.nse",
+      "protocol": "*"
+    },
+    "http-apache-negotiation": {
+      "name": "http-apache-negotiation",
+      "path": "nse/http-apache-negotiation.nse",
+      "protocol": "http"
+    },
+    "http-apache-server-status": {
+      "name": "http-apache-server-status",
+      "path": "nse/http-apache-server-status.nse",
+      "protocol": "http"
+    },
+    "http-auth": {
+      "name": "http-auth",
+      "path": "nse/http-auth.nse",
+      "protocol": "http"
+    },
+    "http-bigip-cookie": {
+      "name": "http-bigip-cookie",
+      "path": "nse/http-bigip-cookie.nse",
+      "protocol": "http"
+    },
+    "http-cakephp-version": {
+      "name": "http-cakephp-version",
+      "path": "nse/http-cakephp-version.nse",
+      "protocol": "http"
+    },
+    "http-cisco-anyconnect": {
+      "name": "http-cisco-anyconnect",
+      "path": "nse/http-cisco-anyconnect.nse",
+      "protocol": "http"
+    },
+    "http-cookie-flags": {
+      "name": "http-cookie-flags",
+      "path": "nse/http-cookie-flags.nse",
+      "protocol": "http"
+    },
+    "http-cors": {
+      "name": "http-cors",
+      "path": "nse/http-cors.nse",
+      "protocol": "http"
+    },
+    "http-date": {
+      "name": "http-date",
+      "path": "nse/http-date.nse",
+      "protocol": "http"
+    },
+    "http-favicon": {
+      "name": "http-favicon",
+      "path": "nse/http-favicon.nse",
+      "protocol": "http"
+    },
+    "http-generator": {
+      "name": "http-generator",
+      "path": "nse/http-generator.nse",
+      "protocol": "http"
+    },
+    "http-headers": {
+      "name": "http-headers",
+      "path": "nse/http-headers.nse",
+      "protocol": "http"
+    },
+    "http-hp-ilo-info": {
+      "name": "http-hp-ilo-info",
+      "path": "nse/http-hp-ilo-info.nse",
+      "protocol": "http"
+    },
+    "http-internal-ip-disclosure": {
+      "name": "http-internal-ip-disclosure",
+      "path": "nse/http-internal-ip-disclosure.nse",
+      "protocol": "http"
+    },
+    "http-ls": {
+      "name": "http-ls",
+      "path": "nse/http-ls.nse",
+      "protocol": "http"
+    },
+    "http-php-version": {
+      "name": "http-php-version",
+      "path": "nse/http-php-version.nse",
+      "protocol": "http"
+    },
+    "http-qnap-nas-info": {
+      "name": "http-qnap-nas-info",
+      "path": "nse/http-qnap-nas-info.nse",
+      "protocol": "http"
+    },
+    "http-robots.txt": {
+      "name": "http-robots.txt",
+      "path": "nse/http-robots.txt.nse",
+      "protocol": "http"
+    },
+    "http-security-headers": {
+      "name": "http-security-headers",
+      "path": "nse/http-security-headers.nse",
+      "protocol": "http"
+    },
+    "http-server-header": {
+      "name": "http-server-header",
+      "path": "nse/http-server-header.nse",
+      "protocol": "http"
+    },
+    "http-svn-info": {
+      "name": "http-svn-info",
+      "path": "nse/http-svn-info.nse",
+      "protocol": "http"
+    },
+    "http-title": {
+      "name": "http-title",
+      "path": "nse/http-title.nse",
+      "protocol": "http"
+    },
+    "http-trace": {
+      "name": "http-trace",
+      "path": "nse/http-trace.nse",
+      "protocol": "http"
+    },
+    "http-trane-info": {
+      "name": "http-trane-info",
+      "path": "nse/http-trane-info.nse",
+      "protocol": "http"
+    },
+    "http-vuln-cve2014-2126": {
+      "name": "http-vuln-cve2014-2126",
+      "path": "nse/http-vuln-cve2014-2126.nse",
+      "protocol": "http"
+    },
+    "http-vuln-cve2014-2127": {
+      "name": "http-vuln-cve2014-2127",
+      "path": "nse/http-vuln-cve2014-2127.nse",
+      "protocol": "http"
+    },
+    "http-vuln-cve2014-2128": {
+      "name": "http-vuln-cve2014-2128",
+      "path": "nse/http-vuln-cve2014-2128.nse",
+      "protocol": "http"
+    },
+    "http-vuln-cve2014-2129": {
+      "name": "http-vuln-cve2014-2129",
+      "path": "nse/http-vuln-cve2014-2129.nse",
+      "protocol": "http"
+    },
+    "https-redirect": {
+      "name": "https-redirect",
+      "path": "nse/https-redirect.nse",
+      "protocol": "https"
+    },
+    "iax2-version": {
+      "name": "iax2-version",
+      "path": "nse/iax2-version.nse",
+      "protocol": "*"
+    },
+    "icap-info": {
+      "name": "icap-info",
+      "path": "nse/icap-info.nse",
+      "protocol": "*"
+    },
+    "ike-version": {
+      "name": "ike-version",
+      "path": "nse/ike-version.nse",
+      "protocol": "*"
+    },
+    "imap-capabilities": {
+      "name": "imap-capabilities",
+      "path": "nse/imap-capabilities.nse",
+      "protocol": "imap"
+    },
+    "ip-https-discover": {
+      "name": "ip-https-discover",
+      "path": "nse/ip-https-discover.nse",
+      "protocol": "*"
+    },
+    "ipmi-cipher-zero": {
+      "name": "ipmi-cipher-zero",
+      "path": "nse/ipmi-cipher-zero.nse",
+      "protocol": "*"
+    },
+    "ipmi-version": {
+      "name": "ipmi-version",
+      "path": "nse/ipmi-version.nse",
+      "protocol": "*"
+    },
+    "ipv6-node-info": {
+      "name": "ipv6-node-info",
+      "path": "nse/ipv6-node-info.nse",
+      "protocol": "*"
+    },
+    "irc-info": {
+      "name": "irc-info",
+      "path": "nse/irc-info.nse",
+      "protocol": "*"
+    },
+    "isns-info": {
+      "name": "isns-info",
+      "path": "nse/isns-info.nse",
+      "protocol": "*"
+    },
+    "jdwp-version": {
+      "name": "jdwp-version",
+      "path": "nse/jdwp-version.nse",
+      "protocol": "*"
+    },
+    "knx-gateway-info": {
+      "name": "knx-gateway-info",
+      "path": "nse/knx-gateway-info.nse",
+      "protocol": "*"
+    },
+    "ldap-rootdse": {
+      "name": "ldap-rootdse",
+      "path": "nse/ldap-rootdse.nse",
+      "protocol": "ldap"
+    },
+    "maxdb-info": {
+      "name": "maxdb-info",
+      "path": "nse/maxdb-info.nse",
+      "protocol": "*"
+    },
+    "mcafee-epo-agent": {
+      "name": "mcafee-epo-agent",
+      "path": "nse/mcafee-epo-agent.nse",
+      "protocol": "*"
+    },
+    "membase-http-info": {
+      "name": "membase-http-info",
+      "path": "nse/membase-http-info.nse",
+      "protocol": "*"
+    },
+    "memcached-info": {
+      "name": "memcached-info",
+      "path": "nse/memcached-info.nse",
+      "protocol": "memcached"
+    },
+    "mikrotik-routeros-version": {
+      "name": "mikrotik-routeros-version",
+      "path": "nse/mikrotik-routeros-version.nse",
+      "protocol": "*"
+    },
+    "murmur-version": {
+      "name": "murmur-version",
+      "path": "nse/murmur-version.nse",
+      "protocol": "*"
+    },
+    "mysql-info": {
+      "name": "mysql-info",
+      "path": "nse/mysql-info.nse",
+      "protocol": "mysql"
+    },
+    "nat-pmp-info": {
+      "name": "nat-pmp-info",
+      "path": "nse/nat-pmp-info.nse",
+      "protocol": "*"
+    },
+    "nbd-info": {
+      "name": "nbd-info",
+      "path": "nse/nbd-info.nse",
+      "protocol": "*"
+    },
+    "nbns-interfaces": {
+      "name": "nbns-interfaces",
+      "path": "nse/nbns-interfaces.nse",
+      "protocol": "*"
+    },
+    "nbstat": {
+      "name": "nbstat",
+      "path": "nse/nbstat.nse",
+      "protocol": "*"
+    },
+    "ncp-serverinfo": {
+      "name": "ncp-serverinfo",
+      "path": "nse/ncp-serverinfo.nse",
+      "protocol": "*"
+    },
+    "ndmp-version": {
+      "name": "ndmp-version",
+      "path": "nse/ndmp-version.nse",
+      "protocol": "*"
+    },
+    "netbus-version": {
+      "name": "netbus-version",
+      "path": "nse/netbus-version.nse",
+      "protocol": "*"
+    },
+    "nfs-showmount": {
+      "name": "nfs-showmount",
+      "path": "nse/nfs-showmount.nse",
+      "protocol": "nfs"
+    },
+    "ntp-info": {
+      "name": "ntp-info",
+      "path": "nse/ntp-info.nse",
+      "protocol": "ntp"
+    },
+    "omron-info": {
+      "name": "omron-info",
+      "path": "nse/omron-info.nse",
+      "protocol": "*"
+    },
+    "openflow-info": {
+      "name": "openflow-info",
+      "path": "nse/openflow-info.nse",
+      "protocol": "*"
+    },
+    "openlookup-info": {
+      "name": "openlookup-info",
+      "path": "nse/openlookup-info.nse",
+      "protocol": "*"
+    },
+    "openwebnet-discovery": {
+      "name": "openwebnet-discovery",
+      "path": "nse/openwebnet-discovery.nse",
+      "protocol": "*"
+    },
+    "oracle-tns-version": {
+      "name": "oracle-tns-version",
+      "path": "nse/oracle-tns-version.nse",
+      "protocol": "oracle"
+    },
+    "pcworx-info": {
+      "name": "pcworx-info",
+      "path": "nse/pcworx-info.nse",
+      "protocol": "*"
+    },
+    "pop3-capabilities": {
+      "name": "pop3-capabilities",
+      "path": "nse/pop3-capabilities.nse",
+      "protocol": "pop3"
+    },
+    "pptp-version": {
+      "name": "pptp-version",
+      "path": "nse/pptp-version.nse",
+      "protocol": "*"
+    },
+    "quake1-info": {
+      "name": "quake1-info",
+      "path": "nse/quake1-info.nse",
+      "protocol": "*"
+    },
+    "quake3-info": {
+      "name": "quake3-info",
+      "path": "nse/quake3-info.nse",
+      "protocol": "*"
+    },
+    "rdp-enum-encryption": {
+      "name": "rdp-enum-encryption",
+      "path": "nse/rdp-enum-encryption.nse",
+      "protocol": "rdp"
+    },
+    "rfc868-time": {
+      "name": "rfc868-time",
+      "path": "nse/rfc868-time.nse",
+      "protocol": "*"
+    },
+    "riak-http-info": {
+      "name": "riak-http-info",
+      "path": "nse/riak-http-info.nse",
+      "protocol": "*"
+    },
+    "rpcinfo": {
+      "name": "rpcinfo",
+      "path": "nse/rpcinfo.nse",
+      "protocol": "*"
+    },
     "rsa-vuln-roca": {
       "name": "rsa-vuln-roca",
       "path": "nse/rsa-vuln-roca.nse",
       "protocol": "*"
+    },
+    "rtsp-methods": {
+      "name": "rtsp-methods",
+      "path": "nse/rtsp-methods.nse",
+      "protocol": "rtsp"
+    },
+    "s7-info": {
+      "name": "s7-info",
+      "path": "nse/s7-info.nse",
+      "protocol": "*"
+    },
+    "servicetags": {
+      "name": "servicetags",
+      "path": "nse/servicetags.nse",
+      "protocol": "*"
+    },
+    "sip-methods": {
+      "name": "sip-methods",
+      "path": "nse/sip-methods.nse",
+      "protocol": "sip"
+    },
+    "skypev2-version": {
+      "name": "skypev2-version",
+      "path": "nse/skypev2-version.nse",
+      "protocol": "*"
+    },
+    "smb-os-discovery": {
+      "name": "smb-os-discovery",
+      "path": "nse/smb-os-discovery.nse",
+      "protocol": "smb"
+    },
+    "smb-protocols": {
+      "name": "smb-protocols",
+      "path": "nse/smb-protocols.nse",
+      "protocol": "smb"
+    },
+    "smb-security-mode": {
+      "name": "smb-security-mode",
+      "path": "nse/smb-security-mode.nse",
+      "protocol": "smb"
+    },
+    "smb-vuln-ms17-010": {
+      "name": "smb-vuln-ms17-010",
+      "path": "nse/smb-vuln-ms17-010.nse",
+      "protocol": "smb"
+    },
+    "smb2-capabilities": {
+      "name": "smb2-capabilities",
+      "path": "nse/smb2-capabilities.nse",
+      "protocol": "smb"
     },
     "smb2-security-mode": {
       "name": "smb2-security-mode",
       "path": "nse/smb2-security-mode.nse",
       "protocol": "smb"
     },
+    "smb2-time": {
+      "name": "smb2-time",
+      "path": "nse/smb2-time.nse",
+      "protocol": "smb"
+    },
+    "smtp-commands": {
+      "name": "smtp-commands",
+      "path": "nse/smtp-commands.nse",
+      "protocol": "smtp"
+    },
+    "smtp-strangeport": {
+      "name": "smtp-strangeport",
+      "path": "nse/smtp-strangeport.nse",
+      "protocol": "smtp"
+    },
+    "snmp-info": {
+      "name": "snmp-info",
+      "path": "nse/snmp-info.nse",
+      "protocol": "snmp"
+    },
+    "socks-auth-info": {
+      "name": "socks-auth-info",
+      "path": "nse/socks-auth-info.nse",
+      "protocol": "*"
+    },
+    "ssh-hostkey": {
+      "name": "ssh-hostkey",
+      "path": "nse/ssh-hostkey.nse",
+      "protocol": "ssh"
+    },
+    "ssh2-enum-algos": {
+      "name": "ssh2-enum-algos",
+      "path": "nse/ssh2-enum-algos.nse",
+      "protocol": "*"
+    },
     "sshv1": {
       "name": "sshv1",
       "path": "nse/sshv1.nse",
+      "protocol": "*"
+    },
+    "ssl-cert": {
+      "name": "ssl-cert",
+      "path": "nse/ssl-cert.nse",
+      "protocol": "*"
+    },
+    "ssl-cert-intaddr": {
+      "name": "ssl-cert-intaddr",
+      "path": "nse/ssl-cert-intaddr.nse",
+      "protocol": "*"
+    },
+    "ssl-date": {
+      "name": "ssl-date",
+      "path": "nse/ssl-date.nse",
       "protocol": "*"
     },
     "ssl-dh-params": {
@@ -23,9 +698,114 @@
       "path": "nse/ssl-dh-params.nse",
       "protocol": "*"
     },
+    "ssl-enum-ciphers": {
+      "name": "ssl-enum-ciphers",
+      "path": "nse/ssl-enum-ciphers.nse",
+      "protocol": "*"
+    },
+    "ssl-known-key": {
+      "name": "ssl-known-key",
+      "path": "nse/ssl-known-key.nse",
+      "protocol": "*"
+    },
     "ssl-poodle": {
       "name": "ssl-poodle",
       "path": "nse/ssl-poodle.nse",
+      "protocol": "*"
+    },
+    "sslv2": {
+      "name": "sslv2",
+      "path": "nse/sslv2.nse",
+      "protocol": "*"
+    },
+    "sstp-discover": {
+      "name": "sstp-discover",
+      "path": "nse/sstp-discover.nse",
+      "protocol": "*"
+    },
+    "stun-info": {
+      "name": "stun-info",
+      "path": "nse/stun-info.nse",
+      "protocol": "*"
+    },
+    "stun-version": {
+      "name": "stun-version",
+      "path": "nse/stun-version.nse",
+      "protocol": "*"
+    },
+    "teamspeak2-version": {
+      "name": "teamspeak2-version",
+      "path": "nse/teamspeak2-version.nse",
+      "protocol": "*"
+    },
+    "telnet-encryption": {
+      "name": "telnet-encryption",
+      "path": "nse/telnet-encryption.nse",
+      "protocol": "telnet"
+    },
+    "tftp-version": {
+      "name": "tftp-version",
+      "path": "nse/tftp-version.nse",
+      "protocol": "tftp"
+    },
+    "tls-alpn": {
+      "name": "tls-alpn",
+      "path": "nse/tls-alpn.nse",
+      "protocol": "*"
+    },
+    "tls-nextprotoneg": {
+      "name": "tls-nextprotoneg",
+      "path": "nse/tls-nextprotoneg.nse",
+      "protocol": "*"
+    },
+    "ventrilo-info": {
+      "name": "ventrilo-info",
+      "path": "nse/ventrilo-info.nse",
+      "protocol": "*"
+    },
+    "versant-info": {
+      "name": "versant-info",
+      "path": "nse/versant-info.nse",
+      "protocol": "*"
+    },
+    "vmware-version": {
+      "name": "vmware-version",
+      "path": "nse/vmware-version.nse",
+      "protocol": "*"
+    },
+    "vnc-info": {
+      "name": "vnc-info",
+      "path": "nse/vnc-info.nse",
+      "protocol": "vnc"
+    },
+    "voldemort-info": {
+      "name": "voldemort-info",
+      "path": "nse/voldemort-info.nse",
+      "protocol": "*"
+    },
+    "vuze-dht-info": {
+      "name": "vuze-dht-info",
+      "path": "nse/vuze-dht-info.nse",
+      "protocol": "*"
+    },
+    "weblogic-t3-info": {
+      "name": "weblogic-t3-info",
+      "path": "nse/weblogic-t3-info.nse",
+      "protocol": "*"
+    },
+    "x11-access": {
+      "name": "x11-access",
+      "path": "nse/x11-access.nse",
+      "protocol": "*"
+    },
+    "xmlrpc-methods": {
+      "name": "xmlrpc-methods",
+      "path": "nse/xmlrpc-methods.nse",
+      "protocol": "*"
+    },
+    "xmpp-info": {
+      "name": "xmpp-info",
+      "path": "nse/xmpp-info.nse",
       "protocol": "*"
     }
   }

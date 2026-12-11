@@ -1,0 +1,252 @@
+legacy_id,legacy_path,native_port_status,native_path,scope
+afp-ls,retained/nse/afp-ls.nse,protocol review,,Review AFP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+afp-showmount,retained/nse/afp-showmount.nse,protocol review,,Review AFP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+ajp-auth,nse/ajp-auth.nse,protocol review,,Review AJP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+asn-query,retained/nse/asn-query.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+auth-owners,retained/nse/auth-owners.nse,separate profile,,"Operator, application, account or session enumeration belongs in a separate scoped profile."
+auth-spoof,nse/auth-spoof.nse,protocol review,,Review Ident evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+bitcoinrpc-info,retained/nse/bitcoinrpc-info.nse,scope review,,Original uses JSON-RPC and may use credentials.
+broadcast-ataoe-discover,retained/nse/broadcast-ataoe-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-bjnp-discover,retained/nse/broadcast-bjnp-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-db2-discover,retained/nse/broadcast-db2-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-dhcp-discover,retained/nse/broadcast-dhcp-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-dhcp6-discover,retained/nse/broadcast-dhcp6-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-dns-service-discovery,retained/nse/broadcast-dns-service-discovery.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-dropbox-listener,retained/nse/broadcast-dropbox-listener.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-eigrp-discovery,retained/nse/broadcast-eigrp-discovery.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-hid-discoveryd,retained/nse/broadcast-hid-discoveryd.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-igmp-discovery,retained/nse/broadcast-igmp-discovery.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-jenkins-discover,retained/nse/broadcast-jenkins-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-listener,retained/nse/broadcast-listener.nse,separate profile,,Use a segment-specific passive discovery task. Captures broadcast metadata from other hosts.
+broadcast-ms-sql-discover,retained/nse/broadcast-ms-sql-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-netbios-master-browser,retained/nse/broadcast-netbios-master-browser.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-networker-discover,retained/nse/broadcast-networker-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-novell-locate,retained/nse/broadcast-novell-locate.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-ospf2-discover,retained/nse/broadcast-ospf2-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-pc-anywhere,retained/nse/broadcast-pc-anywhere.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-pc-duo,retained/nse/broadcast-pc-duo.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-pim-discovery,retained/nse/broadcast-pim-discovery.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-ping,retained/nse/broadcast-ping.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-pppoe-discover,retained/nse/broadcast-pppoe-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-rip-discover,retained/nse/broadcast-rip-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-ripng-discover,retained/nse/broadcast-ripng-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-sonicwall-discover,retained/nse/broadcast-sonicwall-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-sybase-asa-discover,retained/nse/broadcast-sybase-asa-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-tellstick-discover,retained/nse/broadcast-tellstick-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-upnp-info,retained/nse/broadcast-upnp-info.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-versant-locate,retained/nse/broadcast-versant-locate.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-wpad-discover,retained/nse/broadcast-wpad-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-wsdd-discover,retained/nse/broadcast-wsdd-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+broadcast-xdmcp-discover,retained/nse/broadcast-xdmcp-discover.nse,segment discovery,,"Local broadcast or multicast discovery is meaningful on an approved interface. Verify protocol, raw-socket needs and possible target expansion before scheduling."
+cics-info,retained/nse/cics-info.nse,separate profile,,"Uses a login or identity-bearing session, authenticated query, or privileged management operation."
+citrix-enum-apps,nse/citrix-enum-apps.nse,protocol review,,Review Citrix ICA evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+citrix-enum-apps-xml,nse/citrix-enum-apps-xml.nse,scope review,,Original queries Citrix XML for application inventory and ACLs.
+citrix-enum-servers,nse/citrix-enum-servers.nse,protocol review,,Review Citrix ICA evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+citrix-enum-servers-xml,nse/citrix-enum-servers-xml.nse,scope review,,Original queries Citrix XML for server-farm membership.
+clock-skew,retained/nse/clock-skew.nse,scan facts,,Requires service timestamp samples paired with scanner times and timing uncertainty. The current endpoint facts contain no samples.
+coap-resources,nse/coap-resources.nse,protocol review,,Review CoAP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+couchdb-databases,retained/nse/couchdb-databases.nse,scope review,,"Original lists database names. Evaluate an aggregate, identifier-free observation."
+cups-info,nse/cups-info.nse,protocol review,,Review IPP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+cups-queue-info,retained/nse/cups-queue-info.nse,protocol review,,Review IPP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+db2-das-info,nse/db2-das-info.nse,protocol review,,Review DB2 DAS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+dhcp-discover,retained/nse/dhcp-discover.nse,segment discovery,,Use a single DHCPINFORM query. Other request types and address-selection overrides require separate network scope.
+dicom-ping,nse/dicom-ping.nse,protocol review,,Review DICOM evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+dns-blacklist,retained/nse/dns-blacklist.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+dns-cache-snoop,retained/nse/dns-cache-snoop.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+dns-check-zone,retained/nse/dns-check-zone.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+dns-client-subnet-scan,retained/nse/dns-client-subnet-scan.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+dns-ip6-arpa-scan,retained/nse/dns-ip6-arpa-scan.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+dns-nsec-enum,retained/nse/dns-nsec-enum.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+dns-nsec3-enum,retained/nse/dns-nsec3-enum.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+dns-random-srcport,retained/nse/dns-random-srcport.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+dns-random-txid,retained/nse/dns-random-txid.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+dns-service-discovery,retained/nse/dns-service-discovery.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+dns-srv-enum,retained/nse/dns-srv-enum.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+dns-zeustracker,retained/nse/dns-zeustracker.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+dns-zone-transfer,retained/nse/dns-zone-transfer.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+duplicates,retained/nse/duplicates.nse,scan facts,,"Requires a post-scan comparison of previously observed certificate or SSH key fingerprints, NetBIOS names or MAC addresses. An endpoint invocation sees no cross-host registry."
+eap-info,retained/nse/eap-info.nse,segment discovery,,"Limit to the intended network, discovery phase and interface. Preserve for an explicit on-link discovery profile."
+eppc-enum-processes,retained/nse/eppc-enum-processes.nse,separate profile,,"Operator, application, account or session enumeration belongs in a separate scoped profile."
+finger,retained/nse/finger.nse,separate profile,,"Operator, application, account or session enumeration belongs in a separate scoped profile."
+flume-master-info,retained/nse/flume-master-info.nse,native observation,scribe/flume-master-info.lua,Legacy Flume Master role and public numeric version. Environment and configuration pages are omitted.
+ftp-anon,retained/nse/ftp-anon.nse,separate profile,,"Sends anonymous FTP login credentials. Retain for an anonymous-access profile, outside strict zero-auth."
+giop-info,nse/giop-info.nse,protocol review,,Review GIOP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+gopher-ls,retained/nse/gopher-ls.nse,protocol review,,Review Gopher evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+gpsd-info,retained/nse/gpsd-info.nse,protocol review,,Review GPSD evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+hadoop-datanode-info,nse/hadoop-datanode-info.nse,native observation,scribe/hadoop-datanode-info.lua,"Legacy DataNode page, with schema and summary counts."
+hadoop-jobtracker-info,retained/nse/hadoop-jobtracker-info.nse,native observation,scribe/hadoop-jobtracker-info.lua,"Legacy JobTracker status page, omitting job and peer lists."
+hadoop-namenode-info,retained/nse/hadoop-namenode-info.nse,native observation,scribe/hadoop-namenode-info.lua,"Legacy NameNode health summary, omitting peer addresses."
+hadoop-secondary-namenode-info,retained/nse/hadoop-secondary-namenode-info.nse,native observation,scribe/hadoop-secondary-namenode-info.lua,Secondary role and checkpoint statistics from /status.jsp. Directory paths and peer addresses are omitted.
+hadoop-tasktracker-info,nse/hadoop-tasktracker-info.nse,native observation,scribe/hadoop-tasktracker-info.lua,"Legacy TaskTracker version and section indicators, omitting job contents."
+hartip-info,retained/nse/hartip-info.nse,protocol review,,Review HART-IP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+hbase-master-info,retained/nse/hbase-master-info.nse,native observation,scribe/hbase-master-info.lua,Legacy Master role and public versions on /master.jsp.
+hbase-region-info,retained/nse/hbase-region-info.nse,native observation,scribe/hbase-region-info.lua,RegionServer role and aggregate metrics from /rs-status. Region names and peer addresses are omitted.
+hostmap-bfk,retained/nse/hostmap-bfk.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+hostmap-crtsh,retained/nse/hostmap-crtsh.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+hostmap-robtex,retained/nse/hostmap-robtex.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+http-apache-negotiation,nse/http-apache-negotiation.nse,native observation,scribe/http-apache-negotiation.lua,Negotiation declarations from HEAD /. Resource guessing and Apache module attribution are omitted.
+http-apache-server-status,nse/http-apache-server-status.nse,native observation,scribe/http-apache-server-status.lua,Apache status schema. Optional private-status policy finding.
+http-auth,nse/http-auth.nse,native observation,scribe/http-auth.lua,Advertised authentication challenges on one response.
+http-auth-finder,retained/nse/http-auth-finder.nse,native observation,scribe/http-auth-finder.lua,Root-page password-form counts and HTTP challenge presence. The page is never crawled and forms are never submitted.
+http-bigip-cookie,nse/http-bigip-cookie.nse,native observation,scribe/http-bigip-cookie.lua,Persistence cookie format and address scope counts. Backend endpoints are omitted.
+http-comments-displayer,retained/nse/http-comments-displayer.nse,scope review,,Original outputs page comments. Define the purpose of a count-only or redacted observation before porting.
+http-cors,nse/http-cors.nse,native observation,scribe/http-cors.lua,CORS headers from an ordinary response. Preflight behavior is outside the native observation.
+http-cross-domain-policy,retained/nse/http-cross-domain-policy.nse,native observation,scribe/http-cross-domain-policy.lua,"Declared legacy browser policies from two documents, without third-party lookup."
+http-csrf,retained/nse/http-csrf.nse,scope review,,Form markup alone cannot prove how a server enforces request integrity.
+http-devframework,retained/nse/http-devframework.nse,native observation,scribe/http-devframework.lua,Self-declared generator families in root-page HTML metadata. No fingerprint callbacks or extra paths.
+http-dombased-xss,retained/nse/http-dombased-xss.nse,scope review,,Client-side pattern matching alone cannot establish whether untrusted input reaches an executable context.
+http-drupal-enum,retained/nse/http-drupal-enum.nse,scope review,,"Original enumerates components, which exceeds a single-page product observation."
+http-errors,retained/nse/http-errors.nse,scope review,,Original crawls pages to collect errors. A response status alone has different coverage.
+http-gitweb-projects-enum,retained/nse/http-gitweb-projects-enum.nse,scope review,,"Original lists repositories, owners and descriptions. Determine whether an index-presence observation is sufficient."
+http-google-malware,retained/nse/http-google-malware.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+http-grep,retained/nse/http-grep.nse,scope review,,Original performs operator-defined text search across crawled pages.
+http-internal-ip-disclosure,nse/http-internal-ip-disclosure.nse,native observation,scribe/http-internal-ip-disclosure.lua,Address scope in an ordinary HEAD or GET redirect. Omits the original missing-Host trigger and fallback path.
+http-ls,nse/http-ls.nse,native observation,scribe/http-ls.lua,Directory index schema and counts on one supplied path.
+http-malware-host,retained/nse/http-malware-host.nse,scope review,,Review freshness and specificity of the original compromise indicator before claiming coverage.
+http-mcmp,retained/nse/http-mcmp.nse,scope review,,Original uses protocol-specific management verbs. GET and HEAD do not test those verbs.
+http-methods,retained/nse/http-methods.nse,native observation,scribe/http-methods.lua,Allow metadata from one HEAD or GET. Methods are never exercised or inferred from response codes.
+http-ntlm-info,retained/nse/http-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+http-open-proxy,retained/nse/http-open-proxy.nse,scope review,,Forwarding requires evidence beyond an ordinary response from one endpoint.
+http-open-redirect,retained/nse/http-open-redirect.nse,scope review,,An ordinary redirect cannot establish caller control of the destination.
+http-referer-checker,retained/nse/http-referer-checker.nse,native observation,scribe/http-referer-checker.lua,Counts cross-origin script references in the root page. No referenced script is fetched.
+http-robots.txt,nse/http-robots.txt.nse,native observation,scribe/http-robots-txt.lua,Directive inventory from /robots.txt. Listed resources are never fetched.
+http-robtex-reverse-ip,retained/nse/http-robtex-reverse-ip.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+http-robtex-shared-ns,retained/nse/http-robtex-shared-ns.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+http-sitemap-generator,retained/nse/http-sitemap-generator.nse,scope review,,Original builds a site map by following links. robots.txt metadata covers only declared references.
+http-svn-enum,retained/nse/http-svn-enum.nse,scope review,,Original enumerates contributors from repository history.
+http-svn-info,nse/http-svn-info.nse,scope review,,Original needs WebDAV repository properties absent from a normal HTTP response.
+http-trace,nse/http-trace.nse,scope review,,An advertised TRACE token does not establish TRACE behavior.
+http-traceroute,retained/nse/http-traceroute.nse,scope review,,Original uses several requests to infer proxy hops.
+http-useragent-tester,retained/nse/http-useragent-tester.nse,scope review,,Original compares responses across multiple client identities.
+http-vhosts,retained/nse/http-vhosts.nse,scope review,,Original varies virtual host identities. A single selected host has different coverage.
+http-vlcstreamer-ls,retained/nse/http-vlcstreamer-ls.nse,scope review,,Original retrieves file listings. Decide whether aggregate exposure evidence serves the same purpose.
+http-vuln-cve2014-2126,nse/http-vuln-cve2014-2126.nse,protocol review,,Original uses pre-login Cisco VPN version evidence. Review the evidence source and advisory applicability separately.
+http-vuln-cve2014-2127,nse/http-vuln-cve2014-2127.nse,protocol review,,Original uses pre-login Cisco VPN version evidence. Review the evidence source and advisory applicability separately.
+http-vuln-cve2014-2128,nse/http-vuln-cve2014-2128.nse,protocol review,,Original uses pre-login Cisco VPN version evidence. Review the evidence source and advisory applicability separately.
+http-vuln-cve2014-2129,nse/http-vuln-cve2014-2129.nse,protocol review,,Original uses pre-login Cisco VPN version evidence. Review the evidence source and advisory applicability separately.
+http-webdav-scan,retained/nse/http-webdav-scan.nse,native observation,scribe/http-webdav-scan.lua,DAV compliance classes volunteered on HEAD /. Directory listings and write access are outside this observation.
+http-wordpress-enum,retained/nse/http-wordpress-enum.nse,scope review,,Original enumerates installed components. A public generator tag provides different evidence.
+http-xssed,retained/nse/http-xssed.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+iec-identify,retained/nse/iec-identify.nse,scope review,,"Use an authorized ICS segment, bounded read-only operations and the correct target protocol or device class."
+iec61850-mms,retained/nse/iec61850-mms.nse,protocol review,,Review MMS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+imap-ntlm-info,retained/nse/imap-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+impress-remote-discover,retained/nse/impress-remote-discover.nse,scope review,,Service or exposure metadata can be useful. Bound collection to the authorized service and limit potentially sensitive returned fields.
+informix-tables,retained/nse/informix-tables.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+ip-forwarding,retained/nse/ip-forwarding.nse,scope review,,This topology check uses a second responding host. Both endpoints and the gateway need to fall within the discovery scope.
+ip-geolocation-geoplugin,retained/nse/ip-geolocation-geoplugin.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+ip-geolocation-ipinfodb,retained/nse/ip-geolocation-ipinfodb.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+ip-geolocation-maxmind,retained/nse/ip-geolocation-maxmind.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+ipidseq,retained/nse/ipidseq.nse,scope review,,"Constrain the supplementary scan phase, protocol exchanges and output to approved scope. Do not infer patch level from approximate evidence."
+ipmi-cipher-zero,nse/ipmi-cipher-zero.nse,scope review,,Ordinary product identity does not establish authentication policy.
+ipv6-multicast-mld-list,retained/nse/ipv6-multicast-mld-list.nse,segment discovery,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
+ipv6-node-info,nse/ipv6-node-info.nse,protocol review,,Review ICMPv6 evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+irc-botnet-channels,retained/nse/irc-botnet-channels.nse,separate profile,,Reads IRC channel metadata with an IRC registration exchange. Retain for scoped incident response.
+iscsi-info,retained/nse/iscsi-info.nse,separate profile,,Attempts an iSCSI login after discovery. Retain the original separately from discovery-only checks.
+jdwp-version,nse/jdwp-version.nse,protocol review,,Review JDWP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+knx-gateway-discover,retained/nse/knx-gateway-discover.nse,protocol review,,Review KNXnet/IP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+ldap-search,retained/nse/ldap-search.nse,protocol review,,Review LDAP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+lexmark-config,retained/nse/lexmark-config.nse,scope review,,Useful exposure metadata. Scope collection and minimize returned management or filesystem detail; verify the uncredentialed transport before inclusion.
+llmnr-resolve,retained/nse/llmnr-resolve.nse,scope review,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
+lltd-discovery,retained/nse/lltd-discovery.nse,segment discovery,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
+metasploit-info,retained/nse/metasploit-info.nse,separate profile,,"Uses a login or identity-bearing session, authenticated query, or privileged management operation."
+modbus-discover,retained/nse/modbus-discover.nse,protocol review,,Review Modbus evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+mongodb-databases,retained/nse/mongodb-databases.nse,protocol review,,Review MongoDB evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+mongodb-info,retained/nse/mongodb-info.nse,protocol review,,Review MongoDB evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+mqtt-subscribe,retained/nse/mqtt-subscribe.nse,protocol review,,Review MQTT evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+mrinfo,retained/nse/mrinfo.nse,scope review,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
+ms-sql-config,retained/nse/ms-sql-config.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+ms-sql-dac,retained/nse/ms-sql-dac.nse,protocol review,,Review SQL Server evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+ms-sql-hasdbaccess,retained/nse/ms-sql-hasdbaccess.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+ms-sql-info,retained/nse/ms-sql-info.nse,protocol review,,Review SQL Server evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+ms-sql-ntlm-info,retained/nse/ms-sql-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+ms-sql-tables,retained/nse/ms-sql-tables.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+msrpc-enum,retained/nse/msrpc-enum.nse,separate profile,,Queries endpoint-mapper information over SMB and can use Windows credentials.
+mtrace,retained/nse/mtrace.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
+multicast-profinet-discovery,retained/nse/multicast-profinet-discovery.nse,segment discovery,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
+mysql-audit,retained/nse/mysql-audit.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+mysql-databases,retained/nse/mysql-databases.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+mysql-users,retained/nse/mysql-users.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+mysql-variables,retained/nse/mysql-variables.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+nbd-info,nse/nbd-info.nse,protocol review,,Review NBD evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+nbns-interfaces,nse/nbns-interfaces.nse,protocol review,,Review NetBIOS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+nbstat,nse/nbstat.nse,protocol review,,Review NetBIOS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+ncp-enum-users,retained/nse/ncp-enum-users.nse,separate profile,,"Operator, application, account or session enumeration belongs in a separate scoped profile."
+ndmp-fs-info,retained/nse/ndmp-fs-info.nse,protocol review,,Review NDMP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+nfs-ls,retained/nse/nfs-ls.nse,protocol review,,Review NFS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+nfs-showmount,nse/nfs-showmount.nse,protocol review,,Review NFS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+nfs-statfs,retained/nse/nfs-statfs.nse,protocol review,,Review NFS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+nntp-ntlm-info,retained/nse/nntp-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+ntp-monlist,retained/nse/ntp-monlist.nse,protocol review,,Review NTP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+omp2-enum-targets,retained/nse/omp2-enum-targets.nse,separate profile,,"Uses a login or identity-bearing session, authenticated query, or privileged management operation."
+ovs-agent-version,retained/nse/ovs-agent-version.nse,scope review,,Original combines GET and an RPC POST. Assess whether the ordinary response alone identifies the version.
+p2p-conficker,retained/nse/p2p-conficker.nse,separate profile,,"Malware service identification for incident response. Evidence is specific to the infection protocol, not generic port reachability."
+path-mtu,retained/nse/path-mtu.nse,scope review,,"Constrain the supplementary scan phase, protocol exchanges and output to approved scope. Do not infer patch level from approximate evidence."
+pop3-ntlm-info,retained/nse/pop3-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+port-states,retained/nse/port-states.nse,scan facts,,"Requires the full per-host state table. Community currently sends only open TCP and UDP endpoints, so closed and filtered ranges cannot be reconstructed."
+profinet-cm-lookup,retained/nse/profinet-cm-lookup.nse,segment discovery,,"Use an authorized ICS segment, bounded read-only operations and the correct target protocol or device class."
+qscan,retained/nse/qscan.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
+rdp-ntlm-info,retained/nse/rdp-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+redis-info,retained/nse/redis-info.nse,protocol review,,Review Redis evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+resolveall,retained/nse/resolveall.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
+reverse-index,retained/nse/reverse-index.nse,scan facts,,Requires a scan-wide grouping of existing host observations by port or service. The current Scribe phase runs once per host.
+rmi-dumpregistry,retained/nse/rmi-dumpregistry.nse,protocol review,,Review RMI evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+rpc-grind,retained/nse/rpc-grind.nse,protocol review,,Review RPC evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+rpcap-info,retained/nse/rpcap-info.nse,protocol review,,Review RPCAP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+rsync-list-modules,retained/nse/rsync-list-modules.nse,protocol review,,Review rsync evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+rusers,retained/nse/rusers.nse,separate profile,,"Operator, application, account or session enumeration belongs in a separate scoped profile."
+shodan-api,retained/nse/shodan-api.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+smb-double-pulsar-backdoor,retained/nse/smb-double-pulsar-backdoor.nse,separate profile,,Backdoor-presence check uses SMB exchanges. Keep for incident response outside a zero-auth profile.
+smb-enum-domains,retained/nse/smb-enum-domains.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+smb-enum-groups,retained/nse/smb-enum-groups.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+smb-enum-processes,retained/nse/smb-enum-processes.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+smb-enum-services,retained/nse/smb-enum-services.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+smb-enum-sessions,retained/nse/smb-enum-sessions.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+smb-enum-shares,retained/nse/smb-enum-shares.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+smb-ls,retained/nse/smb-ls.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+smb-mbenum,retained/nse/smb-mbenum.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+smb-security-mode,nse/smb-security-mode.nse,protocol review,,Review SMB evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+smb-server-stats,retained/nse/smb-server-stats.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+smb-system-info,retained/nse/smb-system-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+smb2-vuln-uptime,retained/nse/smb2-vuln-uptime.nse,scope review,,Uptime alone cannot establish installed patches.
+smtp-ntlm-info,retained/nse/smtp-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+smtp-open-relay,retained/nse/smtp-open-relay.nse,scope review,,Original tests message handling across endpoints. A greeting is insufficient.
+smtp-strangeport,nse/smtp-strangeport.nse,protocol review,,Review SMTP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+sniffer-detect,retained/nse/sniffer-detect.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
+snmp-info,nse/snmp-info.nse,protocol review,,Review SNMP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+snmp-interfaces,retained/nse/snmp-interfaces.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+snmp-netstat,retained/nse/snmp-netstat.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+snmp-processes,retained/nse/snmp-processes.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+snmp-sysdescr,retained/nse/snmp-sysdescr.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+snmp-win32-services,retained/nse/snmp-win32-services.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+snmp-win32-shares,retained/nse/snmp-win32-shares.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+snmp-win32-software,retained/nse/snmp-win32-software.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+snmp-win32-users,retained/nse/snmp-win32-users.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
+socks-open-proxy,retained/nse/socks-open-proxy.nse,scope review,,Original establishes forwarding. A greeting is insufficient.
+ssh-auth-methods,retained/nse/ssh-auth-methods.nse,separate profile,,Starts SSH user authentication even to enumerate methods. Transport-only SSH checks can run separately.
+ssl-cert-intaddr,nse/ssl-cert-intaddr.nse,protocol review,,Review TLS handshake and certificate evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+ssl-enum-ciphers,nse/ssl-enum-ciphers.nse,protocol review,,Review TLS handshake and certificate evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+targets-asn,retained/nse/targets-asn.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
+targets-ipv6-eui64,retained/nse/targets-ipv6-eui64.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
+targets-ipv6-map4to6,retained/nse/targets-ipv6-map4to6.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
+targets-ipv6-multicast-echo,retained/nse/targets-ipv6-multicast-echo.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
+targets-ipv6-multicast-invalid-dst,retained/nse/targets-ipv6-multicast-invalid-dst.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
+targets-ipv6-multicast-mld,retained/nse/targets-ipv6-multicast-mld.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
+targets-ipv6-wordlist,retained/nse/targets-ipv6-wordlist.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
+targets-traceroute,retained/nse/targets-traceroute.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
+targets-xml,retained/nse/targets-xml.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
+telnet-ntlm-info,retained/nse/telnet-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
+tor-consensus-checker,retained/nse/tor-consensus-checker.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+ubiquiti-discovery,retained/nse/ubiquiti-discovery.nse,scope review,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
+unusual-port,retained/nse/unusual-port.nse,scan facts,,Compare a measured service label and its confidence with a versioned transport and port mapping. The draft Community runner supplies labels without their Nmap identification confidence.
+upnp-info,retained/nse/upnp-info.nse,scope review,,Original combines SSDP and a description URL. Verify endpoint ownership before treating these as one observation.
+uptime-agent-info,retained/nse/uptime-agent-info.nse,scope review,,Useful exposure metadata. Scope collection and minimize returned management or filesystem detail; verify the uncredentialed transport before inclusion.
+vulners,retained/nse/vulners.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+vuze-dht-info,nse/vuze-dht-info.nse,protocol review,,Review Vuze DHT evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+wdb-version,retained/nse/wdb-version.nse,protocol review,,Review WDB evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+weblogic-t3-info,nse/weblogic-t3-info.nse,protocol review,,Review T3 evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+whois-domain,retained/nse/whois-domain.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+whois-ip,retained/nse/whois-ip.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+wsdd-discover,retained/nse/wsdd-discover.nse,scope review,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
+x11-access,nse/x11-access.nse,protocol review,,Review X11 evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+xdmcp-discover,retained/nse/xdmcp-discover.nse,protocol review,,Review XDMCP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+xmlrpc-methods,nse/xmlrpc-methods.nse,scope review,,A GET or HEAD response does not establish RPC introspection behavior.

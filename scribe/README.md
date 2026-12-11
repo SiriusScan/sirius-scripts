@@ -1,3 +1,40 @@
 # Scribe
 
-Place Scribe Lua modules in this directory.
+Native Sirius modules live directly in this directory. The following HTTP observations use the [shared authoring template](authoring/README.md). All requests are credential-free and stay on the selected endpoint. The cross-domain policy module reads up to two documents. Each other module below sends at most one request. Their default dispatch mode includes endpoints with missing or conflicting service labels and endpoints on nonstandard ports.
+
+| Module | Evidence and interpretation |
+| --- | --- |
+| [http-auth](http-auth.lua) | Records the authentication schemes advertised by a 401 or 407 response. Accepts GET or HEAD. Incomplete challenges are inconclusive. |
+| [http-robots-txt](http-robots-txt.lua) | Summarizes directives from one GET of `/robots.txt`. Listed paths and sitemaps are never fetched. |
+| [http-apache-server-status](http-apache-server-status.lua) | Identifies Apache status pages using corroborating fields. Reports an observation by default. Set `require_private_status=true` to report confirmed unauthenticated access as a policy finding. |
+| [http-bigip-cookie](http-bigip-cookie.lua) | Identifies the cleartext IPv4 persistence-cookie format. Reports address scopes and counts. Backend endpoints, pool names and cookie values are omitted. |
+| [http-cross-domain-policy](http-cross-domain-policy.lua) | Reads the Flash and Silverlight policy documents at their standard paths. Reports declared wildcards and scoped rules without fetching external resources. |
+| [hadoop-datanode-info](hadoop-datanode-info.lua) | Recognizes a legacy Hadoop DataNode status page. Records whether it links to a local log directory. |
+| [hadoop-tasktracker-info](hadoop-tasktracker-info.lua) | Recognizes a legacy MapReduce TaskTracker status page and records corroborated version and build information. Worker names and task details are omitted. |
+| [http-cors](http-cors.lua) | Classifies CORS response headers on an ordinary GET or HEAD. A response without CORS headers leaves origin-specific and preflight behavior unresolved. |
+| [http-ls](http-ls.lua) | Identifies common directory index pages and counts entries in the inspected response. Listed files are never fetched. |
+| [hadoop-jobtracker-info](hadoop-jobtracker-info.lua) | Corroborates a legacy JobTracker status page. Reports its version and aggregate section indicators without reading job history. |
+| [hadoop-namenode-info](hadoop-namenode-info.lua) | Reads the legacy NameNode health page. Records version and aggregate storage and node counts without following links to peers. |
+| [hbase-master-info](hbase-master-info.lua) | Identifies the HBase Master role from the legacy `/master.jsp` page and reports validated HBase and Hadoop versions. |
+| [hbase-region-info](hbase-region-info.lua) | Reads `/rs-status` for the RegionServer role, software versions and aggregate metrics. Region names and peer addresses are omitted. |
+| [hadoop-secondary-namenode-info](hadoop-secondary-namenode-info.lua) | Reads `/status.jsp` for the secondary NameNode role, build information and checkpoint statistics. Directory lists contribute counts only. |
+| [http-methods](http-methods.lua) | Records standard methods advertised in `Allow` on a HEAD or GET of `/`. An absent field leaves the method policy unknown. |
+| [http-internal-ip-disclosure](http-internal-ip-disclosure.lua) | Classifies the address scope declared in an ordinary redirect from `/`. Only scope and comparison metadata are returned. The module sends HEAD by default and accepts GET. |
+| [http-webdav-scan](http-webdav-scan.lua) | Reads declared WebDAV compliance classes from the `DAV` header on HEAD `/`. A missing header leaves WebDAV support unknown. |
+| [http-apache-negotiation](http-apache-negotiation.lua) | Reads negotiation headers on HEAD `/`. A standard `TCN` response type declares transparent negotiation. `Vary: Negotiate` alone records only the cache key. |
+| [http-referer-checker](http-referer-checker.lua) | Counts cross-origin script references in the HTML returned by GET `/`. Counts describe static markup and cover only the inspected prefix when parsing reaches a limit. |
+| [flume-master-info](flume-master-info.lua) | Identifies the legacy Apache Flume Master role from `/flumemaster.jsp`. Reports the numeric version when available. Environment and configuration pages stay outside its scope. |
+| [http-auth-finder](http-auth-finder.lua) | Counts forms with password inputs on GET `/` and records whether a 401 or 407 includes a challenge. Login, registration and reset forms can all contain password inputs. |
+| [http-devframework](http-devframework.lua) | Records recognized software families named by a generator declaration in the root page’s HTML head. Versions are omitted and runtime identity stays unconfirmed. |
+
+When invoking a module with Scribe, set `dispatch_mode` to `identity-filtered` to require matching service or product hints, or to `disabled` to skip before sending. Each module's [fixtures and authoring spec](tests/) document its evidence and limits.
+
+The [native port ledger](porting.csv) covers the 251 NSE originals added in this restoration. Each completed row links the native module to its original and describes the evidence it preserves. The remaining rows identify protocol and scope reviews, segment discovery, scan-fact requirements and separate profiles. The [retention ledger](../nse/retention.csv) records catalog membership for all 612 legacy IDs.
+
+## Community profile verification
+
+From this checkout, run the fixture against an app-scanner checkout with the Scribe phase. It admits an explicit Community profile and runs it on one ephemeral loopback endpoint with no service label. The fixture checks request counts and vulnerability record counts. Its local database socket is intentionally unused. This exercises the scan phase independently of profile storage, deployment, or a live network scan.
+
+```sh
+python3 scribe/tests/community/verify_profile.py /path/to/app-scanner
+```

@@ -1,0 +1,217 @@
+{
+  "description": "Synthetic local loopback fixtures for scribe/http-auth.lua (no external targets).",
+  "fixtures": {
+    "/normal-basic": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [
+        ["WWW-Authenticate", "Basic realm=\"Admin Console\", charset=\"UTF-8\""],
+        ["Set-Cookie", "session=DO_NOT_LEAK_COOKIE_VALUE_001; HttpOnly"]
+      ],
+      "body": "Authentication required: DO_NOT_LEAK_BODY_SECRET_001",
+      "forbidden_in_output": [
+        "DO_NOT_LEAK_COOKIE_VALUE_001",
+        "DO_NOT_LEAK_BODY_SECRET_001"
+      ]
+    },
+    "/normal-proxy-407": {
+      "status": 407,
+      "reason": "Proxy Authentication Required",
+      "headers": [
+        ["Proxy-Authenticate", "Basic realm=\"Corp Proxy\""]
+      ],
+      "body": "Proxy auth required",
+      "forbidden_in_output": []
+    },
+    "/multi-header-lines": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [
+        ["WWW-Authenticate", "Negotiate"],
+        ["WWW-Authenticate", "NTLM"],
+        [
+          "WWW-Authenticate",
+          "Digest realm=\"example.com\", qop=\"auth,auth-int\", nonce=\"SECRET_NONCE_12345\", opaque=\"SECRET_OPAQUE_67890\", algorithm=SHA-256, stale=false, domain=\"/admin https://user:PASS_LEAK_999@internal.test/api?token=QUERY_SECRET_888#frag\""
+        ],
+        ["WWW-Authenticate", "Basic realm=\"example.com\", charset=\"UTF-8\""]
+      ],
+      "body": "Unauthorized",
+      "forbidden_in_output": [
+        "SECRET_NONCE_12345",
+        "SECRET_OPAQUE_67890",
+        "PASS_LEAK_999",
+        "QUERY_SECRET_888"
+      ]
+    },
+    "/multi-folded-single-line": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [
+        [
+          "WWW-Authenticate",
+          "Negotiate YIIFSECRETTOKEN68==, NTLM, Digest realm=\"corp, \\\"east\\\"\", qop=\"auth, auth-int\", nonce=\"FOLDED_SECRET_NONCE==\", algorithm=\"MD5-sess\", Basic realm=\"Fallback\""
+        ]
+      ],
+      "body": "Unauthorized",
+      "forbidden_in_output": [
+        "YIIFSECRETTOKEN68==",
+        "FOLDED_SECRET_NONCE=="
+      ]
+    },
+    "/multi-digest-and-bearer": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [
+        [
+          "WWW-Authenticate",
+          "Digest realm=\"api.internal\", algorithm=SHA-256, qop=\"auth\", nonce=\"NONCE_SHA256_SECRET\", userhash=true"
+        ],
+        [
+          "WWW-Authenticate",
+          "Digest realm=\"api.internal\", algorithm=MD5, qop=\"auth\", nonce=\"NONCE_MD5_SECRET\""
+        ],
+        [
+          "WWW-Authenticate",
+          "Bearer realm=\"api.internal\", scope=\"read write\", error=\"invalid_token\", error_description=\"Bearer token SECRET_BEARER_DESC expired\", secret=\"TOP_SECRET_PARAM_VAL\""
+        ]
+      ],
+      "body": "Unauthorized",
+      "forbidden_in_output": [
+        "NONCE_SHA256_SECRET",
+        "NONCE_MD5_SECRET",
+        "SECRET_BEARER_DESC",
+        "TOP_SECRET_PARAM_VAL"
+      ]
+    },
+    "/public-200": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "text/html; charset=utf-8"]
+      ],
+      "body": "<html><body>Public landing page</body></html>",
+      "forbidden_in_output": []
+    },
+    "/forbidden-403": {
+      "status": 403,
+      "reason": "Forbidden",
+      "headers": [
+        ["Content-Type", "text/plain"]
+      ],
+      "body": "Forbidden",
+      "forbidden_in_output": []
+    },
+    "/redirect-302": {
+      "status": 302,
+      "reason": "Found",
+      "headers": [
+        ["Location", "/normal-basic"]
+      ],
+      "body": "",
+      "forbidden_in_output": []
+    },
+    "/missing-header-401": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [],
+      "body": "Unauthorized without challenge header",
+      "forbidden_in_output": []
+    },
+    "/malformed-unterminated": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [
+        ["WWW-Authenticate", "Basic realm=\"unterminated SECRET_MALFORMED_VAL"]
+      ],
+      "body": "Unauthorized",
+      "forbidden_in_output": [
+        "SECRET_MALFORMED_VAL"
+      ]
+    },
+    "/malformed-no-scheme": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [
+        ["WWW-Authenticate", "realm=\"NoScheme\", nonce=\"SECRET_NOSCHEME\""]
+      ],
+      "body": "Unauthorized",
+      "forbidden_in_output": [
+        "SECRET_NOSCHEME"
+      ]
+    },
+    "/malformed-empty": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [
+        ["WWW-Authenticate", "   "]
+      ],
+      "body": "Unauthorized",
+      "forbidden_in_output": []
+    },
+    "/malformed-empty-value": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [
+        ["WWW-Authenticate", "Basic realm="]
+      ],
+      "body": "Unauthorized",
+      "forbidden_in_output": []
+    },
+    "/malformed-missing-comma": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [
+        ["WWW-Authenticate", "Basic realm=\"a\" charset=\"UTF-8\""]
+      ],
+      "body": "Unauthorized",
+      "forbidden_in_output": []
+    },
+    "/malformed-partial-multi": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [
+        ["WWW-Authenticate", "Basic realm=\"Good\""],
+        ["WWW-Authenticate", "Digest realm=\"broken SECRET_PARTIAL_LEAK"]
+      ],
+      "body": "Unauthorized",
+      "forbidden_in_output": [
+        "SECRET_PARTIAL_LEAK"
+      ]
+    },
+    "/ambiguous-dup-param": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [
+        ["WWW-Authenticate", "Basic realm=\"First\", realm=\"Second\""]
+      ],
+      "body": "Unauthorized",
+      "forbidden_in_output": []
+    },
+    "/ambiguous-unquoted-nonce": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [
+        [
+          "WWW-Authenticate",
+          "Digest realm=\"Router\", nonce=np9qe4zJBAA=SECRET_UNQUOTED_NONCE, algorithm=MD5"
+        ]
+      ],
+      "body": "Unauthorized",
+      "forbidden_in_output": [
+        "SECRET_UNQUOTED_NONCE",
+        "np9qe4zJBAA"
+      ]
+    },
+    "/ambiguous-200-with-header": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["WWW-Authenticate", "Basic realm=\"Unexpected\", token=\"SECRET_200_TOK\""]
+      ],
+      "body": "OK",
+      "forbidden_in_output": [
+        "SECRET_200_TOK"
+      ]
+    }
+  }
+}
