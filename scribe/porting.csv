@@ -47,7 +47,7 @@ clock-skew,retained/nse/clock-skew.nse,scan facts,,Requires service timestamp sa
 coap-resources,nse/coap-resources.nse,protocol review,,Review CoAP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 couchdb-databases,retained/nse/couchdb-databases.nse,native observation,scribe/couchdb-databases.lua,Counts entries in a JSON string array returned by GET /_all_dbs. A truncated array can establish a lower bound. Database names are omitted.
 cups-info,nse/cups-info.nse,native observation,scribe/cups-info.lua,Counts queue states displayed on the first English CUPS printer listing page. Sends one GET /printers/ and omits per-queue details.
-cups-queue-info,retained/nse/cups-queue-info.nse,protocol review,,Review IPP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+cups-queue-info,retained/nse/cups-queue-info.nse,native observation,scribe/cups-queue-info.lua,Counts displayed active job rows on a corroborated English CUPS jobs page. An empty shell or incomplete page is inconclusive.
 db2-das-info,nse/db2-das-info.nse,protocol review,,Review DB2 DAS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 dhcp-discover,retained/nse/dhcp-discover.nse,segment discovery,,Use a single DHCPINFORM query. Other request types and address-selection overrides require separate network scope.
 dicom-ping,nse/dicom-ping.nse,protocol review,,Review DICOM evidence and transport support. The shared template currently exposes HTTP GET and HEAD.

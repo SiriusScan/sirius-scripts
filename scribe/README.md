@@ -36,6 +36,7 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [ovs-agent-version](ovs-agent-version.lua) | Recognizes the Oracle Virtual Server Agent public documentation page on GET `/`. Its title and heading have a historical association with version 2.2. |
 | [couchdb-databases](couchdb-databases.lua) | Counts entries in the string array on GET `/_all_dbs`. The count can be a lower bound on a truncated response. Entry names are omitted. |
 | [http-traceroute](http-traceroute.lua) | Counts entries declared in complete `Via` fields on HEAD `/`. Multiple entries can describe the same intermediary. |
+| [cups-queue-info](cups-queue-info.lua) | Counts displayed active jobs on the first English CUPS `/jobs/` page. The CGI can return the same page for an empty queue and a denied query, so that page yields an inconclusive result. |
 
 The following modules compare existing endpoint facts and send zero requests.
 
