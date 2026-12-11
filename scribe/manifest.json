@@ -409,9 +409,14 @@
       "min_api_version": 1,
       "title": "NemesIIS (CVE-2026-142748) ASP.NET Carrier Probe",
       "description": "Active marker probe and passive classic ASP.NET triage for NemesIIS (CVE-2026-142748) on IIS endpoints.",
-      "cve": ["CVE-2026-142748"],
+      "cve": [
+        "CVE-2026-142748"
+      ],
       "severity": "critical",
-      "capabilities": ["http.get", "tcp.exchange"],
+      "capabilities": [
+        "http.get",
+        "tcp.exchange"
+      ],
       "enabled_by_default": true,
       "references": [
         "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748",
@@ -419,8 +424,17 @@
         "https://www.slcyber.io/research/nemesiis-writeup"
       ],
       "target_hints": {
-        "protocols": ["tcp"],
-        "ports": [80, 443, 8080, 8443, 8530, 8531]
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          80,
+          443,
+          8080,
+          8443,
+          8530,
+          8531
+        ]
       },
       "review": {
         "path": "confidence.stack.score",
@@ -964,6 +978,39 @@
         "http.head"
       ],
       "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "smtp-greeting": {
+      "id": "smtp-greeting",
+      "path": "scribe/smtp-greeting.lua",
+      "sha256": "fbb64f18ebdcc10da8df27b4f7b5032f8bbb7f277318ddaf1721ad1b90f45412",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Exim SMTP Greeting Release Review",
+      "description": "Evaluates a single credential-free SMTP 220 greeting for strict upstream Exim release attribution, suppresses downstream distribution packaging or backport indicators, and emits informational SIRIUS-REVIEW-CVE-* items for matching advisory ranges.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
+      "references": [
+        "https://www.exim.org/static/doc/security/",
+        "https://github.com/Exim/exim/wiki/EximSecurity",
+        "https://www.rfc-editor.org/rfc/rfc5321"
+      ],
       "target_hints": {
         "protocols": [
           "tcp"
