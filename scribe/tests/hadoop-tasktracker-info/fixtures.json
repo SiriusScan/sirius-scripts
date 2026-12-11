@@ -1,0 +1,188 @@
+{
+  "description": "Synthetic HTTP fixtures for scribe/hadoop-tasktracker-info.lua loopback regression verification.",
+  "fixtures": {
+    "/tasktracker.jsp": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "text/html; charset=utf-8"],
+        ["Server", "Jetty(6.1.26)"],
+        ["Set-Cookie", "JSESSIONID=sentinel_cookie_never_leak; HttpOnly"]
+      ],
+      "body": "<html>\n<title>tracker_worker07.corp.internal:localhost/10.99.88.77:50123 Task Tracker Status</title>\n<body>\n<h1>tracker_worker07.corp.internal:localhost/10.99.88.77:50123 Task Tracker Status</h1>\n<img src=\"/static/hadoop-logo.jpg\"/><br>\n<b>Version:</b> 0.20.1,\n                f415ef415ef415ef415ef415ef415ef415ef415e<br>\n<b>Compiled:</b> Wed May 11 22:33:44 PDT 2011 by\n                 bob from unknown<br>\n<h2>Running tasks</h2>\n<center>\n<table border=2 cellpadding=\"5\" cellspacing=\"2\">\n<tr><td align=\"center\">Task Attempts</td><td>Status</td><td>Progress</td><td>Errors</td></tr>\n<tr><td>attempt_202612101200_0042_m_000001_0</td><td>RUNNING</td><td>42.50%</td><td>/user/alice.secret/payroll_2026</td></tr>\n</table>\n</center>\n<h2>Non-Running Tasks</h2>\n<table border=2 cellpadding=\"5\" cellspacing=\"2\">\n<tr><td align=\"center\">Task Attempts</td><td>Status</td></tr>\n<tr><td>attempt_202612101200_0041_r_000000_0</td><td>SUCCEEDED</td></tr>\n</table>\n<h2>Tasks from Running Jobs</h2>\n<center>\n<table border=2 cellpadding=\"5\" cellspacing=\"2\">\n<tr><td align=\"center\">Task Attempts</td><td>Status</td><td>Progress</td><td>Errors</td></tr>\n<tr><td>attempt_202612101200_0042_m_000002_0</td><td>RUNNING</td><td>12.00%</td><td>node09.cluster.internal</td></tr>\n</table>\n</center>\n<h2>Local Logs</h2>\n<a href=\"/logs/secret-dir/task.log?token=sentinel_log_token\">Log</a> directory\n<hr>\n<a href=\"http://hadoop.apache.org/core\">Hadoop</a>, 2009.<br>\n</body>\n</html>\n",
+      "forbidden_in_output": [
+        "worker07.corp.internal",
+        "10.99.88.77",
+        "50123",
+        "by bob",
+        "bob",
+        "alice.secret",
+        "payroll_2026",
+        "attempt_202612101200_0042_m_000001_0",
+        "attempt_202612101200_0041_r_000000_0",
+        "attempt_202612101200_0042_m_000002_0",
+        "node09.cluster.internal",
+        "sentinel_cookie_never_leak",
+        "sentinel_log_token",
+        "/logs/secret-dir"
+      ]
+    },
+    "/matched-hadoop-121": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "text/html; charset=ISO-8859-1"]
+      ],
+      "body": "<html><head><title>tracker_dn04.internal:127.0.0.1:41002 TaskTracker Status</title></head><body><h1>tracker_dn04.internal:127.0.0.1:41002 TaskTracker Status</h1><strong>Version:</strong> 1.2.1, r1503152<br/><strong>Compiled:</strong> 2013-07-22T15:23:09Z by hortonfo from branch-1.2<br/><h2>Running tasks</h2><table><tr><th>Task Attempts</th><th>Status</th><th>Progress</th></tr><tr><td>attempt_20130722_0001_m_000000_0</td><td>RUNNING</td><td>99%</td></tr></table><h2>Local Logs</h2><a href=\"/logs/\">Log</a> directory</body></html>",
+      "forbidden_in_output": [
+        "dn04.internal",
+        "41002",
+        "hortonfo",
+        "branch-1.2",
+        "attempt_20130722_0001_m_000000_0"
+      ]
+    },
+    "/matched-no-builder": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "text/html"]
+      ],
+      "body": "<html><title>Task Tracker Status</title><body><h1>Task Tracker Status</h1><b>Version:</b> 1.0.4<br><b>Compiled:</b> Mon Jan 10 08:00:00 UTC 2011<br><h2>Running tasks</h2></body></html>",
+      "forbidden_in_output": []
+    },
+    "/negative-404": {
+      "status": 404,
+      "reason": "Not Found",
+      "headers": [
+        ["Content-Type", "text/html"]
+      ],
+      "body": "<html><title>Error 404 Not Found</title><body>HTTP ERROR 404 Problem accessing /tasktracker.jsp.</body></html>",
+      "forbidden_in_output": []
+    },
+    "/negative-generic-200": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "text/html; charset=utf-8"]
+      ],
+      "body": "<html><head><title>Welcome to Example Portal</title></head><body><h1>Welcome</h1><p>Internal portal status ok.</p></body></html>",
+      "forbidden_in_output": []
+    },
+    "/negative-jobtracker-200": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "text/html; charset=utf-8"]
+      ],
+      "body": "<html><head><title>jt01.corp.internal Hadoop Map/Reduce Administration</title></head><body><h1>jt01.corp.internal Hadoop Map/Reduce Administration</h1><b>State:</b> RUNNING<br><b>Version:</b> 0.20.1, f415ef415ef415ef415ef415ef415ef415ef415e<br><b>Compiled:</b> Wed May 11 22:33:44 PDT 2011 by bob from unknown<br><h2>Cluster Summary</h2><h2>Running Jobs</h2><h2>Local Logs</h2><a href=\"/logs/\">Log</a> directory<a href=\"http://hadoop.apache.org/core\">Hadoop</a></body></html>",
+      "forbidden_in_output": [
+        "jt01.corp.internal",
+        "bob"
+      ]
+    },
+    "/negative-json-200": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "application/json"]
+      ],
+      "body": "{\"title\":\"Task Tracker Status\",\"version\":\"0.20.1\",\"compiled\":\"Wed May 11 22:33:44 PDT 2011\"}",
+      "forbidden_in_output": []
+    },
+    "/negative-empty-200": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "text/html"]
+      ],
+      "body": "   \r\n  ",
+      "forbidden_in_output": []
+    },
+    "/soft-404-generic": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "text/html; charset=utf-8"]
+      ],
+      "body": "<html><head><title>404 Page Not Found</title></head><body><h1>Page Not Found</h1><p>The requested URL /tasktracker.jsp was not found on this server.</p></body></html>",
+      "forbidden_in_output": []
+    },
+    "/soft-404-tricky": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "text/html; charset=utf-8"]
+      ],
+      "body": "<html><head><title>404 Not Found - Task Tracker Status</title></head><body><h1>Error 404: Page Not Found</h1><p>Cannot GET /tasktracker.jsp</p><b>Version:</b> 0.20.1, deadbeef<br><b>Compiled:</b> Wed May 11 22:33:44 PDT 2011 by bob<br><a href=\"/logs/\">Log</a></body></html>",
+      "forbidden_in_output": [
+        "bob",
+        "deadbeef"
+      ]
+    },
+    "/partial-uncorroborated": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "text/html"]
+      ],
+      "body": "<html><head><title>Task Tracker Status</title></head><body><p>Maintenance placeholder page.</p></body></html>",
+      "forbidden_in_output": []
+    },
+    "/denied-403": {
+      "status": 403,
+      "reason": "Forbidden",
+      "headers": [
+        ["Content-Type", "text/html"]
+      ],
+      "body": "<html><title>403 Forbidden</title><body>Access to /tasktracker.jsp is denied for operator_secret_user.</body></html>",
+      "forbidden_in_output": [
+        "operator_secret_user"
+      ]
+    },
+    "/auth-401": {
+      "status": 401,
+      "reason": "Unauthorized",
+      "headers": [
+        ["WWW-Authenticate", "Basic realm=\"SentinelHadoopInternalRealm\""],
+        ["Content-Type", "text/plain"]
+      ],
+      "body": "Authentication required",
+      "forbidden_in_output": [
+        "SentinelHadoopInternalRealm"
+      ]
+    },
+    "/redirect-302-login": {
+      "status": 302,
+      "reason": "Found",
+      "headers": [
+        ["Location", "https://sso.sentinel.internal/auth/login?next=%2Ftasktracker.jsp&user=carol.secret"]
+      ],
+      "body": "Redirecting...",
+      "forbidden_in_output": [
+        "sso.sentinel.internal",
+        "carol.secret"
+      ]
+    },
+    "/redirect-302-generic": {
+      "status": 302,
+      "reason": "Found",
+      "headers": [
+        ["Location", "http://node12.cluster.internal:50060/tasktracker.jsp"]
+      ],
+      "body": "Moved",
+      "forbidden_in_output": [
+        "node12.cluster.internal"
+      ]
+    },
+    "/login-wall-200": {
+      "status": 200,
+      "reason": "OK",
+      "headers": [
+        ["Content-Type", "text/html"]
+      ],
+      "body": "<html><head><title>Sign In - Task Tracker Status</title></head><body><h1>Sign In</h1><form action=\"/login\" method=\"post\"><input type=\"text\" name=\"username\"><input type=\"password\" name=\"password\"></form></body></html>",
+      "forbidden_in_output": []
+    }
+  }
+}
