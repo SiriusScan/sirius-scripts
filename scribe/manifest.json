@@ -833,6 +833,45 @@
       "target_scope": "host",
       "host_input": "port_states"
     },
+    "reverse-index": {
+      "id": "reverse-index",
+      "path": "scribe/reverse-index.lua",
+      "sha256": "f0f27ea4dd96286a865e5739a36a377e78316240ce198c46b611fe06414165a7",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Measured Port Membership Counts",
+      "description": "Counts hosts per named open or open|filtered TCP or UDP port from existing Nmap XML and reports measurement coverage. Publishes aggregate inventory with an unknown verdict and no findings.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "scan",
+      "scan_input": "port_index"
+    },
+    "duplicates": {
+      "id": "duplicates",
+      "path": "scribe/duplicates.lua",
+      "sha256": "1a33fe154a51c0ee9b7dee91527bf4324d71b3d389d4e56b489343c52e4ba4a0",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Shared MAC Group Counts",
+      "description": "Counts shared groups and their hosts from directly observed unicast MAC measurements. Publishes aggregate inventory with an unknown verdict and no findings. Omits addresses and fingerprints.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "scan",
+      "scan_input": "mac_groups"
+    },
+    "smb2-vuln-uptime": {
+      "id": "smb2-vuln-uptime",
+      "path": "scribe/smb2-vuln-uptime.lua",
+      "sha256": "61e874e128cc782f41c61533b7b8352467cc28ae8106b1b598e93257a3f8802b",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Measured SMB2 Uptime",
+      "description": "Reports elapsed seconds from the date and start_date in an already-selected smb2-time result. Runs offline and publishes inventory with an unknown verdict and no findings.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "smb_uptime"
+    },
     "redis-info": {
       "id": "redis-info",
       "path": "scribe/redis-info.lua",

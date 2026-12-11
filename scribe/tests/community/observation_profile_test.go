@@ -3,6 +3,7 @@ package scan
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
@@ -14,6 +15,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,11 +27,20 @@ import (
 
 type observationFixtureLogger struct {
 	memoryScanLogger
-	result map[string]any
+	result      map[string]any
+	starts      []string
+	scribeCalls int
 }
 
-func (l *observationFixtureLogger) LogToolExecution(_ string, _ string, _ string, _ time.Duration, _ bool, result map[string]any) {
+func (l *observationFixtureLogger) LogToolExecution(_ string, _ string, tool string, _ time.Duration, _ bool, result map[string]any) {
 	l.result = result
+	if tool == scribe.SourceName {
+		l.scribeCalls++
+	}
+}
+
+func (l *observationFixtureLogger) LogScanStarted(id string, _ []string, _ map[string]any) {
+	l.starts = append(l.starts, id)
 }
 
 func TestPublishedObservationProfile(t *testing.T) {
@@ -248,6 +259,46 @@ Checkpoint Transactions: 500</pre></html>`)
 			t.Fatal(assessment)
 		}
 	})
+	t.Run("smb_uptime", func(t *testing.T) {
+		// smb2-time renders sibling UTC fields without a zone suffix and
+		// uses N/A for a zero boot FILETIME. These are synthetic responses.
+		const hostXML = `<nmaprun><host><address addr="192.0.2.77" addrtype="ipv4"/>
+			<ports><port protocol="tcp" portid="445"><state state="open"/></port></ports>%s</host></nmaprun>`
+		const hostscript = `<hostscript><script id="smb2-time" output="&#xa;  date: 2017-07-28T03:07:57&#xa;  start_date: %[1]s">
+			<elem key="date">2017-07-28T03:07:57</elem><elem key="start_date">%[1]s</elem></script></hostscript>`
+		for _, fixture := range []struct {
+			name, boot, outcome string
+			selected            []string
+			observations        map[string]any
+		}{
+			{"measured", "2017-07-20T09:29:49", "observed", []string{"smb2-time"}, map[string]any{"uptime_seconds": int64(668288)}},
+			{"unavailable_boot", "N/A", "inconclusive", []string{"smb2-time"}, map[string]any{}},
+			{"without_contributor", "", "inconclusive", nil, map[string]any{}},
+		} {
+			t.Run(fixture.name, func(t *testing.T) {
+				var script string
+				if fixture.boot != "" {
+					script = fmt.Sprintf(hostscript, fixture.boot)
+				}
+				outputs := runHost(t, fmt.Sprintf(hostXML, script), "445", []string{"smb2-vuln-uptime"}, fixture.selected)
+				data := outputs["smb2-vuln-uptime"].(map[string]any)
+				assessment := data["assessment"].(map[string]any)
+				if assessment["verdict"] != "unknown" || assessment["outcome"] != fixture.outcome ||
+					!reflect.DeepEqual(assessment["observations"], fixture.observations) {
+					t.Fatalf("unexpected uptime assessment: %v", assessment)
+				}
+				if fixture.outcome == "inconclusive" {
+					want := map[string]any{"status": "unknown", "code": "missing_measurement"}
+					if !reflect.DeepEqual(data["reason"], want) {
+						t.Fatalf("uptime reason = %v, want %v", data["reason"], want)
+					}
+				}
+			})
+		}
+	})
+	t.Run("scan_observations", func(t *testing.T) {
+		runScanObservationProfile(t, root, manager.scribe)
+	})
 
 	t.Run("sql_browser_UDP", func(t *testing.T) {
 		conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -298,6 +349,173 @@ Checkpoint Transactions: 500</pre></html>`)
 		t.Run(greeting.module, func(t *testing.T) {
 			runTCPObservationProfile(t, manager, logger, []string{greeting.module}, map[string]int{"": 1},
 				func(conn *net.TCPConn) (string, error) { return sendGreeting(conn, greeting.data) })
+		})
+	}
+}
+
+func runScanObservationProfile(t *testing.T, root string, runtime *scribeRuntime) {
+	t.Helper()
+	const firstIP, secondIP = "192.0.2.80", "192.0.2.81"
+	const mac = "02:12:34:56:78:9A"
+	const macXML = `<address addr="` + mac + `" addrtype="mac"/>`
+	const tcp443 = `<port protocol="tcp" portid="443"><state state="open"/></port>`
+	const udp53 = `<port protocol="udp" portid="53"><state state="open"/></port>`
+	const namedRange = `<extraports state="open|filtered" count="2"><extrareasons reason="no-response" count="2" proto="udp" ports="5300-5301"/></extraports>`
+	const unnamed = `<extraports state="open|filtered" count="2"><extrareasons reason="no-response" count="2"/></extraports>`
+	const portRange = "53,443,5300-5301"
+	xml := func(ip, link, ports string) string {
+		return `<nmaprun><host><status state="up"/><address addr="` + ip + `" addrtype="ipv4"/>` +
+			link + `<ports>` + ports + `</ports></host></nmaprun>`
+	}
+	coverage := func(measured int, complete bool) map[string]any {
+		return map[string]any{"expected_hosts": float64(2), "measured_hosts": float64(measured), "coverage_complete": complete}
+	}
+	index := func(complete bool, udp53Count int) map[string]any {
+		observations := coverage(2, complete)
+		observations["counts"] = map[string]any{
+			"tcp": map[string]any{"443": float64(2)},
+			"udp": map[string]any{"53": float64(udp53Count), "5300": float64(1), "5301": float64(1)},
+		}
+		return observations
+	}
+	groups := func(measured int, complete bool, shared, hosts int) map[string]any {
+		observations := coverage(measured, complete)
+		observations["shared_group_count"] = float64(shared)
+		observations["hosts_in_shared_groups"] = float64(hosts)
+		return observations
+	}
+	previousRepo := moduleRepoPath
+	moduleRepoPath = func() string { return root }
+	t.Cleanup(func() { moduleRepoPath = previousRepo })
+	t.Setenv("SIRIUS_API_KEY_FILE", "")
+	t.Setenv("SIRIUS_API_KEY", "test-key")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	kv := &fakeKVStore{data: map[string]string{}}
+	updater := &ScanUpdater{kvStore: kv, keyed: true}
+	seedTestTemplate(t, kv, Template{
+		ID: "scan-observation-profile", Type: CustomTemplate,
+		EnabledScripts: []string{"scribe:reverse-index", "scribe:duplicates"},
+		ScanOptions:    TemplateOptions{ScanTypes: []string{"vulnerability"}, PortRange: portRange},
+	})
+	missing := map[string]any{"coverage_complete": false}
+	for _, fixture := range []struct {
+		name, firstXML, secondXML string
+		index, groups             map[string]any
+		outcome                   string
+	}{
+		{"complete", xml(firstIP, macXML, tcp443+udp53+namedRange), xml(secondIP, macXML, tcp443+udp53),
+			index(true, 2), groups(2, true, 1, 2), "observed"},
+		{"partial", xml(firstIP, macXML, tcp443+udp53+namedRange), xml(secondIP, "", tcp443+unnamed),
+			index(false, 1), groups(1, false, 0, 0), "observed"},
+		{"missing", xml(firstIP, "", ""), xml(secondIP, "", ""),
+			missing, missing, "inconclusive"},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			logger := &observationFixtureLogger{}
+			apiCalls := map[string]int{}
+			manager := &ScanManager{
+				ctx: ctx, kvStore: kv, templateManager: NewTemplateManager(kv),
+				logger: logger, scribe: runtime, apiBaseURL: "http://fixture.invalid",
+				apiHTTPClient: &http.Client{Transport: inventoryRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+					var submission SourcedHostRequest
+					if err := json.NewDecoder(req.Body).Decode(&submission); err != nil {
+						return nil, err
+					}
+					if submission.Source.Name != "nmap" || len(submission.Host.Vulnerabilities) != 0 {
+						t.Errorf("unexpected inventory submission: source %q, %d vulnerability records", submission.Source.Name, len(submission.Host.Vulnerabilities))
+					}
+					ip := submission.Host.IP
+					apiCalls[ip]++
+					body := fmt.Sprintf(`{"message":"Host added successfully with source attribution","host_ip":%q,"source":"nmap"}`, ip)
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+				})},
+			}
+			calls := map[string]int{}
+			fixtureXML := map[string]string{firstIP: fixture.firstXML, secondIP: fixture.secondXML}
+			previous := nmapScanWithConfig
+			nmapScanWithConfig = func(c nmap.ScanConfig) (sirius.Host, error) {
+				report, ok := fixtureXML[c.Target]
+				if !ok || c.PortRange != portRange || len(c.ScriptList) != 0 || !c.ServiceDetectionOnly {
+					t.Errorf("unexpected Nmap configuration: %+v", c)
+					return sirius.Host{}, fmt.Errorf("unexpected Nmap configuration")
+				}
+				calls[c.Target]++
+				if c.Target == secondIP {
+					progress, _, err := updater.Peek(c.Ctx, fixture.name)
+					if err != nil {
+						t.Errorf("read network progress before second host: %v", err)
+					} else if network := progress.SubScans["network"]; network.Status != "running" ||
+						network.Progress.Completed != 1 || strings.Contains(string(network.Metadata), `"scribe_observations":`) {
+						t.Errorf("unexpected network progress before second host: %+v", network)
+					}
+				}
+				return nmap.ParseScanOutput(c.Ctx, report)
+			}
+			t.Cleanup(func() { nmapScanWithConfig = previous })
+			manager.workerPool = NewWorkerPool(1, manager)
+			message := ScanMessage{
+				ID: fixture.name, StateMode: "keyed", Priority: 1,
+				Options: ScanOptions{TemplateID: "scan-observation-profile"},
+				Targets: []Target{{Value: firstIP, Type: SingleIP}, {Value: secondIP, Type: SingleIP}},
+			}
+			raw, err := json.Marshal(message)
+			if err != nil {
+				t.Fatal(err)
+			}
+			manager.handleMessage(string(raw))
+			before, _ := readKeyedTestScan(t, kv, message.ID)
+			network := before.SubScans["network"]
+			if network.Status != "running" || network.Progress.Total != 2 || network.Progress.Completed != 0 ||
+				strings.Contains(string(network.Metadata), `"scribe_observations":`) ||
+				!slices.Equal(logger.starts, []string{message.ID}) {
+				t.Fatalf("unexpected network subscan start: %+v, starts=%v", network, logger.starts)
+			}
+			manager.workerPool.Start(ctx)
+			manager.workerPool.Stop()
+			after, _ := readKeyedTestScan(t, kv, message.ID)
+			network = after.SubScans["network"]
+			if after.Status != "completed" || network.Status != "completed" || after.HostsCompleted != 2 ||
+				network.Progress.Total != 2 || network.Progress.Completed != 2 || len(after.Vulnerabilities) != 0 ||
+				!slices.Equal(logger.completed, []string{message.ID}) {
+				t.Fatalf("unexpected scan completion: %+v, completions=%v", after, logger.completed)
+			}
+			wantCalls := map[string]int{firstIP: 1, secondIP: 1}
+			if !maps.Equal(calls, wantCalls) || !maps.Equal(apiCalls, wantCalls) || logger.scribeCalls != 0 {
+				t.Fatalf("Nmap=%v, inventory=%v, host Scribe calls=%d", calls, apiCalls, logger.scribeCalls)
+			}
+			var metadata struct {
+				Observations json.RawMessage `json:"scribe_observations"`
+			}
+			if err := json.Unmarshal(network.Metadata, &metadata); err != nil {
+				t.Fatal(err)
+			}
+			payload := strings.ToLower(string(metadata.Observations))
+			for _, identifier := range []string{firstIP, secondIP, strings.ToLower(mac)} {
+				if strings.Contains(payload, identifier) {
+					t.Fatalf("raw identifier %q in observation payload: %s", identifier, payload)
+				}
+			}
+			var observations map[string]any
+			if err := json.Unmarshal(metadata.Observations, &observations); err != nil {
+				t.Fatalf("invalid scan observation metadata %s: %v", network.Metadata, err)
+			}
+			want := map[string]any{}
+			for id, observations := range map[string]map[string]any{"reverse-index": fixture.index, "duplicates": fixture.groups} {
+				data := map[string]any{
+					"schema_version": float64(1),
+					"assessment":     map[string]any{"verdict": "unknown", "outcome": fixture.outcome, "observations": observations},
+				}
+				if fixture.outcome == "inconclusive" {
+					data["reason"] = map[string]any{"status": "unknown", "code": "missing_measurement"}
+				}
+				want[id] = data
+			}
+			if !reflect.DeepEqual(observations, want) {
+				t.Fatalf("scan observations = %v, want %v", observations, want)
+			}
+			t.Logf("network started and completed 2/2 hosts with zero records; scan observations=%s", metadata.Observations)
 		})
 	}
 }

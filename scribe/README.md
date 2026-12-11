@@ -65,6 +65,15 @@ The plaintext TCP observations each open one connection to the selected endpoint
 
 [port-states](port-states.lua) runs once per host and groups the ports named in Nmap’s existing XML by protocol and state. A count-only group leaves membership incomplete. The [module notes](tests/port-states/README.md) describe the scanner dependency and offline CLI input.
 
+[smb2-vuln-uptime](smb2-vuln-uptime.lua) reports elapsed seconds from the structured `date` and `start_date` fields of an already-selected `smb2-time` result. Missing or unusable timestamps leave the result inconclusive. The vulnerability verdict is always `unknown`, with zero findings. The native module runs offline. See the [module notes](tests/smb2-vuln-uptime/README.md) for the contributor’s format.
+
+Two opt-in modules summarize existing measurements once at the end of the Community network subscan. Results appear under `scribe_observations` in network subscan metadata. Both modules run offline with an `unknown` vulnerability verdict and zero findings.
+
+| Module | Evidence and interpretation |
+| --- | --- |
+| [reverse-index](reverse-index.lua) | Counts distinct measured hosts per named `open` or `open\|filtered` TCP or UDP port, including named compressed Nmap ranges. Incomplete coverage makes the counts lower bounds. |
+| [duplicates](duplicates.lua) | Counts groups sharing a directly measured unicast MAC and the hosts in those groups. Hosts without a usable MAC reduce coverage. Results omit MACs and IPs. Certificate, SSH key and NetBIOS comparisons are outside the module’s scope. |
+
 The following modules compare existing endpoint facts and send zero requests.
 
 | Module | Evidence and interpretation |
@@ -78,7 +87,7 @@ The [native port ledger](porting.csv) covers the 251 NSE originals added in this
 
 ## Community profile verification
 
-From this checkout, run the fixture against an app-scanner checkout with the Scribe phase. It admits explicit module selections and runs them against unlabeled loopback endpoints serving HTTP, plaintext TCP and a SQL Browser UDP reply. Host-only cases exercise port membership, paired clock samples and missing contributors using saved Nmap XML. The fixture checks the HTTP requests, the exact TCP commands, and vulnerability record counts. Its local database socket is intentionally unused. This exercises the scan phase independently of profile storage, deployment, or a live network scan.
+From this checkout, run the fixture against a Community app-scanner checkout with host and scan Scribe observations. It admits explicit module selections and runs the endpoint modules against unlabeled loopback HTTP, plaintext TCP and SQL Browser UDP fixtures. It checks the HTTP requests and exact TCP commands. Saved Nmap XML exercises host port membership, paired clocks, and SMB2 uptime, including missing clock contributors and unavailable SMB boot time. The scan-scoped cases schedule two documentation IPs through the network worker, parse saved XML through a mocked Nmap call, and check completion metadata for full, partial, and missing measurements. They verify that the observation payload omits IP and MAC addresses. The fixture checks that these runs create zero vulnerability records. Scan state and inventory submissions use fakes, and the local database socket is intentionally unused.
 
 ```sh
 python3 scribe/tests/community/verify_profile.py /path/to/app-scanner

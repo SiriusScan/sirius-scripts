@@ -64,7 +64,7 @@ dns-service-discovery,retained/nse/dns-service-discovery.nse,protocol review,,Re
 dns-srv-enum,retained/nse/dns-srv-enum.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 dns-zeustracker,retained/nse/dns-zeustracker.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 dns-zone-transfer,retained/nse/dns-zone-transfer.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
-duplicates,retained/nse/duplicates.nse,scan facts,,"Requires a post-scan comparison of previously observed certificate or SSH key fingerprints, NetBIOS names or MAC addresses. An endpoint invocation sees no cross-host registry."
+duplicates,retained/nse/duplicates.nse,native observation,scribe/duplicates.lua,Counts shared groups and their hosts from directly observed unicast MAC measurements. Publishes aggregate inventory with an unknown verdict and no findings. Omits addresses and fingerprints.
 eap-info,retained/nse/eap-info.nse,segment discovery,,"Limit to the intended network, discovery phase and interface. Preserve for an explicit on-link discovery profile."
 eppc-enum-processes,retained/nse/eppc-enum-processes.nse,separate profile,,"Operator, application, account or session enumeration belongs in a separate scoped profile."
 finger,retained/nse/finger.nse,separate profile,,"Operator, application, account or session enumeration belongs in a separate scoped profile."
@@ -188,7 +188,7 @@ qscan,retained/nse/qscan.nse,separate profile,,"Traffic, topology, or endpoint e
 rdp-ntlm-info,retained/nse/rdp-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
 redis-info,retained/nse/redis-info.nse,native observation,scribe/redis-info.lua,Reads the numeric redis_version declaration from one INFO SERVER response. Redis-compatible servers can report a compatibility version in this field.
 resolveall,retained/nse/resolveall.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
-reverse-index,retained/nse/reverse-index.nse,scan facts,,Requires a scan-wide grouping of existing host observations by port or service. The current Scribe phase runs once per host.
+reverse-index,retained/nse/reverse-index.nse,native observation,scribe/reverse-index.lua,Counts hosts per named open or open|filtered TCP or UDP port from existing Nmap XML and reports measurement coverage. Publishes aggregate inventory with an unknown verdict and no findings.
 rmi-dumpregistry,retained/nse/rmi-dumpregistry.nse,protocol review,,Review RMI evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 rpc-grind,retained/nse/rpc-grind.nse,protocol review,,Review RPC evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 rpcap-info,retained/nse/rpcap-info.nse,protocol review,,Review RPCAP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
@@ -207,7 +207,7 @@ smb-mbenum,retained/nse/smb-mbenum.nse,separate profile,,"Starts a named or null
 smb-security-mode,nse/smb-security-mode.nse,protocol review,,Review SMB evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 smb-server-stats,retained/nse/smb-server-stats.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
 smb-system-info,retained/nse/smb-system-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
-smb2-vuln-uptime,retained/nse/smb2-vuln-uptime.nse,scope review,,Uptime alone cannot establish installed patches.
+smb2-vuln-uptime,retained/nse/smb2-vuln-uptime.nse,native observation,scribe/smb2-vuln-uptime.lua,Reports elapsed seconds from the date and start_date in an already-selected smb2-time result. Runs offline and publishes inventory with an unknown verdict and no findings.
 smtp-ntlm-info,retained/nse/smtp-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
 smtp-open-relay,retained/nse/smtp-open-relay.nse,scope review,,Original tests message handling across endpoints. A greeting is insufficient.
 smtp-strangeport,nse/smtp-strangeport.nse,native observation,scribe/smtp-strangeport.lua,Compares a supplied SMTP-family service label against the three conventional mail ports on open TCP. Sends zero requests.
