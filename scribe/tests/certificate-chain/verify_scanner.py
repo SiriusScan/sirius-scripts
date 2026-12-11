@@ -14,8 +14,8 @@ def main():
     parser.add_argument("scanner", type=Path, help="app-scanner source checkout with tls.certificate_chain")
     scanner = parser.parse_args().scanner.resolve()
     package = scanner / "internal/scribe"
-    if not (package / "tls_cert_chain.go").is_file():
-        parser.error("scanner checkout must contain internal/scribe/tls_cert_chain.go")
+    if not (package / "capabilities.go").is_file():
+        parser.error("scanner checkout must contain internal/scribe/capabilities.go")
     fixtures = Path(__file__).resolve().parent
     repo_root = fixtures.parents[2]
     with tempfile.TemporaryDirectory() as temp:

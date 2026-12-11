@@ -291,10 +291,21 @@ class CertificateChainCLITest(unittest.TestCase):
                     "trust_anchors_pem": self.ca_pem,
                     "forbid_ca_leaf": True,
                     "require_dns_san": True,
-                    "known_shared_keys": [self.broken_sha],
-                    "known_shared_keys_revision": "vendor-2026",
-                    "distrusted_spki_sha256": [self.broken_spki],
-                    "distrusted_spki_revision": "org-spki-2026",
+                    "known_shared_key_sha256": self.broken_sha,
+                    "known_shared_key_revision": "vendor-2026",
+                    "known_shared_key_source": "vendor-advisory-2026-01",
+                    "blocked_leaf_spki_sha256": self.broken_spki,
+                    "blocked_leaf_spki_revision": "org-spki-2026",
+                }),
+            )
+            # Provenance negative control: key match without known_shared_key_source stays unknown
+            proc_no_prov = self.cli(
+                "--host", "intended.example.test", "--ip", broken_srv.host, "--port", str(broken_srv.port),
+                "--protocol", "tcp", "--state", "open", "--tls",
+                "--args", json.dumps({
+                    "trust_store_mode": "none",
+                    "known_shared_key_sha256": self.broken_sha,
+                    "known_shared_key_revision": "vendor-2026",
                 }),
             )
             # Also verify trust_store_mode="none" suppresses trust-dependent findings (unknown)
@@ -317,16 +328,23 @@ class CertificateChainCLITest(unittest.TestCase):
             "san-required", "known-shared-key", "leaf-distrusted-spki",
         ):
             self.assertIn(fid, by_id, f"missing finding id {fid} in {list(by_id)}")
-        # Check typed metadata (boolean, integer, nested leaf object)
+        # Check typed metadata (boolean, integer, nested leaf object, provenance_source)
         exp_meta = by_id["expired"]["metadata"]
         self.assertIs(exp_meta["expired"], True)
         self.assertIs(exp_meta["observation_complete"], True)
         self.assertIsInstance(exp_meta["observed_at_unix"], int)
         self.assertEqual(exp_meta["leaf"]["sha256"], self.broken_sha)
         self.assertEqual(by_id["small-rsa"]["metadata"]["rsa_bits"], 1024)
+        self.assertEqual(by_id["known-shared-key"]["metadata"]["provenance_source"], "vendor-advisory-2026-01")
         self.assertIs(by_id["ca-leaf"]["metadata"]["policy_match"], True)
         self.assertEqual(by_id["ca-leaf"]["metadata"]["policy_id"], "cli-policy-v1")
         self.assertEqual(by_id["ca-leaf"]["metadata"]["vantage_class"], "external")
+
+        # Missing provenance source must keep known-shared-key unknown
+        rec_np, = map(json.loads, proc_no_prov.stdout.splitlines())
+        np_ids = {f["id"] for f in rec_np["output"].get("findings", [])}
+        self.assertNotIn("known-shared-key", np_ids)
+        self.assertIn("known-shared-key", rec_np["output"]["data"]["assessment"]["observations"]["unknown_conditions"])
 
         # Trust-disabled run must keep untrusted/self-signed unknown
         rec_nt, = map(json.loads, proc_no_trust.stdout.splitlines())

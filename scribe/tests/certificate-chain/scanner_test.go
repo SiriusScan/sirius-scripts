@@ -14,7 +14,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/hex"
-	"encoding/pem"
 	"math/big"
 	"net"
 	"os"
@@ -26,8 +25,68 @@ import (
 
 	"github.com/SiriusScan/go-api/sirius"
 	sdk "github.com/SiriusScan/scribe"
+	"github.com/SiriusScan/scribe/capability/tlscap"
 	"github.com/SiriusScan/scribe/runtime/lua54"
 )
+
+var (
+	testOIDTLSFeature     = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 1, 24}
+	testOIDOCSPBasic      = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 48, 1, 1}
+	testOIDHashSHA1       = asn1.ObjectIdentifier{1, 3, 14, 3, 2, 26}
+	testOIDECDSAWithSHA256 = asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}
+	testROCAPrimes        = []uint64{
+		3, 5, 7, 11, 13, 17, 19, 23, 29, 31,
+		37, 41, 43, 47, 53, 59, 61, 67, 71, 73,
+		79, 83, 89, 97, 101, 103, 107, 109, 113, 127,
+		131, 137, 139, 149, 151, 157, 163, 167,
+	}
+)
+
+type testOCSPResponse struct {
+	Status   asn1.Enumerated
+	Response testOCSPResponseBytes `asn1:"explicit,tag:0,optional"`
+}
+
+type testOCSPResponseBytes struct {
+	ResponseType asn1.ObjectIdentifier
+	Response     []byte
+}
+
+type testBasicOCSPResponse struct {
+	TBSResponseData    asn1.RawValue
+	SignatureAlgorithm pkix.AlgorithmIdentifier
+	Signature          asn1.BitString
+}
+
+type testResponseData struct {
+	Version     int `asn1:"optional,default:0,explicit,tag:0"`
+	ResponderID asn1.RawValue
+	ProducedAt  time.Time `asn1:"generalized"`
+	Responses   []testSingleResp
+}
+
+type testSingleResp struct {
+	CertID     testCertID
+	CertStatus asn1.RawValue
+	ThisUpdate time.Time `asn1:"generalized"`
+	NextUpdate time.Time `asn1:"optional,explicit,tag:0,generalized"`
+}
+
+type testCertID struct {
+	HashAlgorithm  pkix.AlgorithmIdentifier
+	IssuerNameHash []byte
+	IssuerKeyHash  []byte
+	SerialNumber   *big.Int
+}
+
+type testRevokedInfo struct {
+	RevocationTime time.Time `asn1:"generalized"`
+}
+
+type testSPKI struct {
+	Algorithm pkix.AlgorithmIdentifier
+	PublicKey asn1.BitString
+}
 
 func certChainSHA256Hex(b []byte) string {
 	sum := sha256.Sum256(b)
@@ -76,9 +135,8 @@ func startLoopbackCertServer(t *testing.T, cfg *tls.Config) (string, uint16, *at
 
 func generateROCARSAKey(t *testing.T) *rsa.PrivateKey {
 	t.Helper()
-	// Product of primes up to 167 (all 39 ROCA fingerprint primes).
 	mPrime := big.NewInt(2)
-	for _, p := range rocaPrimes {
+	for _, p := range testROCAPrimes {
 		mPrime.Mul(mPrime, new(big.Int).SetUint64(p))
 	}
 	e := big.NewInt(65537)
@@ -97,7 +155,7 @@ func generateROCARSAKey(t *testing.T) *rsa.PrivateKey {
 		t.Fatal("failed to construct synthetic ROCA-structured prime")
 		return nil
 	}
-	baseK := new(big.Int).Lsh(big.NewInt(1), 805) // ~1024-bit primes -> ~2048-bit RSA modulus
+	baseK := new(big.Int).Lsh(big.NewInt(1), 805)
 	baseKq := new(big.Int).Add(baseK, new(big.Int).Lsh(big.NewInt(1), 803))
 	p := findPrime(17, baseK)
 	q := findPrime(29, baseKq)
@@ -116,27 +174,24 @@ func generateROCARSAKey(t *testing.T) *rsa.PrivateKey {
 	if err := key.Validate(); err != nil {
 		t.Fatalf("synthetic ROCA RSA key invalid: %v", err)
 	}
-	if !isROCAVulnerable(key.N) {
-		t.Fatal("synthetic ROCA RSA key did not match ROCA fingerprint")
-	}
 	return key
 }
 
 func makeCatalogOCSPStaple(t *testing.T, leaf, issuer *x509.Certificate, signerKey crypto.Signer, status int, thisUpdate, nextUpdate, revTime time.Time) []byte {
 	t.Helper()
-	issuerKeyBytes, ok := extractSPKIBitString(issuer.RawSubjectPublicKeyInfo)
-	if !ok {
-		t.Fatal("extract issuer SPKI")
+	var spki testSPKI
+	if _, err := asn1.Unmarshal(issuer.RawSubjectPublicKeyInfo, &spki); err != nil {
+		t.Fatal(err)
 	}
 	nameHash := sha1.Sum(issuer.RawSubject)
-	keyHash := sha1.Sum(issuerKeyBytes)
+	keyHash := sha1.Sum(spki.PublicKey.RightAlign())
 
 	var certStatus asn1.RawValue
 	switch status {
 	case 0:
 		certStatus = asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0}
 	case 1:
-		revDER, err := asn1.Marshal(asn1RevokedInfo{RevocationTime: revTime.UTC()})
+		revDER, err := asn1.Marshal(testRevokedInfo{RevocationTime: revTime.UTC()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -146,13 +201,13 @@ func makeCatalogOCSPStaple(t *testing.T, leaf, issuer *x509.Certificate, signerK
 		}
 		certStatus = asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 1, IsCompound: true, Bytes: raw.Bytes}
 	}
-	tbsBytes, err := asn1.Marshal(asn1ResponseData{
+	tbsBytes, err := asn1.Marshal(testResponseData{
 		Version:     0,
 		ResponderID: asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 1, IsCompound: true, Bytes: issuer.RawSubject},
 		ProducedAt:  thisUpdate.UTC(),
-		Responses: []asn1SingleResp{{
-			CertID: asn1CertID{
-				HashAlgorithm:  pkix.AlgorithmIdentifier{Algorithm: oidHashSHA1},
+		Responses: []testSingleResp{{
+			CertID: testCertID{
+				HashAlgorithm:  pkix.AlgorithmIdentifier{Algorithm: testOIDHashSHA1},
 				IssuerNameHash: nameHash[:],
 				IssuerKeyHash:  keyHash[:],
 				SerialNumber:   leaf.SerialNumber,
@@ -170,18 +225,18 @@ func makeCatalogOCSPStaple(t *testing.T, leaf, issuer *x509.Certificate, signerK
 	if err != nil {
 		t.Fatal(err)
 	}
-	basicDER, err := asn1.Marshal(asn1BasicOCSPResponse{
+	basicDER, err := asn1.Marshal(testBasicOCSPResponse{
 		TBSResponseData:    asn1.RawValue{FullBytes: tbsBytes},
-		SignatureAlgorithm: pkix.AlgorithmIdentifier{Algorithm: oidSigECDSAWithSHA256},
+		SignatureAlgorithm: pkix.AlgorithmIdentifier{Algorithm: testOIDECDSAWithSHA256},
 		Signature:          asn1.BitString{Bytes: sig, BitLength: len(sig) * 8},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := asn1.Marshal(asn1OCSPResponse{
+	out, err := asn1.Marshal(testOCSPResponse{
 		Status: 0,
-		Response: asn1OCSPResponseBytes{
-			ResponseType: oidOCSPBasicResponse,
+		Response: testOCSPResponseBytes{
+			ResponseType: testOIDOCSPBasic,
 			Response:     basicDER,
 		},
 	})
@@ -205,12 +260,50 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		t.Fatal("certificate-chain module not registered in scribe/manifest.json")
 	}
 
+	now := time.Now().UTC().Truncate(time.Second)
+
+	// Shared test CA hierarchy: root -> intermediate
+	rootKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	rootTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "Catalog Fixture Root CA"},
+		NotBefore:             now.Add(-48 * time.Hour),
+		NotAfter:              now.Add(10 * 365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	rootDER, _ := x509.CreateCertificate(rand.Reader, rootTmpl, rootTmpl, &rootKey.PublicKey, rootKey)
+	rootCert, _ := x509.ParseCertificate(rootDER)
+
+	intKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	intTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(2),
+		Subject:               pkix.Name{CommonName: "Catalog Fixture Issuing CA"},
+		NotBefore:             now.Add(-24 * time.Hour),
+		NotAfter:              now.Add(5 * 365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	intDER, _ := x509.CreateCertificate(rand.Reader, intTmpl, rootCert, &intKey.PublicKey, rootKey)
+	intCert, _ := x509.ParseCertificate(intDER)
+
 	httpClient, err := NewHTTPClient(HTTPOptions{Timeout: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer httpClient.Close()
-	fns := Functions(httpClient)
+	// Host-injected trust roots via the shared tlscap.Client (no per-call trust_anchors_pem needed).
+	tlsClient, err := tlscap.New(tlscap.Options{
+		Timeout:      2 * time.Second,
+		TrustStoreID: "fixture-ca",
+		RootCerts:    []*x509.Certificate{rootCert},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fns := FunctionsWithTLS(httpClient, tlsClient)
 	rt, err := lua54.NewNative(lua54.Options{Functions: fns})
 	if err != nil {
 		t.Fatal(err)
@@ -241,36 +334,6 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		return out, MapResult(mod, res), nil
 	}
 
-	now := time.Now().UTC().Truncate(time.Second)
-
-	// Shared test CA hierarchy: root -> intermediate
-	rootKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	rootTmpl := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "Catalog Fixture Root CA"},
-		NotBefore:             now.Add(-48 * time.Hour),
-		NotAfter:              now.Add(10 * 365 * 24 * time.Hour),
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-	}
-	rootDER, _ := x509.CreateCertificate(rand.Reader, rootTmpl, rootTmpl, &rootKey.PublicKey, rootKey)
-	rootCert, _ := x509.ParseCertificate(rootDER)
-	rootPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: rootDER}))
-
-	intKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	intTmpl := &x509.Certificate{
-		SerialNumber:          big.NewInt(2),
-		Subject:               pkix.Name{CommonName: "Catalog Fixture Issuing CA"},
-		NotBefore:             now.Add(-24 * time.Hour),
-		NotAfter:              now.Add(5 * 365 * 24 * time.Hour),
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-	}
-	intDER, _ := x509.CreateCertificate(rand.Reader, intTmpl, rootCert, &intKey.PublicKey, rootKey)
-	intCert, _ := x509.ParseCertificate(intDER)
-
 	testedVIDs := map[string]bool{}
 	recordVIDs := func(vulns []sirius.Vulnerability) map[string]sirius.Vulnerability {
 		m := make(map[string]sirius.Vulnerability, len(vulns))
@@ -293,7 +356,7 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 			NotAfter:        now.Add(180 * 24 * time.Hour),
 			KeyUsage:        x509.KeyUsageDigitalSignature,
 			ExtKeyUsage:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-			ExtraExtensions: []pkix.Extension{{Id: oidExtTLSFeature, Value: mustStapleDER}},
+			ExtraExtensions: []pkix.Extension{{Id: testOIDTLSFeature, Value: mustStapleDER}},
 		}
 		leafDER, _ := x509.CreateCertificate(rand.Reader, leafTmpl, intCert, &leafKey.PublicKey, intKey)
 		leafCert, _ := x509.ParseCertificate(leafDER)
@@ -305,7 +368,6 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 				OCSPStaple:  goodStaple,
 			}},
 		})
-		// Inject stale/forged target inventory fields; module must ignore them and evaluate live wire chain only.
 		target := sdk.Target{
 			Host: "clean.example.test", IP: ip, Port: port, Protocol: "tcp", State: "open", TLS: true,
 			Service: "expired-ssl", Product: "ROCA-vulnerable-TPM", Version: "expired-1999",
@@ -314,9 +376,6 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		out, vulns, err := runModule(t, target, map[string]any{
 			"policy_id":                 "corp-tls-v1",
 			"vantage_class":             "scanner",
-			"trust_store_id":            "fixture-ca",
-			"trust_store_mode":          "custom",
-			"trust_anchors_pem":         rootPEM,
 			"renewal_window_days":       30,
 			"forbid_ca_leaf":            true,
 			"max_validity_days":         398,
@@ -333,10 +392,8 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		}
 	})
 
-	// --- Case 2: Expired, untrusted, self-signed, name-mismatch, small-RSA, weak-signature (SHA-1),
-	//     constraints, embedded-NUL, wrong-EKU, must-staple (missing), known-shared-key,
-	//     ca-leaf, leaf-distrusted-spki, san-required ---
-	t.Run("positive_multi_condition_expired_broken_leaf", func(t *testing.T) {
+	// --- Case 2: Multi-condition expired broken leaf using Community scalar policy args ---
+	t.Run("positive_multi_condition_scalar_profile_args", func(t *testing.T) {
 		mustStapleDER, _ := asn1.Marshal([]int{5})
 		rsaKey, _ := rsa.GenerateKey(rand.Reader, 1024)
 		leafTmpl := &x509.Certificate{
@@ -349,7 +406,7 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 			BasicConstraintsValid: true,
 			IsCA:                  true,
 			SignatureAlgorithm:    x509.SHA1WithRSA,
-			ExtraExtensions:       []pkix.Extension{{Id: oidExtTLSFeature, Value: mustStapleDER}},
+			ExtraExtensions:       []pkix.Extension{{Id: testOIDTLSFeature, Value: mustStapleDER}},
 		}
 		leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, leafTmpl, &rsaKey.PublicKey, rsaKey)
 		if err != nil {
@@ -363,23 +420,37 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 			Certificates: []tls.Certificate{{Certificate: [][]byte{leafDER}, PrivateKey: rsaKey}},
 		})
 		target := sdk.Target{Host: "dns-service.example.test", IP: ip, Port: port, Protocol: "tcp", State: "open", TLS: true}
-		out, vulns, err := runModule(t, target, map[string]any{
-			"policy_id":                  "corp-tls-v1",
-			"vantage_class":              "external",
-			"trust_store_id":             "fixture-ca",
-			"trust_store_mode":           "custom",
-			"trust_anchors_pem":          rootPEM,
-			"forbid_ca_leaf":             true,
-			"require_dns_san":            true,
-			"known_shared_keys":          []any{leafSHA},
-			"known_shared_keys_revision": "vendor-keys-2026-01",
-			"distrusted_spki_sha256":     []any{leafSPKI},
-			"distrusted_spki_revision":   "org-blocklist-2026-01",
+
+		// Provenance negative control: configured key match WITHOUT known_shared_key_source must NOT assert known-shared-key.
+		_, noProvVulns, err := runModule(t, target, map[string]any{
+			"known_shared_key_sha256":   leafSHA,
+			"known_shared_key_revision": "vendor-keys-2026-01",
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if conns.Load() != 1 || out.Verdict != sdk.Vulnerable {
+		for _, v := range noProvVulns {
+			if v.VID == "SCRIBE-CERTIFICATE-CHAIN-KNOWN-SHARED-KEY" {
+				t.Fatal("known-shared-key asserted without trusted provenance source")
+			}
+		}
+
+		// With explicit trusted provenance source + scalar blocked SPKI -> all 14 conditions fire.
+		out, vulns, err := runModule(t, target, map[string]any{
+			"policy_id":                  "corp-tls-v1",
+			"vantage_class":              "external",
+			"forbid_ca_leaf":             true,
+			"require_dns_san":            true,
+			"known_shared_key_sha256":    leafSHA,
+			"known_shared_key_revision":  "vendor-keys-2026-01",
+			"known_shared_key_source":    "vendor-advisory-2026-01",
+			"blocked_leaf_spki_sha256":   leafSPKI,
+			"blocked_leaf_spki_revision": "org-blocklist-2026-01",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if conns.Load() != 2 || out.Verdict != sdk.Vulnerable {
 			t.Fatalf("conns=%d verdict=%s", conns.Load(), out.Verdict)
 		}
 		byVID := recordVIDs(vulns)
@@ -402,7 +473,7 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		for _, vid := range wantVIDs {
 			v, exists := byVID[vid]
 			if !exists {
-				t.Errorf("missing expected VID %s (got %v)", vid, byVID)
+				t.Errorf("missing expected VID %s", vid)
 				continue
 			}
 			fm, ok := v.Metadata["finding_metadata"].(map[string]any)
@@ -418,11 +489,8 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 				t.Errorf("%s leaf metadata = %#v", vid, leafMeta)
 			}
 		}
-		if fm := byVID["SCRIBE-CERTIFICATE-CHAIN-EXPIRED"].Metadata["finding_metadata"].(map[string]any); fm["expired"] != true {
-			t.Errorf("expired metadata = %#v", fm)
-		}
-		if fm := byVID["SCRIBE-CERTIFICATE-CHAIN-SMALL-RSA"].Metadata["finding_metadata"].(map[string]any); fm["rsa_bits"] != int64(1024) {
-			t.Errorf("small-rsa metadata = %#v", fm)
+		if fm := byVID["SCRIBE-CERTIFICATE-CHAIN-KNOWN-SHARED-KEY"].Metadata["finding_metadata"].(map[string]any); fm["provenance_source"] != "vendor-advisory-2026-01" {
+			t.Errorf("known-shared-key provenance_source = %#v", fm)
 		}
 	})
 
@@ -445,8 +513,6 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		_, vulns, err := runModule(t, sdk.Target{Host: "future.example.test", IP: ip, Port: port, Protocol: "tcp", State: "open", TLS: true}, map[string]any{
 			"policy_id":              "corp-tls-v1",
 			"vantage_class":          "scanner",
-			"trust_store_mode":       "custom",
-			"trust_anchors_pem":      rootPEM,
 			"max_validity_days":      398,
 			"validity_rule_revision": "cabf-br-398d",
 		})
@@ -461,7 +527,7 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		}
 	})
 
-	// --- Case 4: Soon + distrusted-anchor + revoked (fresh stapled OCSP) + chain-order + extra-chain + ROCA (CVE-2017-15361) ---
+	// --- Case 4: Soon + scalar distrusted-anchor + revoked + chain-order + extra-chain + ROCA (CVE-2017-15361) ---
 	t.Run("positive_soon_distrusted_revoked_order_extra_roca", func(t *testing.T) {
 		rocaKey := generateROCARSAKey(t)
 		leafTmpl := &x509.Certificate{
@@ -469,7 +535,7 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 			Subject:      pkix.Name{CommonName: "roca-order.example.test"},
 			DNSNames:     []string{"roca-order.example.test"},
 			NotBefore:    now.Add(-2 * time.Hour),
-			NotAfter:     now.Add(5 * 24 * time.Hour), // inside 30-day renewal window
+			NotAfter:     now.Add(5 * 24 * time.Hour),
 			KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 			ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		}
@@ -489,7 +555,6 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		extraDER, _ := x509.CreateCertificate(rand.Reader, extraTmpl, extraTmpl, &extraKey.PublicKey, extraKey)
 		revStaple := makeCatalogOCSPStaple(t, leafCert, intCert, intKey, 1, now.Add(-time.Minute), now.Add(time.Hour), now.Add(-5*time.Minute))
 
-		// Present [leaf, extra, int] so chain is out-of-order AND has an extra cert.
 		ip, port, _ := startLoopbackCertServer(t, &tls.Config{
 			Certificates: []tls.Certificate{{
 				Certificate: [][]byte{leafDER, extraDER, intDER},
@@ -499,16 +564,14 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		})
 		rootSHA := certChainSHA256Hex(rootCert.Raw)
 		_, vulns, err := runModule(t, sdk.Target{Host: "roca-order.example.test", IP: ip, Port: port, Protocol: "tcp", State: "open", TLS: true}, map[string]any{
-			"policy_id":                   "corp-tls-v1",
-			"vantage_class":               "scanner",
-			"trust_store_id":              "fixture-ca",
-			"trust_store_mode":            "custom",
-			"trust_anchors_pem":           rootPEM,
-			"renewal_window_days":         30,
-			"require_ordered_chain":       true,
-			"forbid_extra_certificates":   true,
-			"distrusted_anchors_revision": "distrust-2026-01",
-			"distrusted_anchors":          []any{map[string]any{"sha256": rootSHA, "effective_after_unix": now.Add(-time.Hour).Unix(), "rule_id": "test-distrust-1"}},
+			"policy_id":                              "corp-tls-v1",
+			"vantage_class":                          "scanner",
+			"renewal_window_days":                    30,
+			"require_ordered_chain":                  true,
+			"forbid_extra_certificates":              true,
+			"distrusted_anchor_sha256":               rootSHA,
+			"distrusted_anchor_revision":             "distrust-2026-01",
+			"distrusted_anchor_effective_after_unix": now.Add(-time.Hour).Unix(),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -537,7 +600,6 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		}
 	})
 
-	// Verify ALL 22 catalog VIDs were exercised and mapped positively!
 	if len(testedVIDs) != 22 {
 		var got []string
 		for k := range testedVIDs {
@@ -587,7 +649,7 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		}
 	})
 
-	// --- Case 6: Production Runner.RunForHost end-to-end against real loopback TLS server ---
+	// --- Case 6: Production Runner.RunForHost end-to-end with host-injected TLSCertOptions ---
 	t.Run("production_runner_end_to_end", func(t *testing.T) {
 		rsaKey, _ := rsa.GenerateKey(rand.Reader, 1024)
 		leafTmpl := &x509.Certificate{
@@ -604,7 +666,13 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 			Certificates: []tls.Certificate{{Certificate: [][]byte{leafDER}, PrivateKey: rsaKey}},
 		})
 
-		runner, err := NewRunner(catalog, Options{})
+		runner, err := NewRunner(catalog, Options{
+			TLSCertOptions: tlscap.Options{
+				Timeout:      2 * time.Second,
+				TrustStoreID: "fixture-ca",
+				RootCerts:    []*x509.Certificate{rootCert},
+			},
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -627,6 +695,8 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		}
 		for _, want := range []string{
 			"SCRIBE-CERTIFICATE-CHAIN-EXPIRED",
+			"SCRIBE-CERTIFICATE-CHAIN-UNTRUSTED",
+			"SCRIBE-CERTIFICATE-CHAIN-SELF-SIGNED",
 			"SCRIBE-CERTIFICATE-CHAIN-NAME-MISMATCH",
 			"SCRIBE-CERTIFICATE-CHAIN-SMALL-RSA",
 		} {
