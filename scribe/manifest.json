@@ -571,6 +571,69 @@
           "tcp"
         ]
       }
+    },
+    "mail-capabilities": {
+      "id": "mail-capabilities",
+      "path": "scribe/mail-capabilities.lua",
+      "sha256": "8339ca860781460d4cde48685e57f9cf143fde77737fa98c1e5c9703b0add216",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Mail Transport Capabilities Observer",
+      "description": "Evaluates pre-TLS password authentication and mandatory STARTTLS/STLS upgrade policy from live SMTP EHLO, IMAP CAPABILITY, or POP3 CAPA replies without logging in or sending mail.",
+      "severity": "medium",
+      "capabilities": [
+        "mail.capabilities"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc4954.html",
+        "https://www.rfc-editor.org/rfc/rfc2449.html",
+        "https://www.rfc-editor.org/rfc/rfc9051.html",
+        "https://www.rfc-editor.org/rfc/rfc8314.html"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          25,
+          110,
+          143,
+          465,
+          587,
+          993,
+          995
+        ]
+      },
+      "policy_args": {
+        "require_starttls": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "external",
+            "internal",
+            "dmz",
+            "partner",
+            "loopback"
+          ]
+        },
+        "service_role": {
+          "type": "enum",
+          "values": [
+            "submission",
+            "relay",
+            "mx",
+            "imap",
+            "pop3",
+            "unknown"
+          ]
+        }
+      }
     }
   }
 }
