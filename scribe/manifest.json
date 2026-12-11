@@ -28,6 +28,423 @@
         "path": "confidence.stack.score",
         "min": 1
       }
+    },
+    "flume-master-info": {
+      "id": "flume-master-info",
+      "path": "scribe/flume-master-info.lua",
+      "sha256": "dc674056a5e899bb984e8625b906547c227fb34213108a3f059d99b4fc5a3d0d",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Apache Flume Master HTTP Status Observation",
+      "description": "Legacy Flume Master role and public numeric version. Environment and configuration pages are omitted.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "hadoop-datanode-info": {
+      "id": "hadoop-datanode-info",
+      "path": "scribe/hadoop-datanode-info.lua",
+      "sha256": "047e88400fbf2dcd47c9400a7c651bb62155552cc2c48f133d67076041328c2c",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Apache Hadoop DataNode HTTP Status Observer",
+      "description": "Legacy DataNode page, with schema and summary counts.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "hadoop-jobtracker-info": {
+      "id": "hadoop-jobtracker-info",
+      "path": "scribe/hadoop-jobtracker-info.lua",
+      "sha256": "a714e9cee34474fade93f5dd7566a54105e229c5367bd8d1fb18d9aad4d9e90e",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Apache Hadoop JobTracker HTTP Status Observation",
+      "description": "Legacy JobTracker status page, omitting job and peer lists.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "hadoop-namenode-info": {
+      "id": "hadoop-namenode-info",
+      "path": "scribe/hadoop-namenode-info.lua",
+      "sha256": "aada5cbb0ce945c63ea11fc943c37f24c0e669dcec56879a5426af40d3cfac59",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Apache Hadoop NameNode HTTP Status Observer",
+      "description": "Legacy NameNode health summary, omitting peer addresses.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "hadoop-secondary-namenode-info": {
+      "id": "hadoop-secondary-namenode-info",
+      "path": "scribe/hadoop-secondary-namenode-info.lua",
+      "sha256": "6a673e73a749164e3c751df0598d0dec6794234b6522813b428780958dbd8d8e",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Apache Hadoop Secondary NameNode HTTP Status Observer",
+      "description": "Secondary role and checkpoint statistics from /status.jsp. Directory paths and peer addresses are omitted.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "hadoop-tasktracker-info": {
+      "id": "hadoop-tasktracker-info",
+      "path": "scribe/hadoop-tasktracker-info.lua",
+      "sha256": "714cd2794f4212528b6a3397b6cfa64a6e756c21b4305014f1ac30f260844d06",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Apache Hadoop TaskTracker HTTP Status Observation",
+      "description": "Legacy TaskTracker version and section indicators, omitting job contents.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "hbase-master-info": {
+      "id": "hbase-master-info",
+      "path": "scribe/hbase-master-info.lua",
+      "sha256": "c1d044c59cd051d8cea86e33ec4cd0c9acb2690f99084875f2e67f3295fe1eca",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Apache HBase Master HTTP Status Observation",
+      "description": "Legacy Master role and public versions on /master.jsp.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "hbase-region-info": {
+      "id": "hbase-region-info",
+      "path": "scribe/hbase-region-info.lua",
+      "sha256": "5f7b957a9a0934af482931246ca4151afecf717172cb9bcc6f56eb253326130c",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Apache HBase RegionServer HTTP Status Observer",
+      "description": "RegionServer role and aggregate metrics from /rs-status. Region names and peer addresses are omitted.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-apache-negotiation": {
+      "id": "http-apache-negotiation",
+      "path": "scribe/http-apache-negotiation.lua",
+      "sha256": "96cdbfea5ff513f683e767db5117c53856a6db8538c015436644b20744d15927",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Content Negotiation Metadata Observer",
+      "description": "Negotiation declarations from HEAD /. Resource guessing and Apache module attribution are omitted.",
+      "capabilities": [
+        "http.head"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-apache-server-status": {
+      "id": "http-apache-server-status",
+      "path": "scribe/http-apache-server-status.lua",
+      "sha256": "a14841638d750d7f3111820172255b76bce4da1bb6beb0c7f2cf6d9720759f51",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Apache HTTP Server mod_status Exposure Observation",
+      "description": "Apache status schema. Optional private-status policy finding.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-auth": {
+      "id": "http-auth",
+      "path": "scribe/http-auth.lua",
+      "sha256": "866a446e2df794db96b8c0a2001908f1130c0cd20313dc1be1387ccbfb0aad4b",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Authentication Challenge Observer",
+      "description": "Advertised authentication challenges on one response.",
+      "capabilities": [
+        "http.get",
+        "http.head"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-auth-finder": {
+      "id": "http-auth-finder",
+      "path": "scribe/http-auth-finder.lua",
+      "sha256": "4355067bb6a9908d92b01cba1093df66f9d1a7ec0d5d0c3b784fd1f8eadc0333",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Root Password-Input Form and Challenge Observer",
+      "description": "Root-page password-form counts and HTTP challenge presence. The page is never crawled and forms are never submitted.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-bigip-cookie": {
+      "id": "http-bigip-cookie",
+      "path": "scribe/http-bigip-cookie.lua",
+      "sha256": "ae8e64a5638c04fd068aa785b537fe1e32955c9dfbd43ab97e13b3f72d38ef88",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "F5 BIG-IP Persistence Cookie Passive Observer",
+      "description": "Persistence cookie format and address scope counts. Backend endpoints are omitted.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-cors": {
+      "id": "http-cors",
+      "path": "scribe/http-cors.lua",
+      "sha256": "9d7da07a29fb0221b88977d348f853dd3a7dfdd649ae89396339241e206bc484",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP CORS Response Metadata Observer",
+      "description": "CORS headers from an ordinary response. Preflight behavior is outside the native observation.",
+      "capabilities": [
+        "http.get",
+        "http.head"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-cross-domain-policy": {
+      "id": "http-cross-domain-policy",
+      "path": "scribe/http-cross-domain-policy.lua",
+      "sha256": "05714a0749722a45e76b8d48a13cd2d156b1b5daa48ec4d6586de9040fcf4fd1",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Cross-Domain Policy Collector",
+      "description": "Declared legacy browser policies from two documents, without third-party lookup.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-devframework": {
+      "id": "http-devframework",
+      "path": "scribe/http-devframework.lua",
+      "sha256": "3a0bdbc6a77c8975296a59ce4291685ae9de1fa31e6ebb36d605ee65ce40bd87",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Declared Generator Metadata Observer",
+      "description": "Self-declared generator families in root-page HTML metadata. No fingerprint callbacks or extra paths.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-internal-ip-disclosure": {
+      "id": "http-internal-ip-disclosure",
+      "path": "scribe/http-internal-ip-disclosure.lua",
+      "sha256": "2f14bc7b30bff6ed5e8b34b31a4a1e9a2e3b6f8d77a4dfb8bd573150591eb225",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Redirect RFC1918 IPv4 Literal Observer",
+      "description": "Address scope in an ordinary HEAD or GET redirect. Omits the original missing-Host trigger and fallback path.",
+      "capabilities": [
+        "http.head",
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-ls": {
+      "id": "http-ls",
+      "path": "scribe/http-ls.lua",
+      "sha256": "a7d0879f01d61d25b33bf59c592fa0292ce3d71ce87ff408b172359de55e2802",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Directory Index Configuration Observer",
+      "description": "Directory index schema and counts on one supplied path.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-methods": {
+      "id": "http-methods",
+      "path": "scribe/http-methods.lua",
+      "sha256": "519742f5d62b9bed0ade720cf0b6ce515427760e1f7d288bffb6b47c93048322",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Advertised Allow Metadata Observer",
+      "description": "Allow metadata from one HEAD or GET. Methods are never exercised or inferred from response codes.",
+      "capabilities": [
+        "http.head",
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-referer-checker": {
+      "id": "http-referer-checker",
+      "path": "scribe/http-referer-checker.lua",
+      "sha256": "c3153a5385ee787c055b0c2ba81314e112fb30559142428695a0caf7675e1e4a",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP External Script Reference Observer",
+      "description": "Counts cross-origin script references in the root page. No referenced script is fetched.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-robots-txt": {
+      "id": "http-robots-txt",
+      "path": "scribe/http-robots-txt.lua",
+      "sha256": "3d7ee8002cd42ff8dc9b03628e3038632f15b776565a0e146387d4c0116fe071",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP /robots.txt Bounded Inventory Observer",
+      "description": "Directive inventory from /robots.txt. Listed resources are never fetched.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-webdav-scan": {
+      "id": "http-webdav-scan",
+      "path": "scribe/http-webdav-scan.lua",
+      "sha256": "dfd997c18ced54158ecd7a74f22616816f8eb268b46e76f23923bcab30ef1c8a",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Advertised WebDAV Metadata Observer",
+      "description": "DAV compliance classes volunteered on HEAD /. Directory listings and write access are outside this observation.",
+      "capabilities": [
+        "http.head"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "unusual-port": {
+      "id": "unusual-port",
+      "path": "scribe/unusual-port.lua",
+      "sha256": "87d9469abf4bb2b2e7bf4d386d8bd03396e2105a527ef476bb4dbb0cc5d05785",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Unusual Service-to-Port Mapping Observer",
+      "description": "Compares supplied TCP or UDP service facts with a limited common-port map. Requires a supplied confidence of at least 0.7 and sends zero requests.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp",
+          "udp"
+        ]
+      }
     }
   }
 }

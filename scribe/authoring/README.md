@@ -3,7 +3,9 @@
 Scribe loads each native module as a self-contained Lua descriptor. Keep the
 module-specific spec beside its fixtures, then compose the catalog file from
 that spec and the shared core. Regenerate the catalog file when either input
-changes. The unconfigured template defaults to disabled.
+changes. Register the composed path, capabilities and SHA-256 digest in
+[the Scribe manifest](../manifest.json) so Community can select it by ID.
+The unconfigured template defaults to disabled.
 
 ```sh
 python3 scribe/authoring/compose.py --spec path/to/module.spec.lua \

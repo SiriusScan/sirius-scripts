@@ -27,6 +27,12 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [http-auth-finder](http-auth-finder.lua) | Counts forms with password inputs on GET `/` and records whether a 401 or 407 includes a challenge. Login, registration and reset forms can all contain password inputs. |
 | [http-devframework](http-devframework.lua) | Records recognized software families named by a generator declaration in the root page’s HTML head. Versions are omitted and runtime identity stays unconfirmed. |
 
+The following module compares existing endpoint facts and sends zero requests.
+
+| Module | Evidence and interpretation |
+| --- | --- |
+| [unusual-port](unusual-port.lua) | Compares a supplied service label with a versioned map of 29 TCP and 10 UDP ports. A recognized service and a supplied confidence of at least 0.7 are required for a match or difference. An unmapped port, unknown label or missing score is inconclusive. The draft Community runner supplies no measurement confidence. |
+
 When invoking a module with Scribe, set `dispatch_mode` to `identity-filtered` to require matching service or product hints, or to `disabled` to skip before sending. Each module's [fixtures and authoring spec](tests/) document its evidence and limits.
 
 The [native port ledger](porting.csv) covers the 251 NSE originals added in this restoration. Each completed row links the native module to its original and describes the evidence it preserves. The remaining rows identify protocol and scope reviews, segment discovery, scan-fact requirements and separate profiles. The [retention ledger](../nse/retention.csv) records catalog membership for all 612 legacy IDs.
