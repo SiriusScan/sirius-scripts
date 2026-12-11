@@ -95,7 +95,7 @@ http-cross-domain-policy,retained/nse/http-cross-domain-policy.nse,native observ
 http-csrf,retained/nse/http-csrf.nse,scope review,,Form markup alone cannot prove how a server enforces request integrity.
 http-devframework,retained/nse/http-devframework.nse,native observation,scribe/http-devframework.lua,Self-declared generator families in root-page HTML metadata. No fingerprint callbacks or extra paths.
 http-dombased-xss,retained/nse/http-dombased-xss.nse,scope review,,Client-side pattern matching alone cannot establish whether untrusted input reaches an executable context.
-http-drupal-enum,retained/nse/http-drupal-enum.nse,scope review,,"Original enumerates components, which exceeds a single-page product observation."
+http-drupal-enum,retained/nse/http-drupal-enum.nse,native observation,scribe/http-drupal-enum.lua,Counts script and stylesheet references to conventional Drupal 7 module and theme paths in the root HTML. Counts describe static markup.
 http-errors,retained/nse/http-errors.nse,native observation,scribe/http-errors.lua,Records the status and class of one GET of the root resource. Other paths and application errors encoded in a 200 response are outside its scope.
 http-gitweb-projects-enum,retained/nse/http-gitweb-projects-enum.nse,native observation,scribe/http-gitweb-projects-enum.lua,Counts identifiable Gitweb project rows on the root index. Repository and owner details are omitted.
 http-google-malware,retained/nse/http-google-malware.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.

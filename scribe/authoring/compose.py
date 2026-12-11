@@ -20,6 +20,8 @@ CORE_END = "-- === END SCRIBE OBSERVATION CORE ==="
 SPEC_BEGIN = "-- === BEGIN MODULE HOOK SPEC ==="
 SPEC_END = "-- === END MODULE HOOK SPEC ==="
 DEFAULT_TEMPLATE = Path(__file__).resolve().parent / "observation_template.lua"
+ROOT_ASSET_MARKER = "-- scribe-include: root-asset-references"
+ROOT_ASSET_HELPER = DEFAULT_TEMPLATE.with_name("root_asset_references.lua")
 TRANSPORT_PROTOCOLS = {"tcp": ["tcp"], "udp": ["udp"], "any": ["tcp", "udp"]}
 
 
@@ -87,6 +89,12 @@ def compose_source(
         scribe_line = "-- scribe: " + json.dumps(metadata, separators=(",", ":"))
 
     stripped_body = body.strip()
+    lines = stripped_body.split("\n")
+    if ROOT_ASSET_MARKER in lines:
+        if lines.count(ROOT_ASSET_MARKER) != 1:
+            raise ValueError(f"Spec contains duplicate {ROOT_ASSET_MARKER!r} lines")
+        lines[lines.index(ROOT_ASSET_MARKER)] = ROOT_ASSET_HELPER.read_text(encoding="utf-8").rstrip()
+        stripped_body = "\n".join(lines)
     if auto_return and not re.search(r"(?m)^\s*return\s+ObservationCore\.compose\s*\(", stripped_body):
         stripped_body = f"{stripped_body}\n\nreturn ObservationCore.compose(MODULE_SPEC)"
 

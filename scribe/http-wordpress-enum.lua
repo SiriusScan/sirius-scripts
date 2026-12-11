@@ -1578,6 +1578,8 @@ end
 -- The recognizer covers ordinary, balanced HTML markup and lexical URL paths.
 -- See the fixture README for the supported subset and inconclusive cases.
 
+-- Bounded HTML and URL recognizer for the WordPress and Drupal root-page observers.
+
 local MAX_TAG_BYTES = 4096
 local MAX_ATTRS_PER_TAG = 64
 local MAX_DEPTH = 128
@@ -1727,7 +1729,7 @@ local function start_tag(body, lt, pos, capture)
   end
 end
 
-local function raw_text_end(body_lower, name, pos)
+local function raw_text_end(body_lower, name, pos, accepts_wrapper)
   local needle = "</" .. name
   local search = pos
   while true do
@@ -1736,23 +1738,29 @@ local function raw_text_end(body_lower, name, pos)
     local after = last + 1
     local delimiter = body_lower:sub(after, after)
     if delimiter == ">" or delimiter == "/" or delimiter:match(WS) then
-      -- Escaped script text can enter a double-escaped state in which the
-      -- first matching end tag stays text. Leave that syntax inconclusive.
-      if name == "script" and body_lower:sub(pos, first - 1):find("<!--", 1, true) then return nil end
+      if name == "script" then
+        local text = body_lower:sub(pos, first - 1)
+        if text:find("<!--", 1, true) then
+          -- A nested script start can enter the HTML double-escaped state,
+          -- where the first apparent end tag remains script text.
+          if not accepts_wrapper or text:find("<script", 1, true) or not accepts_wrapper(trim(text)) then
+            return nil
+          end
+        end
+      end
       return body_lower:match("^" .. WS .. "*>()", after)
     end
     search = after
   end
 end
 
-local function scan_html(body)
+local function scan_html(body, counts, spec)
   if body:find("[%z\1-\8\11\14-\31\127]") then return nil end
   local lower = body:lower()
   local pos = (body:sub(1, 3) == "\239\187\191") and 4 or 1
   local template_depth, tokens = 0, 0
   local at_document_start = true
   local stack = {}
-  local counts = { plugin_references = 0, theme_references = 0 }
   while true do
     local lt = body:find("<", pos)
     if not lt then break end
@@ -1769,6 +1777,12 @@ local function scan_html(body)
       if not at_document_start then return nil end
       at_document_start = false
       pos = lower:match("^<!doctype" .. WS .. "+html" .. WS .. "*>()", lt)
+      if not pos and spec.public_doctype then
+        local last = body:find(">", lt, true)
+        if last and last - lt < 256 and body:sub(lt, last):gsub(WS .. "+", " ") == spec.public_doctype then
+          pos = last + 1
+        end
+      end
       if not pos then return nil end
     else
       at_document_start = false
@@ -1785,7 +1799,7 @@ local function scan_html(body)
         pos, attrs = start_tag(body, lt, after, capture)
         if not pos then return nil end
         if RAW_TEXT_TAGS[name] then
-          pos = raw_text_end(lower, name, pos)
+          pos = raw_text_end(lower, name, pos, spec.accepts_script_wrapper)
           if not pos then return nil end
         elseif not VOID_TAGS[name] then
           if #stack >= MAX_DEPTH then return nil end
@@ -1800,19 +1814,12 @@ local function scan_html(body)
             url = attrs.href
           end
           local path = url and lexical_path(url)
-          if path then
-            if path:find("/wp%-content/plugins/[^/]+/[^/]+") then
-              counts.plugin_references = counts.plugin_references + 1
-            end
-            if path:find("/wp%-content/themes/[^/]+/[^/]+") then
-              counts.theme_references = counts.theme_references + 1
-            end
-          end
+          if path then spec.classify_path(path, counts) end
         end
       end
     end
   end
-  if #stack == 0 then return counts end
+  return #stack == 0
 end
 
 local function no_counts(code, summary)
@@ -1825,7 +1832,7 @@ local function no_counts(code, summary)
   }
 end
 
-local function observe(ctx)
+local function observe_root_asset_references(ctx, spec)
   local response = ctx.http_get("/")
   if not response.ok then
     return no_counts("transport_error", "No usable HTTP response from GET /.")
@@ -1862,54 +1869,81 @@ local function observe(ctx)
   end
   if body == "" then return no_counts("empty_body", "GET / returned an empty HTML body.") end
 
-  local counts = scan_html(body)
-  if not counts then
+  local counts = {}
+  for _, key in ipairs(spec.count_keys) do counts[key] = 0 end
+  if not scan_html(body, counts, spec) then
     return no_counts("unsupported_html", "GET / returned malformed HTML or markup outside the supported subset.")
+  end
+  local outcome = "not_matched"
+  for _, count in pairs(counts) do
+    if count > 0 then
+      outcome = "observed"
+      break
+    end
   end
   return {
     assessment = {
       verdict = "unknown",
-      outcome = (counts.plugin_references > 0 or counts.theme_references > 0) and "observed" or "not_matched",
+      outcome = outcome,
       confidence = "medium",
-      summary = "Counted supported WordPress asset path references in the root HTML response.",
+      summary = spec.summary,
       observations = counts,
     },
   }
 end
 
-local MODULE_SPEC = {
+-- Each spec selects its document grammar and classifies local path text.
+local function root_asset_reference_spec(spec)
+  return {
+    id = spec.id,
+    name = spec.name,
+    transport = "tcp",
+    capabilities = { "http.get" },
+    tls_policy = "any",
+    dispatch = {
+      default_mode = "permissive",
+      allowed_modes = { "disabled", "permissive", "identity-filtered" },
+    },
+    identity = {
+      services = {
+        "http", "https", "http-alt", "https-alt",
+        "http-proxy", "https-proxy", "ssl/http", "ssl/https",
+        "http-mgmt", "https-mgmt", "www", "www-http",
+      },
+      products = spec.products,
+      require_service = true,
+    },
+    limits = {
+      max_requests = 1,
+      max_read_bytes = 16384,
+    },
+    validate_args = function(args)
+      for k in pairs(args) do
+        if k ~= "dispatch_mode" and k ~= "skip_conflicting_product_at" then
+          return false, "unsupported argument for fixed GET / observation"
+        end
+      end
+      return true
+    end,
+    observe = function(ctx) return observe_root_asset_references(ctx, spec) end,
+  }
+end
+
+local MODULE_SPEC = root_asset_reference_spec({
   id = "http-wordpress-enum",
   name = "HTTP WordPress Asset Reference Observer",
-  transport = "tcp",
-  capabilities = { "http.get" },
-  tls_policy = "any",
-  dispatch = {
-    default_mode = "permissive",
-    allowed_modes = { "disabled", "permissive", "identity-filtered" },
-  },
-  identity = {
-    services = {
-      "http", "https", "http-alt", "https-alt",
-      "http-proxy", "https-proxy", "ssl/http", "ssl/https",
-      "http-mgmt", "https-mgmt", "www", "www-http",
-    },
-    products = {},
-    require_service = true,
-  },
-  limits = {
-    max_requests = 1,
-    max_read_bytes = 16384,
-  },
-  validate_args = function(args)
-    for k in pairs(args) do
-      if k ~= "dispatch_mode" and k ~= "skip_conflicting_product_at" then
-        return false, "unsupported argument for fixed GET / observation"
-      end
+  products = {},
+  summary = "Counted supported WordPress asset path references in the root HTML response.",
+  count_keys = { "plugin_references", "theme_references" },
+  classify_path = function(path, counts)
+    if path:find("/wp%-content/plugins/[^/]+/[^/]+") then
+      counts.plugin_references = counts.plugin_references + 1
     end
-    return true
+    if path:find("/wp%-content/themes/[^/]+/[^/]+") then
+      counts.theme_references = counts.theme_references + 1
+    end
   end,
-  observe = observe,
-}
+})
 
 return ObservationCore.compose(MODULE_SPEC)
 -- === END MODULE HOOK SPEC ===

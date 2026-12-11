@@ -391,6 +391,24 @@
         ]
       }
     },
+    "http-drupal-enum": {
+      "id": "http-drupal-enum",
+      "path": "scribe/http-drupal-enum.lua",
+      "sha256": "7360103c1a1cfad63991251e15bf560821a99aea9cfced4d7fba6dbca7f6413d",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Drupal Asset Reference Observer",
+      "description": "Counts script and stylesheet references to conventional Drupal 7 module and theme paths in the root HTML. Counts describe static markup.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "http-errors": {
       "id": "http-errors",
       "path": "scribe/http-errors.lua",
@@ -594,7 +612,7 @@
     "http-wordpress-enum": {
       "id": "http-wordpress-enum",
       "path": "scribe/http-wordpress-enum.lua",
-      "sha256": "877f19fe09c335ae67fb53455860315cdbf1fa0cb1b9b6d7f6e4c1ca92e66397",
+      "sha256": "76405fce3ad8a2c13ba0b2568ed22889cce25b9d37ced601d16ab21485f0cbe5",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP WordPress Asset Reference Observer",
