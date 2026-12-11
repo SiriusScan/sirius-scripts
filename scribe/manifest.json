@@ -3,6 +3,68 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
+    "data-service-policy": {
+      "id": "data-service-policy",
+      "path": "scribe/data-service-policy.lua",
+      "sha256": "49b45d17e68a2ab9136d241cf0cefd60b3d216ee11c518b6c76bea0da3683763",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Data Service Exposure Policy",
+      "description": "Evaluates credential-free Redis INFO, MongoDB REST, Elasticsearch _cat/indices, CouchDB _all_dbs, Memcached TCP stats, and Memcached UDP transport exposure without retaining database names, index names, UUIDs, or file paths.",
+      "capabilities": [
+        "http.get",
+        "tcp.exchange",
+        "udp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "redis_info",
+            "mongo_rest",
+            "elastic_indices",
+            "couchdb_inventory",
+            "memcached_stats",
+            "memcached_udp"
+          ]
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "require_authentication": {
+          "type": "boolean"
+        },
+        "restrict_access": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp",
+          "udp"
+        ]
+      }
+    },
     "http-content-exposure": {
       "id": "http-content-exposure",
       "path": "scribe/http-content-exposure.lua",
