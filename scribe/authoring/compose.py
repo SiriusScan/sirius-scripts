@@ -20,6 +20,7 @@ CORE_END = "-- === END SCRIBE OBSERVATION CORE ==="
 SPEC_BEGIN = "-- === BEGIN MODULE HOOK SPEC ==="
 SPEC_END = "-- === END MODULE HOOK SPEC ==="
 DEFAULT_TEMPLATE = Path(__file__).resolve().parent / "observation_template.lua"
+TRANSPORT_PROTOCOLS = {"tcp": ["tcp"], "udp": ["udp"], "any": ["tcp", "udp"]}
 
 
 def extract_core(template_path: Path = DEFAULT_TEMPLATE) -> str:
@@ -58,14 +59,14 @@ def _extract_scribe_metadata(spec_source: str) -> tuple[str | None, str]:
 
 def _infer_transport(spec_source: str, explicit_transport: str | None) -> str:
     if explicit_transport is not None:
-        if explicit_transport not in ("tcp", "udp"):
-            raise ValueError(f"Unsupported transport {explicit_transport!r}; expected 'tcp' or 'udp'")
+        if explicit_transport not in TRANSPORT_PROTOCOLS:
+            raise ValueError(f"Unsupported transport {explicit_transport!r}")
         return explicit_transport
-    match = re.search(r"""\btransport\s*=\s*["'](tcp|udp)["']""", spec_source)
+    match = re.search(r"""\btransport\s*=\s*["'](tcp|udp|any)["']""", spec_source)
     if match:
         return match.group(1)
     raise ValueError(
-        "Could not infer transport ('tcp' or 'udp') from spec; pass --transport or set transport = \"tcp\"|\"udp\""
+        "Set transport to 'tcp', 'udp' or 'any' in the spec or pass --transport"
     )
 
 
@@ -82,7 +83,8 @@ def compose_source(
     scribe_line, body = _extract_scribe_metadata(spec_source)
     if scribe_line is None:
         inferred = _infer_transport(body, transport)
-        scribe_line = f'-- scribe: {{"match":{{"protocols":["{inferred}"]}}}}'
+        metadata = {"match": {"protocols": TRANSPORT_PROTOCOLS[inferred]}}
+        scribe_line = "-- scribe: " + json.dumps(metadata, separators=(",", ":"))
 
     stripped_body = body.strip()
     if auto_return and not re.search(r"(?m)^\s*return\s+ObservationCore\.compose\s*\(", stripped_body):
@@ -147,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--transport",
-        choices=("tcp", "udp"),
+        choices=tuple(TRANSPORT_PROTOCOLS),
         default=None,
         help="Explicit transport when no '-- scribe:' header is in the spec",
     )

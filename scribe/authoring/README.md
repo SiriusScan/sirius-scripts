@@ -17,6 +17,11 @@ A module declares its transport, identity hints, request budget and the
 capabilities it uses. The HTTP hooks use endpoint-bound GET and HEAD. The
 host provides TLS verification, connection pooling, deadlines and body limits.
 
+A module that only interprets supplied endpoint facts can set `transport = "any"`
+and `capabilities = {}`. The composer then matches TCP and UDP. The shared core
+requires a zero request budget for this mode and rejects network capability declarations.
+Its usual endpoint-state and dispatch checks still apply.
+
 Choose `default_mode = "permissive"` for production observations so that an
 unknown service or a nonstandard port remains eligible. Declare transport as
 the static planner match. A static service or required-port restriction can

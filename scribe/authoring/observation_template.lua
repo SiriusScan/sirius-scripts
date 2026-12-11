@@ -10,7 +10,7 @@
 -- === BEGIN SCRIBE OBSERVATION CORE ===
 local ObservationCore = {}
 
-local VALID_TRANSPORTS = {
+local ENDPOINT_TRANSPORTS = {
   tcp = true,
   udp = true,
 }
@@ -378,8 +378,8 @@ local function validate_spec(spec)
   if type(spec.name) ~= "string" or trim(spec.name) == "" or #spec.name > 120 then
     error("observation spec.name must be a nonempty string (1..120 chars)")
   end
-  if type(spec.transport) ~= "string" or not VALID_TRANSPORTS[spec.transport] then
-    error("unsupported transport: " .. tostring(spec.transport) .. " (expected 'tcp' or 'udp')")
+  if spec.transport ~= "any" and not ENDPOINT_TRANSPORTS[spec.transport] then
+    error("unsupported transport: " .. tostring(spec.transport) .. " (expected 'tcp', 'udp' or 'any')")
   end
   if type(spec.observe) ~= "function" then
     error("observation spec.observe must be a function")
@@ -507,6 +507,7 @@ local function validate_spec(spec)
   for k, v in pairs(DEFAULT_LIMITS) do
     limits[k] = v
   end
+  if spec.transport == "any" then limits.max_requests = 0 end
   if spec.limits ~= nil then
     if type(spec.limits) ~= "table" then
       error("observation spec.limits must be a table")
@@ -516,8 +517,10 @@ local function validate_spec(spec)
       if ceiling == nil then
         error("unknown observation limit: " .. tostring(k))
       end
-      if not is_integer(v) or v < 1 or v > ceiling then
-        error("limit '" .. k .. "' must be an integer in 1.." .. tostring(ceiling))
+      local minimum = 1
+      if k == "max_requests" and spec.transport == "any" then minimum, ceiling = 0, 0 end
+      if not is_integer(v) or v < minimum or v > ceiling then
+        error("limit '" .. k .. "' must be an integer in " .. minimum .. ".." .. ceiling)
       end
       limits[k] = v
     end
@@ -693,7 +696,7 @@ local function evaluate_dispatch(cfg, target, args)
       detail = "Endpoint transport protocol is missing.",
     }
   end
-  if proto ~= cfg.transport then
+  if not ENDPOINT_TRANSPORTS[proto] or (cfg.transport ~= "any" and proto ~= cfg.transport) then
     return {
       allow = false,
       mode = mode,
@@ -703,7 +706,7 @@ local function evaluate_dispatch(cfg, target, args)
   end
 
   local tls_enabled = target.tls == true
-  if cfg.transport == "udp" and tls_enabled then
+  if proto == "udp" and tls_enabled then
     return {
       allow = false,
       mode = mode,

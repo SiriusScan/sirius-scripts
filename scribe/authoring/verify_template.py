@@ -625,6 +625,45 @@ local MODULE_SPEC = {
                 check("confidence-" + label, rc == 0 and result["status"] == expected_status
                       and http_srv.get_count() == (0 if skip else 1), "request count matches confidence decision")
 
+            fact_spec = """
+local MODULE_SPEC = {
+  id = "endpoint-facts", name = "Endpoint fact observation", transport = "any",
+  capabilities = {}, limits = { max_requests = 0 },
+  dispatch = { default_mode = "permissive" },
+  observe = function(ctx)
+    return {
+      identity = { confidence = "none", basis = "Supplied facts only." },
+      assessment = { verdict = "unknown", outcome = "observed", confidence = "none",
+        summary = "Read supplied protocol.", observations = { protocol = ctx.target.protocol } },
+      reason = { code = "supplied_facts", detail = "Read the supplied endpoint facts." },
+    }
+  end,
+}
+"""
+            fact_module = write_fixture("endpoint-facts.lua", fact_spec)
+            rc, recs, _ = run_scribe(scribe_cli, ["--list-modules", "--dialect", "sirius", "--script", str(fact_module)])
+            check("facts-planner", rc == 0 and recs[0]["match"] == {"protocols": ["tcp", "udp"]},
+                  "the composer advertises both endpoint protocols for supplied facts")
+            endpoint = ["--host", "127.0.0.1", "--port", str(http_srv.port)]
+            for proto in ("tcp", "udp"):
+                http_srv.reset()
+                rc, recs, _ = run_scribe(scribe_cli, ["--script", str(fact_module), "--dialect", "sirius",
+                                                      *endpoint, "--protocol", proto])
+                data = recs[0].get("output", {}).get("data", {})
+                check("facts-" + proto, rc == 0 and data.get("io", {}).get("max_requests") == 0
+                      and data["io"]["requests_attempted"] == 0
+                      and data["assessment"]["observations"]["protocol"] == proto and http_srv.get_count() == 0,
+                      "read supplied " + proto + " facts with a zero request budget")
+            for label, change, expected_error in (
+                ("capability", ('capabilities = {}', 'capabilities = { "http.get" }'), "incompatible with transport"),
+                ("budget", ("max_requests = 0", "max_requests = 1"), "max_requests"),
+            ):
+                invalid = write_fixture("invalid-facts-" + label + ".lua", fact_spec.replace(*change))
+                rc, recs, _ = run_scribe(scribe_cli, ["--script", str(invalid), "--dialect", "sirius", *endpoint])
+                check("facts-invalid-" + label, rc != 0 and recs[0]["status"] == "error"
+                      and expected_error in recs[0].get("error", "") and http_srv.get_count() == 0,
+                      "reject an incompatible " + label + " before contacting the endpoint")
+
             # --- 5. Guardrail & clear-failure fixtures ---
             bad_post = write_fixture(
                 "bad-post.lua",
