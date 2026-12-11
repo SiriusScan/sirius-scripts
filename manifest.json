@@ -3,15 +3,40 @@
   "version": "1.0.0",
   "description": "Curated SiriusScan community NSE checks",
   "scripts": {
+    "http-cookie-flags": {
+      "name": "http-cookie-flags",
+      "path": "nse/http-cookie-flags.nse",
+      "protocol": "http"
+    },
+    "http-security-headers": {
+      "name": "http-security-headers",
+      "path": "nse/http-security-headers.nse",
+      "protocol": "http"
+    },
+    "rdp-enum-encryption": {
+      "name": "rdp-enum-encryption",
+      "path": "nse/rdp-enum-encryption.nse",
+      "protocol": "rdp"
+    },
     "rsa-vuln-roca": {
       "name": "rsa-vuln-roca",
       "path": "nse/rsa-vuln-roca.nse",
       "protocol": "*"
     },
+    "smb-protocols": {
+      "name": "smb-protocols",
+      "path": "nse/smb-protocols.nse",
+      "protocol": "smb"
+    },
     "smb2-security-mode": {
       "name": "smb2-security-mode",
       "path": "nse/smb2-security-mode.nse",
       "protocol": "smb"
+    },
+    "ssh2-enum-algos": {
+      "name": "ssh2-enum-algos",
+      "path": "nse/ssh2-enum-algos.nse",
+      "protocol": "*"
     },
     "sshv1": {
       "name": "sshv1",
@@ -23,10 +48,20 @@
       "path": "nse/ssl-dh-params.nse",
       "protocol": "*"
     },
+    "ssl-known-key": {
+      "name": "ssl-known-key",
+      "path": "nse/ssl-known-key.nse",
+      "protocol": "*"
+    },
     "ssl-poodle": {
       "name": "ssl-poodle",
       "path": "nse/ssl-poodle.nse",
       "protocol": "*"
+    },
+    "telnet-encryption": {
+      "name": "telnet-encryption",
+      "path": "nse/telnet-encryption.nse",
+      "protocol": "telnet"
     }
   }
 }

@@ -10,6 +10,13 @@ have their own directories and do not appear in this manifest.
 | `sshv1` | Reports SSH protocol version 1 support. |
 | `ssl-dh-params` | Reports weak Diffie–Hellman parameter configurations. |
 | `ssl-poodle` | Reports negotiation of SSLv3 with a CBC cipher (CVE-2014-3566). |
+| `http-cookie-flags` | Reports session cookies missing security flags. |
+| `http-security-headers` | Reports web security headers through an HTTP HEAD request. |
+| `rdp-enum-encryption` | Identifies supported RDP security layers and encryption settings. |
+| `smb-protocols` | Reports supported SMB dialects, including SMBv1. |
+| `ssh2-enum-algos` | Reports configured SSH algorithms for policy comparison. |
+| `ssl-known-key` | Compares the public TLS key against a list of known-compromised keys. |
+| `telnet-encryption` | Checks whether Telnet supports its encryption option. |
 
 These files are unchanged from the
 [legacy SiriusScan catalog](https://github.com/SiriusScan/sirius-nse/tree/a58e8c5330b49bd8f4e93c27e340c43c1fa89fa9/scripts).
