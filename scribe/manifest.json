@@ -3,6 +3,40 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
+    "directory-policy": {
+      "id": "directory-policy",
+      "path": "scribe/directory-policy.lua",
+      "sha256": "f7df49cc57f6b37d8a301ff1dba8688f4e79b5d2eba1208cdb299434b554ef7b",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "LDAP Directory Policy",
+      "description": "Checks the selected cleartext LDAP Root DSE for a SASL PLAIN advertisement disallowed by policy.",
+      "capabilities": [
+        "ldap.rootdse"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "disallow_plain_sasl": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "cve-2026-142748": {
       "id": "cve-2026-142748",
       "path": "scribe/cve-2026-142748.lua",
