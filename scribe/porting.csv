@@ -249,4 +249,4 @@ whois-ip,retained/nse/whois-ip.nse,separate profile,,External intelligence or ge
 wsdd-discover,retained/nse/wsdd-discover.nse,scope review,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
 x11-access,nse/x11-access.nse,protocol review,,Review X11 evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 xdmcp-discover,retained/nse/xdmcp-discover.nse,protocol review,,Review XDMCP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
-xmlrpc-methods,nse/xmlrpc-methods.nse,scope review,,A GET or HEAD response does not establish RPC introspection behavior.
+xmlrpc-methods,nse/xmlrpc-methods.nse,native observation,scribe/xmlrpc-methods.lua,Counts method rows in a complete CPython XML-RPC documentation page returned by GET /. Runtime method availability stays unknown.

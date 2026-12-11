@@ -731,6 +731,24 @@
           "udp"
         ]
       }
+    },
+    "xmlrpc-methods": {
+      "id": "xmlrpc-methods",
+      "path": "scribe/xmlrpc-methods.lua",
+      "sha256": "5d50e107e74dd76fb930468a743810961830657507b56e7b80983a708ae1fef0",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "XML-RPC Public Documentation Method Count",
+      "description": "Counts method rows in a complete CPython XML-RPC documentation page returned by GET /. Runtime method availability stays unknown.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
