@@ -681,6 +681,24 @@
         ]
       }
     },
+    "mongodb-info": {
+      "id": "mongodb-info",
+      "path": "scribe/mongodb-info.lua",
+      "sha256": "d8673c93b4641d4329dc8ca5dd3338858cd0dbc1f096bc925007b3ce07a6ff06",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "MongoDB Legacy HTTP Status Version",
+      "description": "Reads the self-reported MongoDB release on the legacy HTTP status home page. Requires the matching role heading, navigation and complete version block on the selected endpoint.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "nbd-info": {
       "id": "nbd-info",
       "path": "scribe/nbd-info.lua",

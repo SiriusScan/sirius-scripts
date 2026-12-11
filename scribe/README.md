@@ -41,6 +41,7 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [xmlrpc-methods](xmlrpc-methods.lua) | Counts method rows on the default CPython 3.14 XML-RPC documentation page returned by GET `/`. A complete empty Methods section reports zero. |
 | [http-grep](http-grep.lua) | Counts distinct canonical IPv4 tokens in the complete HTML or plain text returned by GET `/`, up to 16 KiB. |
 | [http-drupal-enum](http-drupal-enum.lua) | Counts script and stylesheet references under the conventional Drupal 7 module and theme directories on the root page. Aggregated assets can hide individual references. |
+| [mongodb-info](mongodb-info.lua) | Reads the release displayed on a corroborated legacy MongoDB HTTP status page at `/`. |
 | [upnp-info](upnp-info.lua) | Reads the public device description at `/rootDesc.xml` and reports its declared UPnP specification major and minor numbers. |
 | [http-wordpress-enum](http-wordpress-enum.lua) | Counts script and stylesheet references to conventional WordPress plugin and theme paths in the root HTML. The counts describe references on that page. |
 
