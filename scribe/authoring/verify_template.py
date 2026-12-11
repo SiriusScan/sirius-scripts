@@ -686,6 +686,52 @@ assert(not http.body_truncated)
             check("http-host-metadata", rc == 0 and recs[0]["status"] == "completed",
                   "preserve host truncation and expose only complete bounded certificate names")
 
+            cert_view_assertions = """
+local sha = string.rep("a", 64)
+local spki = string.rep("b", 64)
+local cert_view = build_certificate_chain_view({
+  observation_complete = true,
+  observed_at_unix = 1750000000,
+  tls_version = "TLS 1.3",
+  tls_version_code = 772,
+  cipher_suite = "TLS_AES_128_GCM_SHA256",
+  sni = "fixture.example.test",
+  expected_name = "fixture.example.test",
+  expected_name_type = "dns",
+  chain_length = 1,
+  chain_truncated = false,
+  trust = { store_id = "custom", store_available = true, evaluated = true, verified = true, path_trusted = true },
+  name_check = { evaluated = true, matched = true, error = "" },
+  chain_order = { ordered = true, first_bad_position = -1 },
+  extra_certs = { evaluated = true, has_extra = false, first_extra_position = -1, extra_count = 0 },
+  constraints = { violated = false, first_position = -1, reasons = {} },
+  ocsp = { must_staple_required = false, staple_present = false, staple_verified = false, staple_fresh = false, staple_status = "none", revocation_time_unix = 0 },
+  certificates = {{
+    chain_position = 0, subject_dn = "CN=fixture.example.test", issuer_dn = "CN=Fixture CA",
+    sha256 = sha, spki_sha256 = spki, serial_hex = "01",
+    not_before_unix = 1740000000, not_after_unix = 1760000000,
+    key_algorithm = "ECDSA", key_bits = 256, signature_algorithm = "ECDSA-SHA256", weak_signature_hash = "",
+    is_ca = false, basic_constraints_valid = true, self_issued = false, self_signed = false,
+    is_trust_anchor = false, has_eku = true, eku_allows_server_auth = true,
+    dns_san_count = 1, ip_san_count = 0, embedded_nul_in_cn = false, roca_vulnerable = false,
+  }},
+})
+assert(cert_view.ok and cert_view.complete and cert_view.certificate_count() == 1)
+assert(cert_view.leaf().sha256 == sha and cert_view.leaf().spki_sha256 == spki)
+assert(cert_view.certificate(2) == nil)
+local bad_view = build_certificate_chain_view({ observation_complete = true, observed_at_unix = 1750000000, chain_truncated = true, certificates = {} })
+assert(bad_view.ok and not bad_view.complete and bad_view.leaf() == nil)
+local ok_bad_opt = pcall(validate_tls_chain_options, { certificate = {} })
+assert(not ok_bad_opt)
+local ok_good_opt, cleaned = pcall(validate_tls_chain_options, { trust_store_mode = "none", sni = "fixture.example.test" })
+assert(ok_good_opt and cleaned.trust_store_mode == "none" and cleaned.sni == "fixture.example.test")
+"""
+            cert_view_fixture = write_fixture("cert-chain-view.lua", cert_view_assertions + fact_spec)
+            rc, recs, _ = run_scribe(scribe_cli, ["--script", str(cert_view_fixture), "--dialect", "sirius",
+                                                  *endpoint, "--protocol", "tcp"])
+            check("tls-cert-chain-accessor", rc == 0 and recs[0]["status"] == "completed",
+                  "validate bounded tls.certificate_chain view and reject forged options")
+
             # --- 5. Guardrail & clear-failure fixtures ---
             bad_post = write_fixture(
                 "bad-post.lua",
