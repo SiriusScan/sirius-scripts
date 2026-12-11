@@ -81,3 +81,6 @@ string and omits the zero port and empty protocol fields. The CLI enforces
 its own 64 KiB serialized argument limit before running Lua. Scribe's JSON
 conversion maps empty arrays and objects to the same Lua table, drops null
 object fields, and rejects null array entries before invoking the reducer.
+
+When the scanner exceeds its collection budget it passes the single-field object
+`{"input_limit": true}`. This yields reason `input_limit` with no partial counts.

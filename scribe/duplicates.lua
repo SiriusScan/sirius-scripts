@@ -89,6 +89,10 @@ return {
       return output(nil, "invalid_args")
     end
     if args.mac_groups == nil then return output(nil, "missing_measurement") end
+    local measurement = args.mac_groups
+    if has_only_fields(measurement, { input_limit = true }) and measurement.input_limit == true then
+      return output(nil, "input_limit")
+    end
     return output(summarize(args.mac_groups))
   end,
 }

@@ -184,6 +184,7 @@ class ReverseIndexTest(unittest.TestCase):
                 )
 
     def test_work_and_output_bounds(self):
+        self.check_case({"port_index": {"input_limit": True}}, reason="input_limit")
         self.check_case(measurement(1, host(1, row("tcp", "0-65535"))), reason="input_limit")
         hosts = [host(ordinal, row("tcp", "0-511")) for ordinal in range(1, 17)]
         self.check_case(

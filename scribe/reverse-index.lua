@@ -163,6 +163,10 @@ return {
       return output(nil, "invalid_args")
     end
     if args.port_index == nil then return output(nil, "missing_measurement") end
+    local measurement = args.port_index
+    if has_only_fields(measurement, { input_limit = true }) and measurement.input_limit == true then
+      return output(nil, "input_limit")
+    end
     return output(reduce(args.port_index, #(args.dispatch_mode or "")))
   end,
 }

@@ -133,6 +133,7 @@ class DuplicatesTest(unittest.TestCase):
                 )
 
     def test_payload_bounds(self):
+        self.check_case({"mac_groups": {"input_limit": True}}, reason="input_limit")
         self.check_case(
             measurement(256, *((i, 10) for i in range(1, 257))),
             observations=observed(256, 256, 1, 256),

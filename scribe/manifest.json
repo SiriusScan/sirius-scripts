@@ -836,7 +836,7 @@
     "reverse-index": {
       "id": "reverse-index",
       "path": "scribe/reverse-index.lua",
-      "sha256": "f0f27ea4dd96286a865e5739a36a377e78316240ce198c46b611fe06414165a7",
+      "sha256": "0a36c157fdfd7af0c9023287281baecd919109190849e48cf7fd8b54f7f1a5f3",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Measured Port Membership Counts",
@@ -849,7 +849,7 @@
     "duplicates": {
       "id": "duplicates",
       "path": "scribe/duplicates.lua",
-      "sha256": "1a33fe154a51c0ee9b7dee91527bf4324d71b3d389d4e56b489343c52e4ba4a0",
+      "sha256": "eff5599a5ed2acfeb600e861b89157760865df51fe2809664555cfdd0ae7abf2",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Shared MAC Group Counts",

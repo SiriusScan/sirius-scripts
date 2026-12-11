@@ -49,3 +49,6 @@ The suite exercises `--check`, `--list-modules`, and `--facts` with synthetic
 scan and endpoint targets. It uses `../scribe-cli` or the `scribe` executable
 on the path when `SCRIBE_CLI` is unset. Set `SCRIBE_CONFIDENCE_CLI` to add a
 second build. Planner probes default to disabled in these CLI builds.
+
+When the scanner exceeds its collection budget it passes the single-field object
+`{"input_limit": true}`. This yields reason `input_limit` with no partial counts.
