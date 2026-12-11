@@ -569,6 +569,29 @@
           "udp"
         ]
       }
+    },
+    "web-published-release": {
+      "id": "web-published-release",
+      "path": "scribe/web-published-release.lua",
+      "sha256": "03abe9ae561b595abece538d9a4f04e35bd9416ebd508ea0d1d92c78b4232566",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Web-published Release Lifecycle",
+      "description": "Evaluates upstream security support using a runtime declaration from one selected public resource.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "siteinfo_path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
