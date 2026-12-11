@@ -38,12 +38,13 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"http-methods", "http-internal-ip-disclosure", "http-webdav-scan",
 		"http-apache-negotiation", "http-referer-checker", "flume-master-info", "http-auth-finder",
 		"http-devframework", "unusual-port", "smtp-strangeport", "http-errors", "http-comments-displayer",
+		"http-gitweb-projects-enum",
 	}
 	expected := map[string]int{
 		"GET /master.jsp":             1,
 		"GET /dfshealth.jsp":          1,
 		"GET /jobtracker.jsp":         1,
-		"GET /":                       9,
+		"GET /":                       10,
 		"HEAD /":                      4,
 		"GET /robots.txt":             1,
 		"GET /server-status":          1,

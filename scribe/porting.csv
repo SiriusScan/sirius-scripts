@@ -97,7 +97,7 @@ http-devframework,retained/nse/http-devframework.nse,native observation,scribe/h
 http-dombased-xss,retained/nse/http-dombased-xss.nse,scope review,,Client-side pattern matching alone cannot establish whether untrusted input reaches an executable context.
 http-drupal-enum,retained/nse/http-drupal-enum.nse,scope review,,"Original enumerates components, which exceeds a single-page product observation."
 http-errors,retained/nse/http-errors.nse,native observation,scribe/http-errors.lua,Records the status and class of one GET of the root resource. Other paths and application errors encoded in a 200 response are outside its scope.
-http-gitweb-projects-enum,retained/nse/http-gitweb-projects-enum.nse,scope review,,"Original lists repositories, owners and descriptions. Determine whether an index-presence observation is sufficient."
+http-gitweb-projects-enum,retained/nse/http-gitweb-projects-enum.nse,native observation,scribe/http-gitweb-projects-enum.lua,Counts identifiable Gitweb project rows on the root index. Repository and owner details are omitted.
 http-google-malware,retained/nse/http-google-malware.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 http-grep,retained/nse/http-grep.nse,scope review,,Original performs operator-defined text search across crawled pages.
 http-internal-ip-disclosure,nse/http-internal-ip-disclosure.nse,native observation,scribe/http-internal-ip-disclosure.lua,Address scope in an ordinary HEAD or GET redirect. Omits the original missing-Host trigger and fallback path.

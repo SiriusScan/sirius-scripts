@@ -355,6 +355,24 @@
         ]
       }
     },
+    "http-gitweb-projects-enum": {
+      "id": "http-gitweb-projects-enum",
+      "path": "scribe/http-gitweb-projects-enum.lua",
+      "sha256": "ae39a9f6b270fbe6d52ddb590b1d29704beec3f7588a8e5ee331148bdccc03d0",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Gitweb Project List Inventory",
+      "description": "Counts identifiable Gitweb project rows on the root index. Repository and owner details are omitted.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "http-internal-ip-disclosure": {
       "id": "http-internal-ip-disclosure",
       "path": "scribe/http-internal-ip-disclosure.lua",
