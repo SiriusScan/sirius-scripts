@@ -323,11 +323,22 @@ class TestHttpServerReleaseApache(unittest.TestCase):
                 self.assertEqual(rec["output"]["data"]["reason"]["code"], expected_code)
                 self.assertEqual(rec["output"].get("findings") or [], [], msg=f"{label} unexpectedly emitted findings")
 
-        for non_apache in ["nginx/1.24.0", "Apache-Coyote/1.1", "Apache Tomcat/9.0.80", "IBM_HTTP_Server/2.4.49"]:
-            with self.subTest(non_apache=non_apache), LoopbackFixtureServer(200, [("Server", non_apache)]) as srv:
+        for non_covered in [
+            "Apache-Coyote/1.1",
+            "Apache Tomcat/9.0.80",
+            "IBM_HTTP_Server/2.4.49",
+            "Microsoft-IIS/10.0",
+            "Caddy",
+            "openresty/1.25.3.1",
+            "Tengine/2.3.3",
+            "Angie/1.7.0",
+            "freenginx/1.26.0",
+        ]:
+            with self.subTest(non_covered=non_covered), LoopbackFixtureServer(200, [("Server", non_covered)]) as srv:
                 rec = self._exec(srv)
                 self.assertEqual(srv.requests, [("HEAD", "/")])
                 self.assertEqual(rec["output"]["data"]["assessment"]["outcome"], "not_matched")
+                self.assertEqual(rec["output"]["data"]["reason"]["code"], "unsupported_http_server_product")
                 self.assertEqual(rec["output"].get("findings") or [], [])
 
     def test_07_deliberately_conflicting_target_facts_never_override_live_wire(self) -> None:
@@ -424,15 +435,159 @@ class TestHttpServerReleaseApache(unittest.TestCase):
         if not SCRIBE_OLD_CLI:
             self.skipTest("SCRIBE_OLD_CLI not set")
         old_cli = pathlib.Path(SCRIBE_OLD_CLI)
-        with LoopbackFixtureServer(200, [("Server", "Apache/2.4.49 (Unix)")]) as srv:
-            rec = self._exec(srv, cli_override=old_cli)
+        for header in ["Apache/2.4.49 (Unix)", "nginx/1.28.3"]:
+            with self.subTest(header=header), LoopbackFixtureServer(200, [("Server", header)]) as srv:
+                rec = self._exec(srv, cli_override=old_cli)
+                self.assertEqual(srv.requests, [("HEAD", "/")])
+                self.assertEqual(rec["status"], "completed")
+                self.assertEqual(rec["verdict"], "unknown")
+                data = rec["output"]["data"]
+                self.assertEqual(data["assessment"]["outcome"], "unavailable")
+                self.assertEqual(data["reason"]["code"], "release_matcher_unavailable")
+                self.assertEqual(data["assessment"]["observations"]["matcher_engine"], "unavailable")
+                self.assertEqual(rec["output"].get("findings") or [], [])
+
+    def test_10_nginx_historical_stable_and_mainline_eol_emit_lifecycle_fact_only(self) -> None:
+        cases = [
+            ("nginx/1.28.3", "1.28", "stable", "historical_stable_eol", "2026-04-14", "2026-03-24"),
+            ("nginx/1.29.8", "1.29", "mainline", "historical_mainline_eol", "2026-05-13", "2026-04-07"),
+            ("nginx/1.27.5", "1.27", "mainline", "historical_mainline_eol", "2025-06-24", "2025-04-16"),
+            ("nginx/1.24.0", "1.24", "stable", "historical_stable_eol", "2024-04-23", "2023-04-11"),
+            ("nginx/1.2.9", "1.2", "stable", "historical_stable_eol", "2013-05-13", "2013-05-13"),
+            ("nginx/1.0.15", "1.0", "stable", "historical_stable_eol", "2012-04-23", "2012-04-12"),
+        ]
+        for header, want_branch, want_class, want_tier, want_eol, want_pub in cases:
+            with self.subTest(header=header), LoopbackFixtureServer(200, [("Server", header)]) as srv:
+                rec = self._exec(srv)
+                self.assertEqual(srv.requests, [("HEAD", "/")])
+                self.assertEqual(rec["status"], "completed")
+                self.assertEqual(rec["verdict"], "unknown")
+                data = rec["output"]["data"]
+                self.assertEqual(data["identity"]["observed"]["product"], "nginx")
+                self.assertEqual(data["identity"]["observed"]["version"], header.split("/")[1])
+                self.assertEqual(data["assessment"]["outcome"], "matched")
+                self.assertEqual(data["reason"]["code"], "upstream_eol_observed")
+                obs = data["assessment"]["observations"]
+                self.assertEqual(obs["matcher_engine"], "scribe.release")
+                self.assertEqual(obs["support_tier"], want_tier)
+                self.assertEqual(obs["end_of_support_date"], want_eol)
+                self.assertEqual(obs["deployment_source"], "unknown")
+                self.assertEqual(obs["patch_state"], "unknown")
+                self.assertEqual(obs["vendor_entitlement"], "unknown")
+
+                # Rank 160 ONLY: exactly 1 lifecycle finding, zero CVEs.
+                findings = rec["output"]["findings"]
+                self.assertEqual([f["id"] for f in findings], ["nginx-eol"])
+                self.assertEqual(findings[0]["severity"], "info")
+                meta = findings[0]["metadata"]
+                self.assertEqual(meta["catalog_condition_id"], "SCRIBE-HTTP-SERVER-RELEASE-NGINX-EOL")
+                self.assertEqual(meta["evidence_class"], "lifecycle")
+                self.assertEqual(meta["product"], "nginx")
+                self.assertEqual(meta["release"], header.split("/")[1])
+                self.assertEqual(meta["branch"], want_branch)
+                self.assertEqual(meta["branch_class"], want_class)
+                self.assertEqual(meta["support_tier"], want_tier)
+                self.assertEqual(meta["end_of_support_date"], want_eol)
+                self.assertEqual(meta["release_published_date"], want_pub)
+                self.assertTrue(meta["evaluated_at"].endswith("Z"))
+                # Deployment source, edition, build, patch, entitlement stay explicitly unknown.
+                self.assertEqual(meta["deployment_source"], "unknown")
+                self.assertEqual(meta["edition"], "unknown")
+                self.assertEqual(meta["build"], "unknown")
+                self.assertEqual(meta["patch_state"], "unknown")
+                self.assertEqual(meta["vendor_entitlement"], "unknown")
+                self.assertEqual(meta["deployment_support_state"], "unknown")
+                self.assertEqual(meta["prerequisites_verified"], False)
+                self.assertEqual(meta["exploitation_verified"], False)
+                self.assertEqual(meta["impact_verified"], False)
+
+    def test_11_nginx_active_branches_never_infer_eol_from_newer_patch(self) -> None:
+        for header, want_tier in [
+            ("nginx/1.30.9", "active_stable"),
+            ("nginx/1.30.0", "active_stable"),
+            ("nginx/1.31.11", "active_mainline"),
+            ("nginx/1.31.0", "active_mainline"),
+        ]:
+            with self.subTest(header=header), LoopbackFixtureServer(200, [("Server", header)]) as srv:
+                rec = self._exec(srv)
+                self.assertEqual(srv.requests, [("HEAD", "/")])
+                self.assertEqual(rec["verdict"], "unknown")
+                data = rec["output"]["data"]
+                self.assertEqual(data["assessment"]["outcome"], "not_matched")
+                self.assertEqual(data["reason"]["code"], "active_upstream_branch_supported")
+                self.assertEqual(data["assessment"]["observations"]["support_tier"], want_tier)
+                self.assertEqual(rec["output"].get("findings") or [], [])
+
+    def test_12_nginx_edge_cases_plus_distro_ambiguous_and_unverified_emit_zero_findings(self) -> None:
+        cases = [
+            ("redacted_nginx", [("Server", "nginx")], "release_redacted"),
+            ("incomplete_major", [("Server", "nginx/1")], "release_incomplete"),
+            ("incomplete_minor", [("Server", "nginx/1.28")], "release_incomplete"),
+            ("prerelease", [("Server", "nginx/1.28.3-rc1")], "prerelease_or_custom_build"),
+            ("malformed_leading_zero", [("Server", "nginx/1.028.3")], "malformed_release"),
+            ("nginx_plus_prefix", [("Server", "nginx-plus/1.28.0")], "commercial_edition_not_oss"),
+            ("nginx_plus_comment", [("Server", "nginx/1.27.4 (nginx-plus-r34)")], "commercial_edition_not_oss"),
+            ("nginx_plus_r_tag", [("Server", "nginx/1.28.3 (Plus R34)")], "commercial_edition_not_oss"),
+            ("distro_ubuntu", [("Server", "nginx/1.28.3 (Ubuntu)")], "vendor_backport_unverified"),
+            ("distro_debian", [("Server", "nginx/1.24.0 (Debian)")], "vendor_backport_unverified"),
+            ("distro_suffix_ubuntu", [("Server", "nginx/1.28.3-1ubuntu1")], "vendor_backport_unverified"),
+            ("distro_suffix_deb", [("Server", "nginx/1.24.0+deb12u1")], "vendor_backport_unverified"),
+            ("custom_build_comment", [("Server", "nginx/1.28.3 (CustomBuild)")], "vendor_backport_unverified"),
+            ("mixed_nginx_apache", [("Server", "nginx/1.28.3 Apache/2.4.49")], "ambiguous_server_header"),
+            ("mixed_nginx_cloudflare", [("Server", "nginx/1.28.3 cloudflare")], "ambiguous_server_header"),
+            ("dual_conflicting_nginx", [("Server", "nginx/1.28.3"), ("Server", "nginx/1.30.9")], "ambiguous_server_header"),
+            ("unpublished_patch_eol_branch", [("Server", "nginx/1.28.99")], "unpublished_release"),
+            ("unpublished_patch_active_branch", [("Server", "nginx/1.30.99")], "unpublished_release"),
+            ("pre_1_0_unverified", [("Server", "nginx/0.8.55")], "unsupported_branch_policy_unverified"),
+            ("future_branch_unverified", [("Server", "nginx/1.32.0")], "unsupported_branch_policy_unverified"),
+        ]
+        for label, headers, want_code in cases:
+            with self.subTest(label=label), LoopbackFixtureServer(200, headers) as srv:
+                rec = self._exec(srv)
+                self.assertEqual(srv.requests, [("HEAD", "/")])
+                self.assertEqual(rec["status"], "completed")
+                self.assertEqual(rec["verdict"], "unknown")
+                self.assertEqual(rec["output"]["data"]["assessment"]["outcome"], "inconclusive")
+                self.assertEqual(rec["output"]["data"]["reason"]["code"], want_code)
+                self.assertEqual(rec["output"].get("findings") or [], [], msg=f"{label} unexpectedly emitted findings")
+
+    def test_13_nginx_live_wire_overrides_conflicting_target_facts(self) -> None:
+        # Target says Apache 2.4.49, live wire says nginx/1.28.3 -> nginx EOL only, zero Apache CVEs.
+        with LoopbackFixtureServer(200, [("Server", "nginx/1.28.3")]) as srv:
+            rec = self._exec(
+                srv,
+                facts_override={
+                    "host": srv.host,
+                    "ip": srv.host,
+                    "port": srv.port,
+                    "protocol": "tcp",
+                    "state": "open",
+                    "service": "http",
+                    "product": "Apache httpd",
+                    "version": "2.4.49",
+                },
+            )
             self.assertEqual(srv.requests, [("HEAD", "/")])
-            self.assertEqual(rec["status"], "completed")
-            self.assertEqual(rec["verdict"], "unknown")
-            data = rec["output"]["data"]
-            self.assertEqual(data["assessment"]["outcome"], "unavailable")
-            self.assertEqual(data["reason"]["code"], "release_matcher_unavailable")
-            self.assertEqual(data["assessment"]["observations"]["matcher_engine"], "unavailable")
+            self.assertEqual(rec["output"]["data"]["identity"]["observed"]["product"], "nginx")
+            self.assertEqual([f["id"] for f in rec["output"]["findings"]], ["nginx-eol"])
+
+        # Target says EOL nginx 1.24.0, live wire omits Server header -> inconclusive, zero findings.
+        with LoopbackFixtureServer(200, []) as srv:
+            rec = self._exec(
+                srv,
+                facts_override={
+                    "host": srv.host,
+                    "ip": srv.host,
+                    "port": srv.port,
+                    "protocol": "tcp",
+                    "state": "open",
+                    "service": "http",
+                    "product": "nginx",
+                    "version": "1.24.0",
+                },
+            )
+            self.assertEqual(srv.requests, [("HEAD", "/")])
+            self.assertEqual(rec["output"]["data"]["reason"]["code"], "missing_server_header")
             self.assertEqual(rec["output"].get("findings") or [], [])
 
 

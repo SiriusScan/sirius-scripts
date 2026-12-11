@@ -1,26 +1,38 @@
-# `http-server-release` — Apache HTTP Server Family Slice
+# `http-server-release` — Apache HTTP Server & NGINX Open Source Product-Family Module
 
 Read-only native Scribe module (`scribe/http-server-release.lua`) that performs **one ordinary bounded HTTP `HEAD` (or `GET` via explicit policy)** to the single selected service on every assessment, derives live product and release identity exclusively from that response's `Server` header, and evaluates independently sourced vendor release rules locally via Scribe's shared pure Go `release` library.
 
 ## Runtime Dependency & Reproducible Pin
 
-- **Required Scribe runtime library:** built-in pure Go `release` library (`release.match_rules`, `SiriusScan/scribe` PR #29, commit `3f7096026a88`).
+- **Required Scribe runtime library:** built-in pure Go `release` library (`release.match_rules` with `apache-httpd` and `nginx-oss` schemes + pure UTC lifecycle date-boundary comparison, `SiriusScan/scribe` PR #29, commit `8a106978bbf3`).
+- **Trusted receipt clock:** HTTP capabilities expose scanner-local UTC RFC3339Nano `observed_at` (never remote HTTP `Date` headers); missing/invalid clocks fail closed to `unknown` (`missing_clock` / `invalid_clock`) with zero findings.
 - **No duplicate Lua matcher:** If executed on an older Scribe runtime without `release`, the module still performs its single live HTTP acquisition and fails closed to `verdict = "unknown"`, `outcome = "unavailable"`, `reason.code = "release_matcher_unavailable"` with **zero findings**.
-- **Reproducible pin path:** `SiriusScan/app-scanner` PR #36 pins `github.com/SiriusScan/scribe v1.140.1-0.20261211154440-3f7096026a88` in `go.mod` / `go.sum`.
+- **Reproducible pin path:** `SiriusScan/app-scanner` PR #36 pins `github.com/SiriusScan/scribe v1.140.1-0.20261211163649-8a106978bbf3` in `go.mod` / `go.sum`.
 
 ## Evidence & Community Mapping Semantics
 
 - **Live acquisition on every run:** `limits.max_requests = 1`. Never reads `target.product`, `target.version`, asset inventory, saved scan data, or caller-supplied version arguments as evidence (unknown/fact-injection args are rejected by `validate_args`).
-- **Distinct Needs-review records for affected-release signals (never canonical CVEs):** A bare upstream `Server` header cannot prove optional configuration, distro provenance, or unbackported binaries. Each matched affected-release advisory emits a zero-risk review finding (`id = "review-cve-..."`, `severity = "info"`, `metadata.review = true`, `metadata.evidence_class = "affected_release"`, `metadata.related_cve = "CVE-..."`, `prerequisites_verified = false`, `exploitation_verified = false`, `impact_verified = false`). Community `app-scanner` (PR #36) maps each to a distinct **`SIRIUS-REVIEW-CVE-*`** record with `CVEID = ""`, `RiskScore = 0`, `CVSSScore = 0`, `Severity = "informational"`, `Confidence = 0.3`, `Tags = ["scribe", "patch-review"]`, `Metadata.review = true`, `Metadata.related_cve = "CVE-..."`, `Metadata.evidence_class = "affected_release"`, preserving exact deterministic order and endpoint context (`port`, `protocol`, `service`, `service_info`). Canonical `CVE-*` rows are never created and NVD/CVE enrichment is never triggered.
-- **Accurately named upstream lifecycle fact:** Upstream EOL branches emit `id = "apache-http-server-eol"` (`severity = "info"`, `evidence_class = "lifecycle"`, `support_tier = "upstream_eol"`), mapped to the exact catalog non-CVE VID **`SCRIBE-HTTP-SERVER-RELEASE-APACHE-HTTP-SERVER-EOL`** (`CVEID = ""`, `RiskScore = 0`, `review = false`).
-- **Fail-closed on ambiguity and backports:** Missing `Server` header, redacted `Server: Apache`, truncated `Apache/2` or `Apache/2.4`, prereleases (`-rc1`, `-dev`), odd development branches (`2.3.x`), conflicting multi-server headers, or any downstream distro/vendor qualifier outside allowlisted upstream OS tokens (`Unix`, `Win32`, `Win64`) yield `unknown` with **zero findings**.
-- **Branch-scoped numeric comparison:** Never uses lexical ordering; `2.4.x` advisories are strictly scoped to branch `2.4` so EOL `2.2.34` never falsely matches `2.4.x` CVEs.
+- **Distinct Needs-review records for Apache affected-release signals (never canonical CVEs):** A bare upstream `Server` header cannot prove optional configuration, distro provenance, or unbackported binaries. Each matched affected-release advisory emits a zero-risk review finding (`id = "review-cve-..."`, `severity = "info"`, `metadata.review = true`, `metadata.evidence_class = "affected_release"`, `metadata.related_cve = "CVE-..."`, `prerequisites_verified = false`, `exploitation_verified = false`, `impact_verified = false`). Community `app-scanner` (PR #36) maps each to a distinct **`SIRIUS-REVIEW-CVE-*`** record (`CVEID = ""`, `RiskScore = 0`, `CVSSScore = 0`, `Severity = "informational"`, `Confidence = 0.3`, `Tags = ["scribe", "patch-review"]`) preserving exact deterministic order and endpoint context (`port`, `protocol`, `service`, `service_info`). Canonical `CVE-*` rows are never created and NVD/CVE enrichment is never triggered.
+- **Accurately named upstream lifecycle facts:**
+  - Apache HTTP Server EOL branches (`2.2.x`, `2.0.x`, `1.3.x`) emit `id = "apache-http-server-eol"` → **`SCRIBE-HTTP-SERVER-RELEASE-APACHE-HTTP-SERVER-EOL`** (`CVEID = ""`, `RiskScore = 0`, `review = false`).
+  - NGINX Open Source EOL branches (catalog rank 160 ONLY; zero NGINX CVEs) emit `id = "nginx-eol"` → **`SCRIBE-HTTP-SERVER-RELEASE-NGINX-EOL`** (`CVEID = ""`, `RiskScore = 0`, `review = false`). Positive NGINX EOL findings report the declared release, branch, precise upstream tier (`historical_stable_eol` or `historical_mainline_eol`), `end_of_support_date`, `release_published_date`, and `evaluated_at`, while leaving `deployment_source`, `edition`, `build`, `patch_state`, `vendor_entitlement`, and `deployment_support_state` explicitly `"unknown"`.
+- **Fail-closed on ambiguity, commercial editions, forks, backports, and clock boundaries:**
+  - Missing `Server` header, redacted `Server: Apache` / `Server: nginx`, truncated versions (`Apache/2.4`, `nginx/1.28`), prereleases (`-rc1`), odd Apache development branches (`2.3.x`), conflicting multi-server or dual `Server` headers, downstream distro/build qualifiers (`(Ubuntu)`, `(Debian)`, `+deb12u1`, custom build comments), commercial NGINX Plus markers (`nginx-plus/...`, `(nginx-plus-r34)`), NGINX forks (`openresty`, `tengine`, `angie`, `freenginx`), unpublished patch numbers (`nginx/1.28.99`), pre-1.0/unverified branches (`nginx/0.8.55`, `nginx/1.32.0`), missing/invalid receipt clocks, clock earlier than release publication date, and exact `date == end_of_support_date` boundary days all yield `unknown` or `not_matched` with **zero findings**.
+- **Branch-scoped numeric comparison:** Never uses lexical ordering; active NGINX mainline (`1.31.x`) and active stable (`1.30.x`) never infer EOL from the release of a newer patch alone.
+
+## Covered NGINX Open Source Condition ID (Rank 160 — Lifecycle Only)
+
+Reconciled directly against first-party `https://nginx.org/en/download.html`, `https://nginx.org/en/CHANGES`, and `https://nginx.org/en/CHANGES-1.*` (verified 2026-12-11), plus `https://web.archive.org/web/20240404205903/https://www.nginx.com/blog/nginx-1-18-1-19-released/#NGINX-Versioning-Explained`:
+
+| Emitted Community VID | Lua Finding ID | Evidence Class | Active Supported Branches (Not EOL) | Historical Upstream EOL Branches (Strict `utc_date > eol_date`) | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `SCRIBE-HTTP-SERVER-RELEASE-NGINX-EOL` | `nginx-eol` | `lifecycle` | `1.31.x` (`active_mainline`, `1.31.0`..`1.31.11`), `1.30.x` (`active_stable`, `1.30.0`..`1.30.9`) | `1.29` (`2026-05-13`, `historical_mainline_eol`), `1.28` (`2026-04-14`, `historical_stable_eol`), `1.27` (`2025-06-24`), `1.26` (`2025-04-23`), `1.25` (`2024-05-29`), `1.24` (`2024-04-23`), `1.23` (`2023-05-23`), `1.22` (`2023-04-11`), `1.21` (`2022-06-21`), `1.20` (`2022-05-24`), `1.19` (`2021-05-25`), `1.18` (`2021-04-20`), `1.17` (`2020-05-26`), `1.16` (`2020-04-21`), `1.15` (`2019-05-21`), `1.14` (`2019-04-23`), `1.13` (`2018-06-05`), `1.12` (`2018-04-17`), `1.11` (`2017-04-25`), `1.10` (`2017-04-12`), `1.9` (`2016-05-24`), `1.8` (`2016-04-26`), `1.7` (`2015-04-28`), `1.6` (`2015-04-21`), `1.5` (`2014-04-24`), `1.4` (`2014-04-24`), `1.3` (`2013-05-07`), `1.2` (`2013-05-13`), `1.1` (`2012-05-15`), `1.0` (`2012-04-23`) | Upstream lifecycle fact only (`risk = 0`); deployment source, edition, build, patch state, and vendor entitlement remain `"unknown"`. Zero NGINX CVEs are evaluated. |
 
 ## Covered Apache HTTP Server Condition IDs (82/82 Accounted)
 
 Reconciled against `https://httpd.apache.org/security/vulnerabilities_24.html`, `https://httpd.apache.org/dev/release.html`, and `https://endoflife.date/apache-http-server`.
 
-### Distinct Emitted Record IDs (9 IDs: 1 Lifecycle + 8 Affected-Release Review Signals)
+### Distinct Emitted Record IDs (9 Apache IDs: 1 Lifecycle + 8 Affected-Release Review Signals)
 
 | Emitted Community VID | Lua Finding ID | Related CVE | Evidence Class | Vendor-Verified Range | Fixed In | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -34,26 +46,16 @@ Reconciled against `https://httpd.apache.org/security/vulnerabilities_24.html`, 
 | `SIRIUS-REVIEW-CVE-2024-42516` | `review-cve-2024-42516` | `CVE-2024-42516` | `affected_release` | `>= 2.4.0` and `< 2.4.64` | `2.4.64` | Needs review (`risk = 0`, `review = true`); backend Content-Type control unverified. |
 | `SIRIUS-REVIEW-CVE-2026-59685` | `review-cve-2026-59685` | `CVE-2026-59685` | `affected_release` | `>= 2.4.0` and `< 2.4.69` (`Win32`/`Win64`) | `2.4.69` | Needs review (`risk = 0`, `review = true`); requires live Windows OS token (`Win32`/`Win64`). |
 
-### Tracked Prerequisite-Gated Rules (12 IDs — Always `unknown`, Zero Emitted Findings)
+### Tracked Prerequisite-Gated Apache Rules (12 IDs — Always `unknown`, Zero Emitted Findings)
 
 Evaluated locally in the same matcher batch to record `prerequisite_gated_in_range` truthfully while emitting zero findings:
 
 `CVE-2023-25690`, `CVE-2024-38472`, `CVE-2024-38475` (KEV), `CVE-2024-38477`, `CVE-2024-40898`, `CVE-2025-23048`, `CVE-2025-53020`, `CVE-2026-119618`, `CVE-2026-42356` (vendor range `2.4.60..2.4.68`), `CVE-2026-47360` (vendor range `2.4.0..2.4.68`), `CVE-2026-56449` (vendor range `2.4.68` only), `CVE-2026-57941` (vendor range `2.4.17..2.4.68`).
 
-### Uncovered Catalog Rows (61 IDs from `conditions.csv`)
+### Uncovered Catalog Rows
 
-Excluded because each requires optional Apache modules, platform-specific components, or non-default directives that cannot be established from one ordinary read-only HTTP request:
-
-- **`mod_proxy_ajp` (6):** `CVE-2022-26377`, `CVE-2022-36760`, `CVE-2026-28780`, `CVE-2026-33857`, `CVE-2026-34032`, `CVE-2026-34059`
-- **`mod_auth_digest` / `mod_authn_socache` (6):** `CVE-2020-35452`, `CVE-2026-33006`, `CVE-2026-33007`, `CVE-2026-48005`, `CVE-2026-73636`, `CVE-2026-73637`
-- **`mod_proxy` / `mod_proxy_*` (11):** `CVE-2019-17567`, `CVE-2020-13950`, `CVE-2022-31813`, `CVE-2022-37436`, `CVE-2023-27522`, `CVE-2025-49630`, `CVE-2026-34355`, `CVE-2026-34356`, `CVE-2026-44186`, `CVE-2026-63045`, `CVE-2026-63718`
-- **`mod_http2` (3):** `CVE-2023-43622`, `CVE-2026-48913`, `CVE-2026-49975`
-- **`mod_dav` / `mod_dav_fs` / `mod_dav_lock` (4):** `CVE-2006-20001`, `CVE-2026-29169`, `CVE-2026-42535`, `CVE-2026-58415`
-- **`mod_lua` / `mod_sed` (5):** `CVE-2022-22719`, `CVE-2022-23943`, `CVE-2022-29404`, `CVE-2022-30522`, `CVE-2022-30556`
-- **`mod_ssl` / `mod_md` (4):** `CVE-2024-47252`, `CVE-2026-29168`, `CVE-2026-44185`, `CVE-2026-59797`
-- **`mod_rewrite` / `mod_headers` / `mod_mime` / `mod_xml2enc` (6):** `CVE-2024-39573`, `CVE-2024-43204`, `CVE-2026-42536`, `CVE-2026-43951`, `CVE-2026-56154`, `CVE-2026-63686`
-- **`mod_session` / `mod_ldap` / `mod_heartmonitor` / `mod_charset_lite` / `mod_vhost_alias` / `mod_userdir` / `mod_macro` / `mod_isapi` (9):** `CVE-2021-26690`, `CVE-2021-26691`, `CVE-2022-28330`, `CVE-2023-31122`, `CVE-2026-29167`, `CVE-2026-46729`, `CVE-2026-56153`, `CVE-2026-63292`, `CVE-2026-79768`
-- **Non-default directives / Windows / 32-bit / third-party-module core prerequisites (7):** `CVE-2021-30641` (`MergeSlashes OFF`), `CVE-2022-22721` (32-bit + `LimitXMLRequestBody > 350MB`), `CVE-2022-28614` (`mod_lua`/third-party `ap_rwrite`), `CVE-2022-28615` (third-party `ap_strcmp_match`), `CVE-2024-43394` (Windows UNC + `mod_rewrite`/expr), `CVE-2026-33523` (proxy/backend modules), `CVE-2026-44631` (crafted regex config)
+- **Apache HTTP Server (61 IDs from `conditions.csv`):** Excluded because each requires optional Apache modules, platform-specific components, or non-default directives that cannot be established from one ordinary read-only HTTP request (`mod_proxy_ajp`, `mod_auth_digest`/`mod_authn_socache`, `mod_proxy_*`, `mod_http2`, `mod_dav*`, `mod_lua`/`mod_sed`, `mod_ssl`/`mod_md`, `mod_rewrite`/`mod_headers`/`mod_mime`/`mod_xml2enc`, `mod_session`/`mod_ldap`/`mod_heartmonitor`/`mod_charset_lite`/`mod_vhost_alias`/`mod_userdir`/`mod_macro`/`mod_isapi`, and non-default core directives).
+- **NGINX Open Source CVEs:** Explicitly out of scope for this lifecycle slice; only rank 160 (`SCRIBE-HTTP-SERVER-RELEASE-NGINX-EOL`) is included.
 
 ## Verification
 

@@ -28,13 +28,17 @@ func BenchmarkHttpServerReleaseApache(b *testing.B) {
 		{"apache_2472_unix_patched", "Apache/2.4.72 (Unix)", 0},
 		{"apache_2449_ubuntu_backport", "Apache/2.4.49 (Ubuntu)", 0},
 		{"apache_2234_unix_eol", "Apache/2.2.34 (Unix)", 1},
+		{"nginx_1283_eol", "nginx/1.28.3", 1},
+		{"nginx_1309_active_stable", "nginx/1.30.9", 0},
+		{"nginx_1283_ubuntu_backport", "nginx/1.28.3 (Ubuntu)", 0},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			stubHead := func(_ context.Context, _ scribe.Target, _ []any) (any, error) {
 				return map[string]any{
-					"status":  int64(200),
-					"headers": map[string]any{"server": []any{tc.serverHeader}},
-					"body":    "",
+					"status":      int64(200),
+					"headers":     map[string]any{"server": []any{tc.serverHeader}},
+					"body":        "",
+					"observed_at": "2026-12-11T12:00:00Z",
 				}, nil
 			}
 			r, err := lua54.NewNative(lua54.Options{

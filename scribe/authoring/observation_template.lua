@@ -897,6 +897,8 @@ local function build_http_view(response, limits)
   return {
     ok = true,
     status = response.status,
+    observed_at = type(response.observed_at) == "string" and response.observed_at
+      or (type(response.origin) == "table" and type(response.origin.observed_at) == "string" and response.origin.observed_at or nil),
     body_bytes = body_bytes,
     body_truncated = body_truncated,
     body_slice = body_slice,
