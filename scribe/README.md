@@ -67,6 +67,14 @@ The plaintext TCP observations each open one connection to the selected endpoint
 
 [smb2-vuln-uptime](smb2-vuln-uptime.lua) reports elapsed seconds from the structured `date` and `start_date` fields of an already-selected `smb2-time` result. Missing or unusable timestamps leave the result inconclusive. The vulnerability verdict is always `unknown`, with zero findings. The native module runs offline. See the [module notes](tests/smb2-vuln-uptime/README.md) for the contributor’s format.
 
+The following opt-in modules run once per host with zero network capabilities. They report an `unknown` verdict and zero findings. A missing measurement yields an inconclusive result. Selecting these modules leaves target scheduling and collection to the scanner.
+
+| Module | Evidence and interpretation |
+| --- | --- |
+| [resolveall](resolveall.lua) | Counts other distinct IP addresses of the same family from the first supplied hostname associated with the host during normal Community target preparation. A sole address in that family reports zero. IP-only targets without a hostname measurement are inconclusive. |
+| [snmp-info](snmp-info.lua) | Reports the structured SNMPv3 `snmpEngineBoots` value from an eligible UDP port in existing Nmap XML. Zero is a valid value. The SDK accepts `snmp_engine_boots` input and the scanner parser supports saved XML. The normal Community Nmap invocation has no UDP scan option. Selecting the NSE script separately leaves this live observation without a UDP measurement. |
+| [targets-traceroute](targets-traceroute.lua) | Counts distinct responding intermediate IP addresses, excluding the destination and its aliases. The trace is complete when every hop through the destination replies. A direct trace reports zero intermediate addresses. The SDK accepts `trace_hops` input and the scanner parser supports saved XML. The normal Community Nmap invocation has no traceroute option, so live runs lack this measurement. |
+
 The opt-in [ip-geolocation-maxmind](ip-geolocation-maxmind.lua) host module reads
 country attribution for the literal target IP from an operator-supplied
 GeoIP2-Country or GeoLite2-Country MMDB v2 file. Set `SIRIUS_GEOIP_COUNTRY_DB`
@@ -95,7 +103,7 @@ The [native port ledger](porting.csv) covers the 251 NSE originals added in this
 
 ## Community profile verification
 
-From this checkout, run the fixture against a Community app-scanner checkout with host and scan Scribe observations. It admits explicit module selections and runs the endpoint modules against unlabeled loopback HTTP, plaintext TCP and SQL Browser UDP fixtures. It checks the HTTP requests and exact TCP commands. Saved Nmap XML exercises host port membership, paired clocks, and SMB2 uptime, including missing clock contributors and unavailable SMB boot time. The scan-scoped cases schedule two documentation IPs through the network worker, parse saved XML through a mocked Nmap call, and check completion metadata for full, partial, and missing measurements. They verify that the observation payload omits IP and MAC addresses. The fixture checks that these runs create zero vulnerability records. Scan state and inventory submissions use fakes, and the local database socket is intentionally unused.
+From this checkout, run the fixture against a Community app-scanner checkout with host and scan Scribe observations. It admits explicit module selections and runs the endpoint modules against unlabeled loopback HTTP, plaintext TCP and SQL Browser UDP fixtures. It checks the HTTP requests and exact TCP commands. Saved Nmap XML exercises host port membership, paired clocks, SMB2 uptime, SNMP engine boots, and traceroute hops. Synthetic resolver answers exercise the existing target preparation path. Host cases cover missing measurements and valid zeros for DNS address counts, SNMP engine boots, and intermediate hops. The scan-scoped cases schedule two documentation IPs through the network worker, parse saved XML through a mocked Nmap call, and check completion metadata for full, partial, and missing measurements. They verify that the observation payload omits IP and MAC addresses. The fixture checks that these runs create zero vulnerability records. Scan state and inventory submissions use fakes, and the local database socket is intentionally unused.
 
 ```sh
 python3 scribe/tests/community/verify_profile.py /path/to/app-scanner

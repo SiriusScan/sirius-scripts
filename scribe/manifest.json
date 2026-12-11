@@ -846,6 +846,19 @@
       "target_scope": "host",
       "host_input": "port_states"
     },
+    "resolveall": {
+      "id": "resolveall",
+      "path": "scribe/resolveall.lua",
+      "sha256": "28b9a265fc0e9cea59311892944bd3ff92d10602a3ba3c3bb15c4d9a840e91af",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Resolved Host Address Count",
+      "description": "Reports the number of other distinct same-family IP addresses returned for the first supplied hostname associated with the host during scan target preparation.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "dns_resolution"
+    },
     "reverse-index": {
       "id": "reverse-index",
       "path": "scribe/reverse-index.lua",
@@ -921,6 +934,19 @@
         ]
       }
     },
+    "snmp-info": {
+      "id": "snmp-info",
+      "path": "scribe/snmp-info.lua",
+      "sha256": "30a49d9c43468480f759e83ecc4e26e8832c356373a5caee4c5149341ea3bc5a",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Measured SNMPv3 Engine Boots",
+      "description": "Reports the structured snmpEngineBoots value from an existing SNMPv3 snmp-info result on an eligible UDP port.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "snmp_engine_boots"
+    },
     "smtp-strangeport": {
       "id": "smtp-strangeport",
       "path": "scribe/smtp-strangeport.lua",
@@ -972,6 +998,19 @@
           "tcp"
         ]
       }
+    },
+    "targets-traceroute": {
+      "id": "targets-traceroute",
+      "path": "scribe/targets-traceroute.lua",
+      "sha256": "ce7395383377f5a73d0f65b494234a8592429c497b4ecd6d187efc55120a87c1",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Measured Traceroute Hop Count",
+      "description": "Reports the count of distinct responding intermediate IP addresses and whether all hops through the scanned destination responded. Uses existing Nmap traceroute XML.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "trace_hops"
     },
     "unusual-port": {
       "id": "unusual-port",

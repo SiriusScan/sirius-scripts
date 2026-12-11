@@ -187,7 +187,7 @@ profinet-cm-lookup,retained/nse/profinet-cm-lookup.nse,segment discovery,,"Use a
 qscan,retained/nse/qscan.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
 rdp-ntlm-info,retained/nse/rdp-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
 redis-info,retained/nse/redis-info.nse,native observation,scribe/redis-info.lua,Reads the numeric redis_version declaration from one INFO SERVER response. Redis-compatible servers can report a compatibility version in this field.
-resolveall,retained/nse/resolveall.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
+resolveall,retained/nse/resolveall.nse,native observation,scribe/resolveall.lua,Counts other distinct same-family addresses from the first supplied hostname associated with the host during normal Community target preparation. Adds no DNS queries or targets.
 reverse-index,retained/nse/reverse-index.nse,native observation,scribe/reverse-index.lua,Counts hosts per named open or open|filtered TCP or UDP port from existing Nmap XML and reports measurement coverage. Publishes aggregate inventory with an unknown verdict and no findings.
 rmi-dumpregistry,retained/nse/rmi-dumpregistry.nse,protocol review,,Review RMI evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 rpc-grind,retained/nse/rpc-grind.nse,protocol review,,Review RPC evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
@@ -212,7 +212,7 @@ smtp-ntlm-info,retained/nse/smtp-ntlm-info.nse,separate profile,,"Starts a named
 smtp-open-relay,retained/nse/smtp-open-relay.nse,scope review,,Original tests message handling across endpoints. A greeting is insufficient.
 smtp-strangeport,nse/smtp-strangeport.nse,native observation,scribe/smtp-strangeport.lua,Compares a supplied SMTP-family service label against the three conventional mail ports on open TCP. Sends zero requests.
 sniffer-detect,retained/nse/sniffer-detect.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
-snmp-info,nse/snmp-info.nse,protocol review,,Review SNMP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+snmp-info,nse/snmp-info.nse,native observation,scribe/snmp-info.lua,Reports snmpEngineBoots from structured UDP snmp-info results. Supports SDK input and saved Nmap XML. The normal Community invocation has no UDP scan option.
 snmp-interfaces,retained/nse/snmp-interfaces.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
 snmp-netstat,retained/nse/snmp-netstat.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
 snmp-processes,retained/nse/snmp-processes.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
@@ -232,7 +232,7 @@ targets-ipv6-multicast-echo,retained/nse/targets-ipv6-multicast-echo.nse,separat
 targets-ipv6-multicast-invalid-dst,retained/nse/targets-ipv6-multicast-invalid-dst.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
 targets-ipv6-multicast-mld,retained/nse/targets-ipv6-multicast-mld.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
 targets-ipv6-wordlist,retained/nse/targets-ipv6-wordlist.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
-targets-traceroute,retained/nse/targets-traceroute.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
+targets-traceroute,retained/nse/targets-traceroute.nse,native observation,scribe/targets-traceroute.lua,Counts distinct responding intermediate IP addresses and reports trace completeness. Supports SDK input and saved Nmap XML. The normal Community invocation has no traceroute option. Adds no targets.
 targets-xml,retained/nse/targets-xml.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
 telnet-ntlm-info,retained/nse/telnet-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
 tor-consensus-checker,retained/nse/tor-consensus-checker.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.

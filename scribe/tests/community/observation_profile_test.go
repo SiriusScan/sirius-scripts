@@ -174,7 +174,8 @@ Checkpoint Transactions: 500</pre></html>`)
 	t.Logf("HTTP requests: %v", seen)
 	mu.Unlock()
 
-	runHost := func(t *testing.T, xml, ports string, modules, nseScripts []string) map[string]any {
+	const hostIP = "192.0.2.77"
+	runHost := func(t *testing.T, xml, ports string, modules, nseScripts []string, prepare func(*ScanManager)) map[string]any {
 		t.Helper()
 		previousRepo := moduleRepoPath
 		moduleRepoPath = func() string { return root }
@@ -189,7 +190,8 @@ Checkpoint Transactions: 500</pre></html>`)
 		}
 		previous := nmapScanWithConfig
 		nmapScanWithConfig = func(c nmap.ScanConfig) (sirius.Host, error) {
-			if !slices.Equal(c.ScriptList, nseScripts) || c.ServiceDetectionOnly != (len(nseScripts) == 0) {
+			if c.Target != hostIP || c.PortRange != ports ||
+				!slices.Equal(c.ScriptList, nseScripts) || c.ServiceDetectionOnly != (len(nseScripts) == 0) {
 				t.Fatalf("unexpected Nmap configuration: %+v", c)
 			}
 			return nmap.ParseScanOutput(c.Ctx, xml)
@@ -202,8 +204,11 @@ Checkpoint Transactions: 500</pre></html>`)
 		t.Setenv("SIRIUS_API_KEY_FILE", "")
 		t.Setenv("SIRIUS_API_KEY", "test-key")
 		hostManager := &ScanManager{ctx: ctx, currentScanID: "a", apiBaseURL: "http://fixture.invalid", apiHTTPClient: inventoryFixtureClient(http.StatusOK, "{}"), scanUpdater: &ScanUpdater{kvStore: kv, keyed: true}, kvStore: kv, logger: logger, scribe: manager.scribe, admittedScanPlan: plan, toolFactory: factory}
+		if prepare != nil {
+			prepare(hostManager)
+		}
 		logger.result = nil
-		if err := hostManager.runVulnerabilityPhase(ctx, "192.0.2.77", ports, nil, &inventoryReportTally{}); err != nil {
+		if err := hostManager.runVulnerabilityPhase(ctx, hostIP, ports, nil, &inventoryReportTally{}); err != nil {
 			t.Fatal(err)
 		}
 		meta := logger.result
@@ -221,7 +226,7 @@ Checkpoint Transactions: 500</pre></html>`)
 			<extraports state="closed" count="2"><extrareasons count="2" proto="tcp" ports="26-27"/></extraports>
 			<extraports state="filtered" count="2"><extrareasons count="2" proto="tcp" ports="24,28"/></extraports>
 		</ports></host></nmaprun>`
-		outputs := runHost(t, xml, "22-24,26-28,53", []string{"port-states"}, nil)
+		outputs := runHost(t, xml, "22-24,26-28,53", []string{"port-states"}, nil, nil)
 		data, _ := outputs["port-states"].(map[string]any)
 		assessment, _ := data["assessment"].(map[string]any)
 		got, _ := assessment["observations"].(map[string]any)
@@ -240,7 +245,7 @@ Checkpoint Transactions: 500</pre></html>`)
 			<port protocol="tcp" portid="443"><state state="open"/><script id="ssl-date">
 			<elem key="date">2026-12-11T15:39:43+00:00</elem><elem key="delta">-2.0</elem></script></port>
 			</ports><times srtt="215" rttvar="5000" to="100000"/></host></nmaprun>`
-		outputs := runHost(t, xml, "80,443", []string{"port-states", "clock-skew"}, []string{"http-date", "ssl-date"})
+		outputs := runHost(t, xml, "80,443", []string{"port-states", "clock-skew"}, []string{"http-date", "ssl-date"}, nil)
 		states := outputs["port-states"].(map[string]any)["assessment"].(map[string]any)
 		if states["outcome"] != "observed" {
 			t.Fatalf("incorrect arguments for port-states: %v", states)
@@ -254,7 +259,7 @@ Checkpoint Transactions: 500</pre></html>`)
 	})
 	t.Run("clock_without_contributors", func(t *testing.T) {
 		const xml = `<nmaprun><host><address addr="192.0.2.77" addrtype="ipv4"/><ports><port protocol="tcp" portid="80"><state state="open"/></port></ports></host></nmaprun>`
-		outputs := runHost(t, xml, "80", []string{"clock-skew"}, nil)
+		outputs := runHost(t, xml, "80", []string{"clock-skew"}, nil, nil)
 		assessment := outputs["clock-skew"].(map[string]any)["assessment"].(map[string]any)
 		if assessment["outcome"] != "inconclusive" || len(assessment["observations"].(map[string]any)) != 0 {
 			t.Fatal(assessment)
@@ -281,7 +286,7 @@ Checkpoint Transactions: 500</pre></html>`)
 				if fixture.boot != "" {
 					script = fmt.Sprintf(hostscript, fixture.boot)
 				}
-				outputs := runHost(t, fmt.Sprintf(hostXML, script), "445", []string{"smb2-vuln-uptime"}, fixture.selected)
+				outputs := runHost(t, fmt.Sprintf(hostXML, script), "445", []string{"smb2-vuln-uptime"}, fixture.selected, nil)
 				data := outputs["smb2-vuln-uptime"].(map[string]any)
 				assessment := data["assessment"].(map[string]any)
 				if assessment["verdict"] != "unknown" || assessment["outcome"] != fixture.outcome ||
@@ -294,6 +299,101 @@ Checkpoint Transactions: 500</pre></html>`)
 						t.Fatalf("uptime reason = %v, want %v", data["reason"], want)
 					}
 				}
+			})
+		}
+	})
+	t.Run("dns_resolution", func(t *testing.T) {
+		const id = "resolveall"
+		const hostname = "operator-target.example"
+		const xml = `<nmaprun><host><address addr="192.0.2.77" addrtype="ipv4"/><ports>
+			<port protocol="tcp" portid="80"><state state="open"/></port>
+			<port protocol="tcp" portid="443"><state state="open"/></port>
+			</ports></host></nmaprun>`
+		for _, fixture := range []struct {
+			name         string
+			answers, ips []string
+			observations map[string]any
+		}{
+			{"same_family", []string{hostIP, "192.0.2.78", "::ffff:192.0.2.78", "2001:db8::1"},
+				[]string{hostIP, "192.0.2.78", "2001:db8::1"}, map[string]any{"other_address_count": int64(1)}},
+			{"zero", []string{hostIP, "2001:db8::1"}, []string{hostIP, "2001:db8::1"},
+				map[string]any{"other_address_count": int64(0)}},
+			{"literal", nil, []string{hostIP}, nil},
+		} {
+			t.Run(fixture.name, func(t *testing.T) {
+				outputs := runHost(t, xml, "80,443", []string{id}, nil, func(sm *ScanManager) {
+					target := Target{Type: DNSName, Value: hostname}
+					if fixture.answers == nil {
+						target = Target{Type: SingleIP, Value: hostIP}
+					}
+					lookups := 0
+					ips, err := sm.prepareScanTargetsWithLookup([]Target{target}, func(name string) ([]net.IP, error) {
+						lookups++
+						if name != hostname || fixture.answers == nil {
+							t.Fatalf("unexpected lookup for %q", name)
+						}
+						var answers []net.IP
+						for _, address := range fixture.answers {
+							answers = append(answers, net.ParseIP(address))
+						}
+						return answers, nil
+					})
+					if err != nil || !slices.Equal(ips, fixture.ips) || (fixture.answers != nil && lookups != 1) {
+						t.Fatalf("target preparation = %v, %v with %d lookups, want %v", ips, err, lookups, fixture.ips)
+					}
+				})
+				assertMeasuredHostObservation(t, outputs, id, fixture.observations)
+			})
+		}
+	})
+	t.Run("snmp_engine_boots", func(t *testing.T) {
+		const id = "snmp-info"
+		// A saved UDP response is the source of the measurement. Selecting an
+		// NSE script in Community does not add a UDP scan to the Nmap command.
+		const xml = `<nmaprun><host><address addr="192.0.2.77" addrtype="ipv4"/><ports>
+			<port protocol="tcp" portid="80"><state state="open"/></port>%s
+			</ports></host></nmaprun>`
+		const udpPort = `<port protocol="udp" portid="161"><state state="open"/><service name="snmp"/>
+			<script id="snmp-info" output="snmpEngineBoots: %[1]s">
+			<elem key="engineIDData">02:00:00:00:00:01</elem><elem key="snmpEngineBoots">%[1]s</elem></script></port>`
+		for _, fixture := range []struct {
+			name, udp    string
+			observations map[string]any
+		}{
+			{"measured", fmt.Sprintf(udpPort, "6"), map[string]any{"engine_boots": int64(6)}},
+			{"zero", fmt.Sprintf(udpPort, "0"), map[string]any{"engine_boots": int64(0)}},
+			{"without_udp", "", nil},
+		} {
+			t.Run(fixture.name, func(t *testing.T) {
+				outputs := runHost(t, fmt.Sprintf(xml, fixture.udp), "80,161", []string{id}, nil, nil)
+				assertMeasuredHostObservation(t, outputs, id, fixture.observations)
+			})
+		}
+	})
+	t.Run("trace_hops", func(t *testing.T) {
+		const id = "targets-traceroute"
+		const xml = `<nmaprun><host><address addr="192.0.2.77" addrtype="ipv4"/>
+			<ports><port protocol="tcp" portid="443"><state state="open"/></port></ports>
+			%s</host></nmaprun>`
+		const complete = `<trace proto="tcp" port="443">
+			<hop ttl="1" ipaddr="198.51.100.20" rtt="--"/>
+			<hop ttl="2" ipaddr="198.51.100.20" rtt="0.35"/>
+			<hop ttl="3" ipaddr="192.0.2.77" rtt="0.87"/>
+			</trace>`
+		const direct = `<trace proto="tcp" port="443"><hop ttl="1" ipaddr="192.0.2.77" rtt="0.87"/></trace>`
+		for _, fixture := range []struct {
+			name, trace  string
+			observations map[string]any
+		}{
+			{"complete", complete, map[string]any{"responding_intermediate_ip_count": int64(1), "trace_complete": true}},
+			{"partial", strings.Replace(complete, `<hop ttl="2" ipaddr="198.51.100.20" rtt="0.35"/>`, "", 1),
+				map[string]any{"responding_intermediate_ip_count": int64(1), "trace_complete": false}},
+			{"direct", direct, map[string]any{"responding_intermediate_ip_count": int64(0), "trace_complete": true}},
+			{"without_trace", "", nil},
+		} {
+			t.Run(fixture.name, func(t *testing.T) {
+				outputs := runHost(t, fmt.Sprintf(xml, fixture.trace), "443", []string{id}, nil, nil)
+				assertMeasuredHostObservation(t, outputs, id, fixture.observations)
 			})
 		}
 	})
@@ -354,6 +454,20 @@ Checkpoint Transactions: 500</pre></html>`)
 			runTCPObservationProfile(t, manager, logger, []string{greeting.module}, map[string]int{"": 1},
 				func(conn *net.TCPConn) (string, error) { return sendGreeting(conn, greeting.data) })
 		})
+	}
+}
+
+func assertMeasuredHostObservation(t *testing.T, outputs map[string]any, id string, observations map[string]any) {
+	t.Helper()
+	assessment := map[string]any{"verdict": "unknown", "outcome": "observed", "observations": observations}
+	want := map[string]any{"schema_version": int64(1), "assessment": assessment}
+	if observations == nil {
+		assessment["outcome"] = "inconclusive"
+		assessment["observations"] = map[string]any{}
+		want["reason"] = map[string]any{"status": "unknown", "code": "missing_measurement"}
+	}
+	if got := outputs[id]; len(outputs) != 1 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("host observations = %#v, want %s: %#v", outputs, id, want)
 	}
 }
 
@@ -748,6 +862,7 @@ func runObservationProfile(t *testing.T, manager *ScanManager, logger *observati
 	}
 	var host sirius.Host
 	if addr.Network() == "udp" {
+		host.IP = ip
 		host.Ports = []sirius.Port{{Number: port, Protocol: "udp", State: "open"}}
 	}
 	manager.runScribePhase(context.Background(), ip, host, nil, []int{port}, nil)
