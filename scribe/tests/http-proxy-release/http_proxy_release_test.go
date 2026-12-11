@@ -36,12 +36,12 @@ func TestPublishedHTTPProxyRelease(t *testing.T) {
 	resolver := &scribeRuntime{catalog: catalog, runner: runner}
 
 	for _, tc := range []struct {
-		name, role, header    string
-		values                []string
-		tls, partial          bool
-		status                int
-		vid, product, release string
-		cutoff, endDate       string
+		name, role, header       string
+		values                   []string
+		tls, partial, unattested bool
+		status                   int
+		vid, product, release    string
+		cutoff, endDate          string
 	}{
 		{name: "Squid 4", role: "forward-proxy", header: field, values: []string{"Squid/4.17"}, status: 403,
 			vid: "SQUID-EOL", product: "Squid", release: "4.17", cutoff: "2021-10-05", endDate: "2021-10-04"},
@@ -55,6 +55,7 @@ func TestPublishedHTTPProxyRelease(t *testing.T) {
 			vid: "HAPROXY-EOL", product: "HAProxy", release: "2.9.15", cutoff: "2025-04-01"},
 		{name: "HAProxy 2.7", role: "reverse-proxy", header: field, values: []string{"HAProxy/2.7.12"}, status: 200,
 			vid: "HAPROXY-EOL", product: "HAProxy", release: "2.7.12", cutoff: "2024-04-06"},
+		{name: "role and hardcoded field without attribution", role: "reverse-proxy", header: field, values: []string{"HAProxy/3.1.17"}, status: 200, unattested: true},
 		{name: "no policy", values: []string{"Squid/6.14"}, status: 200},
 		{name: "origin Server and Via", role: "forward-proxy", header: field, status: 407},
 		{name: "Server as configured header", role: "reverse-proxy", header: "Server", status: 200},
@@ -140,7 +141,11 @@ func TestPublishedHTTPProxyRelease(t *testing.T) {
 			raw := `{"id":"profile","enabled_scripts":["scribe:http-proxy-release"]}`
 			if tc.role != "" {
 				raw = `{"id":"profile","enabled_scripts":["scribe:http-proxy-release"],"scribe_policy_args":{"http-proxy-release":{"proxy_role":"` +
-					tc.role + `","proxy_release_header":"` + tc.header + `"}}}`
+					tc.role + `","proxy_release_header":"` + tc.header + `"`
+				if !tc.unattested {
+					raw += `,"attest_proxy_release_header":true`
+				}
+				raw += `}}}`
 			}
 			var profile Template
 			if err := json.Unmarshal([]byte(raw), &profile); err != nil {
@@ -164,14 +169,16 @@ func TestPublishedHTTPProxyRelease(t *testing.T) {
 				}
 				return
 			}
-			if len(records) != 1 || records[0].VID != "SCRIBE-HTTP-PROXY-RELEASE-"+tc.vid || records[0].CVEID != "" {
+			if len(records) != 1 || records[0].VID != "SCRIBE-HTTP-PROXY-RELEASE-"+tc.vid || records[0].CVEID != "" ||
+				!strings.HasPrefix(records[0].Title, "Declared "+tc.product+" release") {
 				t.Fatalf("unexpected records: %+v", records)
 			}
 			observation, _ := records[0].Metadata["finding_metadata"].(map[string]any)
-			if observation["product"] != tc.product || observation["release"] != tc.release ||
-				observation["evidence_class"] != "lifecycle" || observation["edition"] != "upstream" ||
-				observation["source_kind"] != "operator_configured_proxy_response_header" ||
-				observation["support_tier"] != "upstream_security" || observation["evaluation_cutoff_date"] != tc.cutoff ||
+			if observation["declared_product"] != tc.product || observation["declared_release"] != tc.release ||
+				observation["evidence_class"] != "lifecycle" || observation["edition"] != "unknown" ||
+				observation["source_kind"] != "operator_attested_listener_release_declaration" ||
+				observation["release_provenance"] != "operator_attested" || observation["deployment_source_verified"] != false ||
+				observation["evaluated_support_tier"] != "upstream_security" || observation["evaluation_cutoff_date"] != tc.cutoff ||
 				observation["patch_state"] != "unknown" || observation["deployment_support_state"] != "unknown" ||
 				observation["prerequisites_verified"] != false || observation["observation_complete"] != true ||
 				observation["status"] != int64(tc.status) || observation["proxy_role"] != tc.role {

@@ -450,11 +450,11 @@
     "http-proxy-release": {
       "id": "http-proxy-release",
       "path": "scribe/http-proxy-release.lua",
-      "sha256": "770d854fc002a68ca778dfe6da43dca6dab6014c90aeab0a5b3ec00c9c5c254d",
+      "sha256": "c956f946d05de787bb36f0ec952a03b2f3841d17db010d6e9524fee479cae3ff",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP proxy upstream release lifecycle",
-      "description": "Evaluates Squid and HAProxy upstream security support from one attributable selected-origin response.",
+      "description": "Evaluates an operator-attested listener release declaration against the Squid or HAProxy upstream support calendar.",
       "severity": "medium",
       "capabilities": [
         "http.get"
@@ -487,6 +487,9 @@
         },
         "proxy_release_header": {
           "type": "identifier"
+        },
+        "attest_proxy_release_header": {
+          "type": "boolean"
         }
       }
     },

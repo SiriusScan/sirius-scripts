@@ -72,6 +72,10 @@ local function observe(ctx)
       "The profile must identify the proxy role and a release field generated exclusively by that listener.", obs)
   end
   obs.proxy_role = role
+  if ctx.args.attest_proxy_release_header ~= true then
+    return assessment("inconclusive", "proxy_source_unattested",
+      "The operator has supplied no attribution attestation for the configured release field.", obs)
+  end
   local values = resp.header_values(header)
   if #values ~= 1 or resp.header_truncated(header) then
     return assessment("inconclusive", "proxy_release_unavailable",
@@ -82,7 +86,7 @@ local function observe(ctx)
   local product = token and PRODUCTS[token:lower()]
   if not product or (product.id == "haproxy-eol" and role ~= "reverse-proxy") then
     return assessment("inconclusive", "proxy_identity_unverified",
-      "The configured field did not identify an exact upstream release applicable to the declared proxy role.", obs)
+      "The configured field did not declare an exact release in the upstream format applicable to the specified proxy role.", obs)
   end
   local shape = product.id == "haproxy-eol" and "^%d+%.%d+%.%d+$" or "^%d+%.%d+$"
   if #version > 32 or not version:match(shape) then
@@ -97,13 +101,15 @@ local function observe(ctx)
     return assessment("inconclusive", "invalid_release", "The configured field supplied an invalid release identifier.", obs)
   end
 
-  obs.product = product.name
-  obs.release = version
-  obs.edition = "upstream"
-  obs.source_kind = "operator_configured_proxy_response_header"
+  obs.declared_product = product.name
+  obs.declared_release = version
+  obs.edition = "unknown"
+  obs.source_kind = "operator_attested_listener_release_declaration"
+  obs.release_provenance = "operator_attested"
+  obs.deployment_source_verified = false
   obs.patch_state = "unknown"
   obs.prerequisites_verified = false
-  obs.support_tier = "upstream_security"
+  obs.evaluated_support_tier = "upstream_security"
   obs.deployment_support_state = "unknown"
   obs.evidence_class = "lifecycle"
   local evaluated_at = resp.observed_at
@@ -116,15 +122,15 @@ local function observe(ctx)
   for _, match in ipairs(batch.results) do
     if match.outcome == "matched" then
       local schedule = product.schedule[match.id]
-      obs.branch = match.id
+      obs.declared_branch = match.id
       if schedule.eol_by and date >= schedule.eol_by then
         obs.end_of_support_date = schedule.end_date
         obs.evaluation_cutoff_date = schedule.eol_by
         obs.published_lifecycle_window = schedule.window
         obs.observation_complete = true
-        local title = product.name .. " release has reached upstream end of security support"
+        local title = "Declared " .. product.name .. " release is past upstream security support"
         local result = assessment("matched", "upstream_security_support_ended",
-          product.name .. " " .. version .. " is on a branch past the upstream security support cutoff. Deployment support and patch state remain unknown.", obs)
+          "The listener declared " .. product.name .. " " .. version .. " through an operator-attested field. The declared branch is past the upstream security support cutoff. Deployment edition, patch state, source and support remain unverified.", obs)
         result.findings = {{
           id = product.id, title = title, severity = "medium",
           evidence = result.assessment.summary, references = product.references, metadata = obs,
@@ -134,7 +140,7 @@ local function observe(ctx)
       if schedule.maintained_from and date >= schedule.maintained_from and date < schedule.maintained_before then
         obs.observation_complete = true
         return assessment("not_matched", "upstream_branch_maintained",
-          "The observed branch is within its published upstream maintenance window.", obs)
+          "The declared branch is within its published upstream maintenance window.", obs)
       end
       break
     end
