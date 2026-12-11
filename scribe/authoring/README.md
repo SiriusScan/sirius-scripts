@@ -1,5 +1,8 @@
 # Native Sirius observation modules
 
+For a complete module and its database contract, see [Authoring a Scribe module that produces queryable Sirius findings](typed-findings.md). It covers the native and composed return tables, Community record mapping, PostgreSQL queries and an executable offline example. [Engine and persistence measurements](measurements.md) records the benchmark workloads and the source-aware database round trip.
+
+
 Scribe loads each native module as a self-contained Lua descriptor. Keep the
 module-specific spec beside its fixtures, then compose the catalog file from
 that spec and the shared core. Regenerate the catalog file when either input
