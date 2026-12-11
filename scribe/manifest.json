@@ -575,7 +575,7 @@
     "certificate-chain": {
       "id": "certificate-chain",
       "path": "scribe/certificate-chain.lua",
-      "sha256": "f3d151a979006c3f46211030bdb238722efe8c796723359f306269c37e000ef8",
+      "sha256": "c4ff555decd208028e2b3b041f33f22aec39238711a554ec88163b30a3aba70b",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "TLS Certificate Chain Observer",
@@ -650,6 +650,32 @@
         },
         "require_dns_san": {
           "type": "boolean"
+        },
+        "blocked_leaf_spki_sha256": {
+          "type": "identifier"
+        },
+        "blocked_leaf_spki_revision": {
+          "type": "identifier"
+        },
+        "distrusted_anchor_sha256": {
+          "type": "identifier"
+        },
+        "distrusted_anchor_revision": {
+          "type": "identifier"
+        },
+        "distrusted_anchor_effective_after_unix": {
+          "type": "integer",
+          "min": 0,
+          "max": 2147483647
+        },
+        "known_shared_key_sha256": {
+          "type": "identifier"
+        },
+        "known_shared_key_revision": {
+          "type": "identifier"
+        },
+        "known_shared_key_source": {
+          "type": "identifier"
         }
       }
     }
