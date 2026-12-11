@@ -537,6 +537,24 @@
         ]
       }
     },
+    "http-traceroute": {
+      "id": "http-traceroute",
+      "path": "scribe/http-traceroute.lua",
+      "sha256": "bf459dd06411a490116925f87561fcfde279ae272ad83558bafc6eb1add0ea91",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Via Metadata Observer",
+      "description": "Counts entries declared by complete accepted Via response fields on HEAD /. Repeated entries contribute to the count.",
+      "capabilities": [
+        "http.head"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "http-webdav-scan": {
       "id": "http-webdav-scan",
       "path": "scribe/http-webdav-scan.lua",

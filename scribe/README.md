@@ -35,6 +35,7 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [http-svn-info](http-svn-info.lua) | Recognizes the public Subversion root directory index on GET `/`. An explicit repository revision is reported as an exact decimal string. |
 | [ovs-agent-version](ovs-agent-version.lua) | Recognizes the Oracle Virtual Server Agent public documentation page on GET `/`. Its title and heading have a historical association with version 2.2. |
 | [couchdb-databases](couchdb-databases.lua) | Counts entries in the string array on GET `/_all_dbs`. The count can be a lower bound on a truncated response. Entry names are omitted. |
+| [http-traceroute](http-traceroute.lua) | Counts entries declared in complete `Via` fields on HEAD `/`. Multiple entries can describe the same intermediary. |
 
 The following modules compare existing endpoint facts and send zero requests.
 

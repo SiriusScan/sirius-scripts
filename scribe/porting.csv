@@ -116,7 +116,7 @@ http-sitemap-generator,retained/nse/http-sitemap-generator.nse,native observatio
 http-svn-enum,retained/nse/http-svn-enum.nse,scope review,,Original enumerates contributors from repository history.
 http-svn-info,nse/http-svn-info.nse,native observation,scribe/http-svn-info.lua,Reports directory kind and an explicit decimal revision when present on a corroborated Subversion root index. The HTML representation requires the Apache Subversion footer.
 http-trace,nse/http-trace.nse,scope review,,An advertised TRACE token does not establish TRACE behavior.
-http-traceroute,retained/nse/http-traceroute.nse,scope review,,Original uses several requests to infer proxy hops.
+http-traceroute,retained/nse/http-traceroute.nse,native observation,scribe/http-traceroute.lua,Counts entries declared by complete accepted Via response fields on HEAD /. Repeated entries contribute to the count.
 http-useragent-tester,retained/nse/http-useragent-tester.nse,scope review,,Original compares responses across multiple client identities.
 http-vhosts,retained/nse/http-vhosts.nse,scope review,,Original varies virtual host identities. A single selected host has different coverage.
 http-vlcstreamer-ls,retained/nse/http-vlcstreamer-ls.nse,scope review,,Original retrieves file listings. Decide whether aggregate exposure evidence serves the same purpose.
