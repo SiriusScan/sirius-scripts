@@ -34,8 +34,10 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"http-auth", "http-apache-server-status", "http-robots-txt", "http-bigip-cookie",
 		"http-cross-domain-policy", "hadoop-datanode-info", "hadoop-tasktracker-info",
 		"http-cors", "http-ls", "hadoop-jobtracker-info", "hadoop-namenode-info",
+		"hbase-master-info",
 	}
 	expected := map[string]int{
+		"/master.jsp":             1,
 		"/dfshealth.jsp":          1,
 		"/jobtracker.jsp":         1,
 		"/":                       4,
@@ -89,6 +91,10 @@ func TestPublishedObservationProfile(t *testing.T) {
 		case "/crossdomain.xml":
 			w.Header().Set("Content-Type", "application/xml")
 			fmt.Fprint(w, `<cross-domain-policy><site-control permitted-cross-domain-policies="none"/></cross-domain-policy>`)
+		case "/master.jsp":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<html><title>HBase Master</title><h1>HBase Master</h1><h2>Master Attributes</h2>
+				<table><tr><td>HBase Version</td><td>2.4.17</td></tr></table></html>`)
 		case "/dfshealth.jsp", "/jobtracker.jsp", "/clientaccesspolicy.xml", "/tasktracker.jsp", "/browseDirectory.jsp":
 			http.NotFound(w, r)
 		case "/server-status":
