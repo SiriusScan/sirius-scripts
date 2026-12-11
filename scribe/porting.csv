@@ -152,7 +152,7 @@ metasploit-info,retained/nse/metasploit-info.nse,separate profile,,"Uses a login
 modbus-discover,retained/nse/modbus-discover.nse,protocol review,,Review Modbus evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 mongodb-databases,retained/nse/mongodb-databases.nse,protocol review,,Review MongoDB evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 mongodb-info,retained/nse/mongodb-info.nse,native observation,scribe/mongodb-info.lua,"Reads the self-reported MongoDB release on the legacy HTTP status home page. Requires the matching role heading, navigation and complete version block on the selected endpoint."
-mqtt-subscribe,retained/nse/mqtt-subscribe.nse,protocol review,,Review MQTT evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+mqtt-subscribe,retained/nse/mqtt-subscribe.nse,protocol review,,Reading only $SYS/broker/version requires the MQTT SUBSCRIBE byte 0x82. Both native CLIs rejected it before connecting because TCP capability arguments require valid UTF-8.
 mrinfo,retained/nse/mrinfo.nse,scope review,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
 ms-sql-config,retained/nse/ms-sql-config.nse,separate profile,,Useful credentialed database or management evidence; retain for an appropriate assessment profile.
 ms-sql-dac,retained/nse/ms-sql-dac.nse,protocol review,,Review SQL Server evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
