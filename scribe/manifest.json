@@ -409,9 +409,14 @@
       "min_api_version": 1,
       "title": "NemesIIS (CVE-2026-142748) ASP.NET Carrier Probe",
       "description": "Active marker probe and passive classic ASP.NET triage for NemesIIS (CVE-2026-142748) on IIS endpoints.",
-      "cve": ["CVE-2026-142748"],
+      "cve": [
+        "CVE-2026-142748"
+      ],
       "severity": "critical",
-      "capabilities": ["http.get", "tcp.exchange"],
+      "capabilities": [
+        "http.get",
+        "tcp.exchange"
+      ],
       "enabled_by_default": true,
       "references": [
         "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748",
@@ -419,8 +424,17 @@
         "https://www.slcyber.io/research/nemesiis-writeup"
       ],
       "target_hints": {
-        "protocols": ["tcp"],
-        "ports": [80, 443, 8080, 8443, 8530, 8531]
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          80,
+          443,
+          8080,
+          8443,
+          8530,
+          8531
+        ]
       },
       "review": {
         "path": "confidence.stack.score",
@@ -1018,6 +1032,79 @@
         "protocols": [
           "tcp",
           "udp"
+        ]
+      }
+    },
+    "http-response-extras": {
+      "id": "http-response-extras",
+      "path": "scribe/http-response-extras.lua",
+      "sha256": "01f3cf70ebc1d7f6ad9bb29b4c987906c1da21f179b377267b2cfc0f88111be1",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Response Extras Policy",
+      "description": "Evaluates server-generated HTTP response headers for internal RFC1918 IPv4 disclosure and verifies whether HTTP TRACE returns an affirmative message/http echo of the request.",
+      "capabilities": [
+        "http.get",
+        "http.head",
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "path": {
+          "type": "path"
+        },
+        "check_internal_ip": {
+          "type": "boolean"
+        },
+        "check_trace": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "rfb-security": {
+      "id": "rfb-security",
+      "path": "scribe/rfb-security.lua",
+      "sha256": "b0619512df2550bce7fc7d1a50c28aebb13bf6a599d2a214dc90a7356fa0671d",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "RFB/VNC Security Offer Policy",
+      "description": "Evaluates pre-auth RFB 3.7/3.8 security-type offers for None authentication and unencrypted security types on non-TLS transports.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "disallow_none_auth": {
+          "type": "boolean"
+        },
+        "disallow_cleartext": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
         ]
       }
     }
