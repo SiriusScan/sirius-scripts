@@ -2,7 +2,7 @@ legacy_id,legacy_path,native_port_status,native_path,scope
 afp-ls,retained/nse/afp-ls.nse,protocol review,,Review AFP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 afp-showmount,retained/nse/afp-showmount.nse,protocol review,,Review AFP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 ajp-auth,nse/ajp-auth.nse,protocol review,,Review AJP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
-asn-query,retained/nse/asn-query.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+asn-query,retained/nse/asn-query.nse,native observation,scribe/asn-query.lua,Reports the ASN attributed to the literal target IP by a local GeoLite2 ASN MMDB. Opt-in and offline.
 auth-owners,retained/nse/auth-owners.nse,separate profile,,"Operator, application, account or session enumeration belongs in a separate scoped profile."
 auth-spoof,nse/auth-spoof.nse,protocol review,,Review Ident evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 bitcoinrpc-info,retained/nse/bitcoinrpc-info.nse,native observation,scribe/bitcoinrpc-info.lua,Reads the declared active-chain height from GET /rest/chaininfo.json when the endpoint serves a corroborated blockchain-info object.
@@ -233,9 +233,9 @@ targets-ipv6-multicast-invalid-dst,retained/nse/targets-ipv6-multicast-invalid-d
 targets-ipv6-multicast-mld,retained/nse/targets-ipv6-multicast-mld.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
 targets-ipv6-wordlist,retained/nse/targets-ipv6-wordlist.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
 targets-traceroute,retained/nse/targets-traceroute.nse,native observation,scribe/targets-traceroute.lua,Counts distinct responding intermediate IP addresses and reports trace completeness. Supports SDK input and saved Nmap XML. The normal Community invocation has no traceroute option. Adds no targets.
-targets-xml,retained/nse/targets-xml.nse,separate profile,,Produces or expands the target list. Keep as a discovery utility outside a fixed-target assessment profile.
+targets-xml,retained/nse/targets-xml.nse,native observation,scribe/targets-xml.lua,Counts IPv4 and IPv6 address rows for up hosts in a scope-authorized saved Nmap XML report. Duplicate rows count separately. Adds no targets.
 telnet-ntlm-info,retained/nse/telnet-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
-tor-consensus-checker,retained/nse/tor-consensus-checker.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
+tor-consensus-checker,retained/nse/tor-consensus-checker.nse,native observation,scribe/tor-consensus-checker.lua,Reports primary IPv4 membership in an operator-authenticated local Tor v3 consensus during its validity window. Opt-in and offline.
 ubiquiti-discovery,retained/nse/ubiquiti-discovery.nse,scope review,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
 unusual-port,retained/nse/unusual-port.nse,native observation,scribe/unusual-port.lua,Compares supplied TCP or UDP service facts with a limited common-port map. Requires a supplied confidence of at least 0.7 and sends zero requests.
 upnp-info,retained/nse/upnp-info.nse,native observation,scribe/upnp-info.lua,Reads the declared UPnP specification version from the XML device description at /rootDesc.xml on the selected HTTP endpoint.

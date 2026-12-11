@@ -29,6 +29,19 @@
         "min": 1
       }
     },
+    "asn-query": {
+      "id": "asn-query",
+      "path": "scribe/asn-query.lua",
+      "sha256": "5c9d20359fe6a62f559f628b870894e6609831f79a6b81ae124a78be33adc081",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "MaxMind IP ASN Attribution",
+      "description": "Reports the autonomous system number attributed to the literal target IP by an operator-configured local GeoLite2 ASN database.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "ip_asn"
+    },
     "bitcoinrpc-info": {
       "id": "bitcoinrpc-info",
       "path": "scribe/bitcoinrpc-info.lua",
@@ -1011,6 +1024,32 @@
       "enabled_by_default": false,
       "target_scope": "host",
       "host_input": "trace_hops"
+    },
+    "targets-xml": {
+      "id": "targets-xml",
+      "path": "scribe/targets-xml.lua",
+      "sha256": "5c324ad50467e571fe98adf589d069ea8e2f9b6d63f5ad290535889d9cf60b6e",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Saved Nmap XML Address Counts",
+      "description": "Reports IPv4 and IPv6 address occurrence counts from a saved Nmap XML report authorized for the scan resource scope.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "scan",
+      "scan_input": "xml_address_counts"
+    },
+    "tor-consensus-checker": {
+      "id": "tor-consensus-checker",
+      "path": "scribe/tor-consensus-checker.lua",
+      "sha256": "cd2bfe736d5431672260dbffded7d3c500b2d23e54fca8e0681f67e653d4ace1",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Tor Consensus IPv4 Membership",
+      "description": "Reports whether the literal target IPv4 is a primary relay address in the operator-configured Tor consensus during its validity window.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "tor_consensus"
     },
     "unusual-port": {
       "id": "unusual-port",

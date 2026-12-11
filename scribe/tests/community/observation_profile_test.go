@@ -3,6 +3,7 @@ package scan
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"github.com/SiriusScan/app-scanner/internal/scribe"
 	"github.com/SiriusScan/app-scanner/modules/nmap"
 	"github.com/SiriusScan/go-api/sirius"
+	"github.com/SiriusScan/go-api/sirius/contracts/message"
 )
 
 type observationFixtureLogger struct {
@@ -400,6 +402,12 @@ Checkpoint Transactions: 500</pre></html>`)
 	t.Run("ip_geolocation_maxmind", func(t *testing.T) {
 		runCountryObservationProfile(t, root)
 	})
+	t.Run("asn_query", func(t *testing.T) {
+		runASNObservationProfile(t, root)
+	})
+	t.Run("tor_consensus_checker", func(t *testing.T) {
+		runTorObservationProfile(t, root)
+	})
 	t.Run("scan_observations", func(t *testing.T) {
 		runScanObservationProfile(t, root, manager.scribe)
 	})
@@ -459,13 +467,12 @@ Checkpoint Transactions: 500</pre></html>`)
 
 func assertMeasuredHostObservation(t *testing.T, outputs map[string]any, id string, observations map[string]any) {
 	t.Helper()
-	assessment := map[string]any{"verdict": "unknown", "outcome": "observed", "observations": observations}
-	want := map[string]any{"schema_version": int64(1), "assessment": assessment}
+	outcome := "observed"
 	if observations == nil {
-		assessment["outcome"] = "inconclusive"
-		assessment["observations"] = map[string]any{}
-		want["reason"] = map[string]any{"status": "unknown", "code": "missing_measurement"}
+		outcome = "inconclusive"
+		observations = map[string]any{}
 	}
+	want := observationFixtureData(int64(1), outcome, observations)
 	if got := outputs[id]; len(outputs) != 1 || !reflect.DeepEqual(got, want) {
 		t.Fatalf("host observations = %#v, want %s: %#v", outputs, id, want)
 	}
@@ -481,28 +488,9 @@ func runCountryObservationProfile(t *testing.T, root string) {
 	if _, err := os.Stat(fixturePath); err != nil {
 		t.Fatal(err)
 	}
-	previousBase := nse.NSEBasePath
-	nse.NSEBasePath = root
-	t.Cleanup(func() { nse.NSEBasePath = previousBase })
-	t.Setenv("SIRIUS_API_KEY_FILE", "")
-	t.Setenv("SIRIUS_API_KEY", "test-key")
-
-	start := func(path string) *scribeRuntime {
-		t.Setenv("SIRIUS_GEOIP_COUNTRY_DB", path)
-		runtime := newScribeRuntime(nil)
-		if runtime.runner == nil {
-			t.Fatal("Scribe runner unavailable")
-		}
-		t.Cleanup(runtime.runner.Close)
-		return runtime
-	}
-	unconfigured := start("")
-	configured := start(fixturePath)
-	defaults := admit(t, Template{EnabledScripts: []string{defaultsSelectionEntry}}, configured)
-	if !defaults.includeDefaultModules || slices.Contains(defaults.scribeSelection, id) {
-		t.Fatalf("unexpected defaults selection: %v", defaults.scribeSelection)
-	}
-	ctx := context.Background()
+	unconfigured := startObservationRuntime(t, root, map[string]string{"SIRIUS_GEOIP_COUNTRY_DB": ""})
+	configured := startObservationRuntime(t, root, map[string]string{"SIRIUS_GEOIP_COUNTRY_DB": fixturePath})
+	assertOfflineModule(t, configured, id, "host", "ip_country")
 	for _, fixture := range []struct {
 		name, ip, country string
 		runtime           *scribeRuntime
@@ -514,61 +502,237 @@ func runCountryObservationProfile(t *testing.T, root string) {
 		{"database_unconfigured", "81.2.69.142", "", unconfigured},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
-			plan := admit(t, Template{EnabledScripts: []string{"scribe:" + id}}, fixture.runtime)
-			if !slices.Equal(plan.scribeSelection, []string{id}) || len(plan.scriptSelection) != 0 || len(plan.droppedScribe) != 0 {
-				t.Fatalf("unexpected selection: NSE=%v Scribe=%v dropped=%v", plan.scriptSelection, plan.scribeSelection, plan.droppedScribe)
+			outputs := runStartupHostObservation(t, fixture.runtime, id, fixture.ip)
+			var observations map[string]any
+			if fixture.country != "" {
+				observations = map[string]any{"country_iso_code": fixture.country}
 			}
-			nmapCalls := 0
-			previousScan := nmapScanWithConfig
-			nmapScanWithConfig = func(c nmap.ScanConfig) (sirius.Host, error) {
-				nmapCalls++
-				if c.Target != fixture.ip || len(c.ScriptList) != 0 || !c.ServiceDetectionOnly {
-					t.Fatalf("unexpected Nmap configuration: %+v", c)
-				}
-				return sirius.Host{IP: c.Target}, nil
+			assertMeasuredHostObservation(t, outputs, id, observations)
+		})
+	}
+}
+
+func observationFixtureData(schemaVersion any, outcome string, observations map[string]any) map[string]any {
+	data := map[string]any{
+		"schema_version": schemaVersion,
+		"assessment":     map[string]any{"verdict": "unknown", "outcome": outcome, "observations": observations},
+	}
+	if outcome == "inconclusive" {
+		data["reason"] = map[string]any{"status": "unknown", "code": "missing_measurement"}
+	}
+	return data
+}
+
+func startObservationRuntime(t *testing.T, root string, startupEnv map[string]string) *scribeRuntime {
+	t.Helper()
+	previousBase := nse.NSEBasePath
+	nse.NSEBasePath = root
+	t.Cleanup(func() { nse.NSEBasePath = previousBase })
+	for _, name := range []string{"SIRIUS_GEOIP_COUNTRY_DB", "SIRIUS_GEOIP_ASN_DB", "SIRIUS_TOR_CONSENSUS_FILE", "SIRIUS_NMAP_XML_FILE", "SIRIUS_NMAP_XML_SUBJECT"} {
+		t.Setenv(name, startupEnv[name])
+	}
+	runtime := newScribeRuntime(nil)
+	if runtime.runner == nil {
+		t.Fatal("Scribe runner unavailable")
+	}
+	t.Cleanup(runtime.runner.Close)
+	return runtime
+}
+
+func assertOfflineModule(t *testing.T, runtime *scribeRuntime, id, scope, input string) {
+	t.Helper()
+	module, ok := runtime.catalog.Lookup(id)
+	moduleInput := module.HostInput
+	if scope == "scan" {
+		moduleInput = module.ScanInput
+	}
+	if !ok || module.TargetScope != scope || moduleInput != input || module.EnabledByDefault || len(module.Capabilities) != 0 {
+		t.Fatalf("unexpected catalog entry for %s: %+v", id, module.ManifestEntry)
+	}
+	defaults := admit(t, Template{EnabledScripts: []string{defaultsSelectionEntry}}, runtime)
+	if !defaults.includeDefaultModules || slices.Contains(defaults.scribeSelection, id) {
+		t.Fatalf("unexpected defaults selection: %v", defaults.scribeSelection)
+	}
+}
+
+func runStartupHostObservation(t *testing.T, runtime *scribeRuntime, id, ip string) map[string]any {
+	t.Helper()
+	plan := admit(t, Template{EnabledScripts: []string{"scribe:" + id}}, runtime)
+	if !slices.Equal(plan.scribeSelection, []string{id}) || len(plan.scriptSelection) != 0 || len(plan.droppedScribe) != 0 {
+		t.Fatalf("unexpected selection: NSE=%v Scribe=%v dropped=%v", plan.scriptSelection, plan.scribeSelection, plan.droppedScribe)
+	}
+	t.Setenv("SIRIUS_API_KEY_FILE", "")
+	t.Setenv("SIRIUS_API_KEY", "test-key")
+	nmapCalls := 0
+	previousScan := nmapScanWithConfig
+	nmapScanWithConfig = func(c nmap.ScanConfig) (sirius.Host, error) {
+		nmapCalls++
+		if c.Target != ip || len(c.ScriptList) != 0 || !c.ServiceDetectionOnly {
+			t.Fatalf("unexpected Nmap configuration: %+v", c)
+		}
+		return sirius.Host{IP: c.Target}, nil
+	}
+	t.Cleanup(func() { nmapScanWithConfig = previousScan })
+	apiCalls := 0
+	api := &http.Client{Transport: inventoryRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		apiCalls++
+		var reported SourcedHostRequest
+		if err := json.NewDecoder(req.Body).Decode(&reported); err != nil {
+			return nil, err
+		}
+		if reported.Host.IP != ip || reported.Source.Name != "nmap" || len(reported.Host.Vulnerabilities) != 0 {
+			t.Errorf("unexpected inventory request: %+v", reported)
+		}
+		body := fmt.Sprintf(`{"message":"Host added successfully with source attribution","host_ip":%q,"source":"nmap"}`, ip)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	logger := &observationFixtureLogger{}
+	kv := &fakeKVStore{data: map[string]string{"scan:a": encodeTestScan(t, activeTestScan("a", 1))}}
+	factory := NewScanToolFactory()
+	factory.SetOptions(plan.currentScanOptions)
+	ctx := context.Background()
+	manager := &ScanManager{
+		ctx: ctx, currentScanID: "a", apiBaseURL: "http://fixture.invalid", apiHTTPClient: api,
+		scanUpdater: &ScanUpdater{kvStore: kv, keyed: true}, kvStore: kv, logger: logger,
+		scribe: runtime, admittedScanPlan: plan, toolFactory: factory,
+	}
+	if err := manager.runVulnerabilityPhase(ctx, ip, "443", nil, &inventoryReportTally{}); err != nil {
+		t.Fatal(err)
+	}
+	meta := logger.result
+	if nmapCalls != 1 || apiCalls != 1 || logger.scribeCalls != 1 ||
+		meta["completed"] != 1 || meta["tasks"] != 1 || meta["targets"] != 1 || meta["records"] != 0 ||
+		meta["failed"] != 0 || meta["skipped"] != 0 || meta["cancelled"] != 0 {
+		t.Fatalf("Nmap=%d inventory=%d Scribe=%d summary=%v", nmapCalls, apiCalls, logger.scribeCalls, meta)
+	}
+	outputs, _ := meta["host_observations"].(map[string]any)
+	t.Logf("admitted=%v host observations=%v; zero findings", plan.scribeSelection, outputs)
+	return outputs
+}
+
+func runASNObservationProfile(t *testing.T, root string) {
+	t.Helper()
+	const id = "asn-query"
+	const primaryIP = "1.0.0.1"
+	path, err := filepath.Abs("../scribe/testdata/maxmind-asn/GeoLite2-ASN-Test.mmdb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Synthetic fixture from MaxMind-DB commit b01eaf5e62593e193c0028e6ee01601f1d092b05.
+	const pin = "a0f9e8614ad582ba1af3eeb18ead666f73ad6e4cbd5280f80d5d4d95bbe6c3f1"
+	if sum := fmt.Sprintf("%x", sha256.Sum256(data)); sum != pin {
+		t.Fatalf("ASN fixture SHA-256 = %s, want %s", sum, pin)
+	}
+	configured := startObservationRuntime(t, root, map[string]string{"SIRIUS_GEOIP_ASN_DB": path})
+	unconfigured := startObservationRuntime(t, root, nil)
+	assertOfflineModule(t, configured, id, "host", "ip_asn")
+	for _, fixture := range []struct {
+		name, ip string
+		runtime  *scribeRuntime
+		asn      int64
+	}{
+		{"ipv4", primaryIP, configured, 15169},
+		{"ipv6", "2001:1700::1", configured, 6730},
+		{"address_absent", "192.0.2.1", configured, 0},
+		{"database_unconfigured", primaryIP, unconfigured, 0},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			outputs := runStartupHostObservation(t, fixture.runtime, id, fixture.ip)
+			var observations map[string]any
+			if fixture.asn != 0 {
+				observations = map[string]any{"autonomous_system_number": fixture.asn}
 			}
-			t.Cleanup(func() { nmapScanWithConfig = previousScan })
-			apiCalls := 0
-			api := &http.Client{Transport: inventoryRoundTripFunc(func(req *http.Request) (*http.Response, error) {
-				apiCalls++
-				var reported SourcedHostRequest
-				if err := json.NewDecoder(req.Body).Decode(&reported); err != nil {
-					return nil, err
-				}
-				if reported.Host.IP != fixture.ip || reported.Source.Name != "nmap" || len(reported.Host.Vulnerabilities) != 0 {
-					t.Errorf("unexpected inventory request: %+v", reported)
-				}
-				body := fmt.Sprintf(`{"message":"Host added successfully with source attribution","host_ip":%q,"source":"nmap"}`, fixture.ip)
-				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
-			})}
-			logger := &observationFixtureLogger{}
-			kv := &fakeKVStore{data: map[string]string{"scan:a": encodeTestScan(t, activeTestScan("a", 1))}}
-			factory := NewScanToolFactory()
-			factory.SetOptions(plan.currentScanOptions)
-			manager := &ScanManager{
-				ctx: ctx, currentScanID: "a", apiBaseURL: "http://fixture.invalid", apiHTTPClient: api,
-				scanUpdater: &ScanUpdater{kvStore: kv, keyed: true}, kvStore: kv, logger: logger,
-				scribe: fixture.runtime, admittedScanPlan: plan, toolFactory: factory,
+			assertMeasuredHostObservation(t, outputs, id, observations)
+		})
+	}
+}
+
+func writeObservationFixture(t *testing.T, name, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func runTorObservationProfile(t *testing.T, root string) {
+	t.Helper()
+	const id = "tor-consensus-checker"
+	// One authority, relay and signature block from the Tor-generated Chutney
+	// consensus in scanner internal/scribe/tor_consensus_test.go, sourced from
+	// https://github.com/torproject/stem/blob/d5012a1039f05c69ebe832723ce96ecbe8f79fe1/test/unit/descriptor/data/cached-consensus
+	// The abbreviated document and shifted timestamps exercise structural
+	// startup parsing. The signature cannot authenticate this edited fixture.
+	const consensus = `network-status-version 3
+vote-status consensus
+consensus-method 26
+valid-after %s
+fresh-until %s
+valid-until %s
+voting-delay 2 2
+known-flags Authority Exit Fast Guard HSDir NoEdConsensus Running Stable V2Dir Valid
+dir-source test001a 596CD48D61FDA4E868F4AA10FF559917BE3B1A35 127.0.0.1 127.0.0.1 7001 5001
+contact auth1@test.test
+vote-digest 2E7177224BBA39B505F7608FF376C07884CF926F
+r test002r NIIl+DyFR5ay3WNk5lyxibM71pY UzQp+EE8G0YCKtNlZVy+3h5tv0Q %s 127.0.0.1 5002 7002
+s Exit Fast Guard HSDir Running Stable V2Dir Valid
+v Tor 0.3.0.7
+pr Cons=1-2 Desc=1-2 DirCache=1-2 HSDir=1-2 HSIntro=3-4 HSRend=1-2 Link=1-4 LinkAuth=1,3 Microdesc=1-2 Relay=1-2
+w Bandwidth=0 Unmeasured=1
+p accept 1-65535
+directory-footer
+bandwidth-weights Wbd=3333 Wbe=0 Wbg=0 Wbm=10000 Wdb=10000 Web=10000 Wed=3333 Wee=10000 Weg=3333 Wem=10000 Wgb=10000 Wgd=3333 Wgg=10000 Wgm=10000 Wmb=10000 Wmd=3333 Wme=0 Wmg=0 Wmm=10000
+directory-signature 596CD48D61FDA4E868F4AA10FF559917BE3B1A35 9FBF54D6A62364320308A615BF4CF6B27B254FAD
+-----BEGIN SIGNATURE-----
+Ho0rLojfLHs9cSPFxe6znuGuFU8BvRr6gnH1gULTjUZO0NSQvo5N628KFeAsq+pT
+ElieQeV6UfwnYN1U2tomhBYv3+/p1xBxYS5oTDAITxLUYvH4pLYz09VutwFlFFtU
+r/satajuOMST0M3wCCBC4Ru5o5FSklwJTPJ/tWRXDCEHv/N5ZUUkpnNdn+7tFSZ9
+eFrPxPcQvB05BESo7C4/+ZnZVO/wduObSYu04eWwTEog2gkSWmsztKoXpx1QGrtG
+sNL22Ws9ySGDO/ykFFyxkcuyB5A8oPyedR7DrJUfCUYyB8o+XLNwODkCFxlmtFOj
+ci356fosgLiM1sVqCUkNdA==
+-----END SIGNATURE-----
+`
+	now := time.Now().UTC()
+	start := func(validAfter time.Time) *scribeRuntime {
+		const layout = time.DateTime
+		text := fmt.Sprintf(consensus, validAfter.Format(layout), validAfter.Add(time.Hour).Format(layout),
+			validAfter.Add(2*time.Hour).Format(layout), validAfter.Add(-20*time.Second).Format(layout))
+		path := writeObservationFixture(t, "cached-consensus", text)
+		return startObservationRuntime(t, root, map[string]string{"SIRIUS_TOR_CONSENSUS_FILE": path})
+	}
+	configured := start(now.Add(-30 * time.Minute))
+	expired := start(now.Add(-3 * time.Hour))
+	future := start(now.Add(time.Hour))
+	unconfigured := startObservationRuntime(t, root, nil)
+	assertOfflineModule(t, configured, id, "host", "tor_consensus")
+	for _, fixture := range []struct {
+		name, ip string
+		runtime  *scribeRuntime
+		observed bool
+		listed   bool
+	}{
+		{"listed_ipv4", "127.0.0.1", configured, true, true},
+		{"unlisted_ipv4", "192.0.2.1", configured, true, false},
+		{"ipv6", "2001:db8::1", configured, false, false},
+		{"snapshot_expired", "127.0.0.1", expired, false, false},
+		{"snapshot_not_yet_valid", "127.0.0.1", future, false, false},
+		{"snapshot_unconfigured", "127.0.0.1", unconfigured, false, false},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			outputs := runStartupHostObservation(t, fixture.runtime, id, fixture.ip)
+			if !fixture.observed {
+				assertMeasuredHostObservation(t, outputs, id, nil)
+				return
 			}
-			if err := manager.runVulnerabilityPhase(ctx, fixture.ip, "443", nil, &inventoryReportTally{}); err != nil {
-				t.Fatal(err)
-			}
-			meta := logger.result
-			if nmapCalls != 1 || apiCalls != 1 || logger.scribeCalls != 1 ||
-				meta["completed"] != 1 || meta["tasks"] != 1 || meta["targets"] != 1 || meta["records"] != 0 {
-				t.Fatalf("Nmap=%d inventory=%d Scribe=%d summary=%v", nmapCalls, apiCalls, logger.scribeCalls, meta)
-			}
-			observations := map[string]any{}
-			assessment := map[string]any{"verdict": "unknown", "outcome": "observed", "observations": observations}
-			want := map[string]any{"schema_version": int64(1), "assessment": assessment}
-			if fixture.country == "" {
-				assessment["outcome"] = "inconclusive"
-				want["reason"] = map[string]any{"status": "unknown", "code": "missing_measurement"}
-			} else {
-				observations["country_iso_code"] = fixture.country
-			}
-			if got := meta["host_observations"]; !reflect.DeepEqual(got, map[string]any{id: want}) {
-				t.Fatalf("host observations = %v, want %v", got, want)
+			want := observationFixtureData(int64(1), "observed", map[string]any{"listed_in_consensus": fixture.listed})
+			want["assessment"].(map[string]any)["source"] = "operator_tor_consensus_snapshot"
+			if !reflect.DeepEqual(outputs, map[string]any{id: want}) {
+				t.Fatalf("Tor observations = %#v, want %#v", outputs, want)
 			}
 		})
 	}
@@ -577,6 +741,35 @@ func runCountryObservationProfile(t *testing.T, root string) {
 func runScanObservationProfile(t *testing.T, root string, runtime *scribeRuntime) {
 	t.Helper()
 	const firstIP, secondIP = "192.0.2.80", "192.0.2.81"
+	const xmlModule = "targets-xml"
+	const reportSubject, otherSubject = "report-subject", "other-subject"
+	const reportIPv4, reportIPv6, reportHostname = "198.51.100.44", "2001:db8::99", "saved-report.example"
+	const report = `<?xml version="1.0"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap">
+  <host><status state="up"/>
+    <address addr="` + reportIPv4 + `" addrtype="ipv4"/>
+    <address addr="` + reportIPv4 + `" addrtype="ipv4"/>
+    <address addr="` + reportIPv6 + `" addrtype="ipv6"/>
+    <hostnames><hostname name="` + reportHostname + `"/></hostnames>
+  </host>
+  <host><status state="down"/><address addr="198.51.100.45" addrtype="ipv4"/></host>
+</nmaprun>
+`
+	reportPath := writeObservationFixture(t, "private-report.xml", report)
+	zeroPath := writeObservationFixture(t, "empty-report.xml", "<nmaprun/>")
+	missingPath := filepath.Join(t.TempDir(), "missing-report.xml")
+	startXML := func(path, subject string) *scribeRuntime {
+		return startObservationRuntime(t, root, map[string]string{
+			"SIRIUS_NMAP_XML_FILE": path, "SIRIUS_NMAP_XML_SUBJECT": subject,
+		})
+	}
+	globalXML := startXML(reportPath, "")
+	scopedXML := startXML(reportPath, reportSubject)
+	zeroXML := startXML(zeroPath, "")
+	missingXML := startXML(missingPath, "")
+	unconfiguredXML := startXML("", "")
+	assertOfflineModule(t, globalXML, xmlModule, "scan", "xml_address_counts")
 	const mac = "02:12:34:56:78:9A"
 	const macXML = `<address addr="` + mac + `" addrtype="mac"/>`
 	const tcp443 = `<port protocol="tcp" portid="443"><state state="open"/></port>`
@@ -615,30 +808,66 @@ func runScanObservationProfile(t *testing.T, root string, runtime *scribeRuntime
 	defer cancel()
 	kv := &fakeKVStore{data: map[string]string{}}
 	updater := &ScanUpdater{kvStore: kv, keyed: true}
-	seedTestTemplate(t, kv, Template{
-		ID: "scan-observation-profile", Type: CustomTemplate,
-		EnabledScripts: []string{"scribe:reverse-index", "scribe:duplicates"},
-		ScanOptions:    TemplateOptions{ScanTypes: []string{"vulnerability"}, PortRange: portRange},
-	})
+	measuredModules := []string{"scribe:reverse-index", "scribe:duplicates"}
+	xmlModules := []string{"scribe:" + xmlModule}
 	missing := map[string]any{"coverage_complete": false}
+	measured := func(outcome string, index, groups map[string]any) map[string]any {
+		return map[string]any{
+			"reverse-index": observationFixtureData(float64(1), outcome, index),
+			"duplicates":    observationFixtureData(float64(1), outcome, groups),
+		}
+	}
+	xmlCounts := func(complete bool, ipv4, ipv6 float64) map[string]any {
+		observations := map[string]any{"report_complete": complete, "source": "saved_nmap_xml"}
+		outcome := "inconclusive"
+		if complete {
+			outcome = "observed"
+			observations["ipv4"] = ipv4
+			observations["ipv6"] = ipv6
+		}
+		return map[string]any{xmlModule: observationFixtureData(float64(1), outcome, observations)}
+	}
+	firstComplete := xml(firstIP, macXML, tcp443+udp53+namedRange)
+	secondComplete := xml(secondIP, macXML, tcp443+udp53)
 	for _, fixture := range []struct {
-		name, firstXML, secondXML string
-		index, groups             map[string]any
-		outcome                   string
+		name, firstXML, secondXML, subject string
+		runtime                            *scribeRuntime
+		modules                            []string
+		want                               map[string]any
 	}{
-		{"complete", xml(firstIP, macXML, tcp443+udp53+namedRange), xml(secondIP, macXML, tcp443+udp53),
-			index(true, 2), groups(2, true, 1, 2), "observed"},
-		{"partial", xml(firstIP, macXML, tcp443+udp53+namedRange), xml(secondIP, "", tcp443+unnamed),
-			index(false, 1), groups(1, false, 0, 0), "observed"},
-		{"missing", xml(firstIP, "", ""), xml(secondIP, "", ""),
-			missing, missing, "inconclusive"},
+		{"complete", firstComplete, secondComplete, "", runtime, measuredModules, measured("observed", index(true, 2), groups(2, true, 1, 2))},
+		{"partial", firstComplete, xml(secondIP, "", tcp443+unnamed), "", runtime, measuredModules, measured("observed", index(false, 1), groups(1, false, 0, 0))},
+		{"missing", xml(firstIP, "", ""), xml(secondIP, "", ""), "", runtime, measuredModules, measured("inconclusive", missing, missing)},
+		{"xml_global_duplicates", firstComplete, secondComplete, "", globalXML, xmlModules, xmlCounts(true, 2, 1)},
+		{"xml_scoped_match", firstComplete, secondComplete, reportSubject, scopedXML, xmlModules, xmlCounts(true, 2, 1)},
+		{"xml_scoped_mismatch", firstComplete, secondComplete, otherSubject, scopedXML, xmlModules, xmlCounts(false, 0, 0)},
+		{"xml_scoped_report_with_global_job", firstComplete, secondComplete, "", scopedXML, xmlModules, xmlCounts(false, 0, 0)},
+		{"xml_global_report_with_scoped_job", firstComplete, secondComplete, reportSubject, globalXML, xmlModules, xmlCounts(false, 0, 0)},
+		{"xml_zero", firstComplete, secondComplete, "", zeroXML, xmlModules, xmlCounts(true, 0, 0)},
+		{"xml_file_missing", firstComplete, secondComplete, "", missingXML, xmlModules, xmlCounts(false, 0, 0)},
+		{"xml_unconfigured", firstComplete, secondComplete, "", unconfiguredXML, xmlModules, xmlCounts(false, 0, 0)},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
+			template := Template{
+				ID: "scan-observation-profile", Type: CustomTemplate,
+				EnabledScripts: fixture.modules,
+				ScanOptions:    TemplateOptions{ScanTypes: []string{"vulnerability"}, PortRange: portRange},
+			}
+			seedTestTemplate(t, kv, template)
+			plan := admit(t, template, fixture.runtime)
+			wantIDs := make([]string, 0, len(fixture.modules))
+			for _, id := range fixture.modules {
+				wantIDs = append(wantIDs, strings.TrimPrefix(id, "scribe:"))
+			}
+			if !slices.Equal(plan.scribeSelection, wantIDs) || len(plan.droppedScribe) != 0 || len(plan.scriptSelection) != 0 {
+				t.Fatalf("admission: selected=%v dropped=%v NSE=%v", plan.scribeSelection, plan.droppedScribe, plan.scriptSelection)
+			}
 			logger := &observationFixtureLogger{}
 			apiCalls := map[string]int{}
 			manager := &ScanManager{
 				ctx: ctx, kvStore: kv, templateManager: NewTemplateManager(kv),
-				logger: logger, scribe: runtime, apiBaseURL: "http://fixture.invalid",
+				logger: logger, scribe: fixture.runtime, apiBaseURL: "http://fixture.invalid",
+				scopedIngestURL: "https://fixture.invalid/trusted",
 				apiHTTPClient: &http.Client{Transport: inventoryRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 					var submission SourcedHostRequest
 					if err := json.NewDecoder(req.Body).Decode(&submission); err != nil {
@@ -649,6 +878,12 @@ func runScanObservationProfile(t *testing.T, root string, runtime *scribeRuntime
 					}
 					ip := submission.Host.IP
 					apiCalls[ip]++
+					if subject := req.Header.Get("X-Sirius-Resource-Subject"); subject != fixture.subject {
+						t.Errorf("ingest subject = %q, want %q", subject, fixture.subject)
+					}
+					if fixture.subject != "" {
+						return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Request: req}, nil
+					}
 					body := fmt.Sprintf(`{"message":"Host added successfully with source attribution","host_ip":%q,"source":"nmap"}`, ip)
 					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 				})},
@@ -676,30 +911,31 @@ func runScanObservationProfile(t *testing.T, root string, runtime *scribeRuntime
 			}
 			t.Cleanup(func() { nmapScanWithConfig = previous })
 			manager.workerPool = NewWorkerPool(1, manager)
-			message := ScanMessage{
-				ID: fixture.name, StateMode: "keyed", Priority: 1,
-				Options: ScanOptions{TemplateID: "scan-observation-profile"},
-				Targets: []Target{{Value: firstIP, Type: SingleIP}, {Value: secondIP, Type: SingleIP}},
+			job := message.ScanJob{
+				ScanID: fixture.name, StateMode: "keyed", Priority: 1,
+				Options: message.ScanOptions{TemplateID: template.ID},
+				Targets: []message.ScanTarget{{Value: firstIP, Type: string(SingleIP)}, {Value: secondIP, Type: string(SingleIP)}},
 			}
-			raw, err := json.Marshal(message)
-			if err != nil {
-				t.Fatal(err)
-			}
+			raw := envelopeTestData(t, message.ScanRequested, job, fixture.subject)
 			manager.handleMessage(string(raw))
-			before, _ := readKeyedTestScan(t, kv, message.ID)
+			before, _ := readKeyedTestScan(t, kv, job.ScanID)
 			network := before.SubScans["network"]
 			if network.Status != "running" || network.Progress.Total != 2 || network.Progress.Completed != 0 ||
 				strings.Contains(string(network.Metadata), `"scribe_observations":`) ||
-				!slices.Equal(logger.starts, []string{message.ID}) {
+				!slices.Equal(logger.starts, []string{job.ScanID}) {
 				t.Fatalf("unexpected network subscan start: %+v, starts=%v", network, logger.starts)
 			}
 			manager.workerPool.Start(ctx)
 			manager.workerPool.Stop()
-			after, _ := readKeyedTestScan(t, kv, message.ID)
+			after, fields := readKeyedTestScan(t, kv, job.ScanID)
 			network = after.SubScans["network"]
+			scope, _ := fields["resource_scope"].(map[string]any)
+			if subject, _ := scope["owner_subject_id"].(string); subject != fixture.subject {
+				t.Fatalf("persisted scope = %v, want %q", scope, fixture.subject)
+			}
 			if after.Status != "completed" || network.Status != "completed" || after.HostsCompleted != 2 ||
 				network.Progress.Total != 2 || network.Progress.Completed != 2 || len(after.Vulnerabilities) != 0 ||
-				!slices.Equal(logger.completed, []string{message.ID}) {
+				!slices.Equal(logger.completed, []string{job.ScanID}) {
 				t.Fatalf("unexpected scan completion: %+v, completions=%v", after, logger.completed)
 			}
 			wantCalls := map[string]int{firstIP: 1, secondIP: 1}
@@ -713,7 +949,8 @@ func runScanObservationProfile(t *testing.T, root string, runtime *scribeRuntime
 				t.Fatal(err)
 			}
 			payload := strings.ToLower(string(metadata.Observations))
-			for _, identifier := range []string{firstIP, secondIP, strings.ToLower(mac)} {
+			for _, identifier := range []string{firstIP, secondIP, strings.ToLower(mac), reportIPv4, reportIPv6, reportHostname,
+				strings.ToLower(reportPath), filepath.Base(reportPath), reportSubject, otherSubject} {
 				if strings.Contains(payload, identifier) {
 					t.Fatalf("raw identifier %q in observation payload: %s", identifier, payload)
 				}
@@ -722,21 +959,10 @@ func runScanObservationProfile(t *testing.T, root string, runtime *scribeRuntime
 			if err := json.Unmarshal(metadata.Observations, &observations); err != nil {
 				t.Fatalf("invalid scan observation metadata %s: %v", network.Metadata, err)
 			}
-			want := map[string]any{}
-			for id, observations := range map[string]map[string]any{"reverse-index": fixture.index, "duplicates": fixture.groups} {
-				data := map[string]any{
-					"schema_version": float64(1),
-					"assessment":     map[string]any{"verdict": "unknown", "outcome": fixture.outcome, "observations": observations},
-				}
-				if fixture.outcome == "inconclusive" {
-					data["reason"] = map[string]any{"status": "unknown", "code": "missing_measurement"}
-				}
-				want[id] = data
+			if !reflect.DeepEqual(observations, fixture.want) {
+				t.Fatalf("scan observations = %v, want %v", observations, fixture.want)
 			}
-			if !reflect.DeepEqual(observations, want) {
-				t.Fatalf("scan observations = %v, want %v", observations, want)
-			}
-			t.Logf("network started and completed 2/2 hosts with zero records; scan observations=%s", metadata.Observations)
+			t.Logf("admitted=%v network completed 2/2 hosts with zero findings; scan observations=%s", wantIDs, metadata.Observations)
 		})
 	}
 }

@@ -83,12 +83,19 @@ replacing it. An unavailable `country.iso_code` yields an inconclusive
 observation. The lookup runs offline with an unknown verdict and zero findings.
 See the [module notes](tests/ip-geolocation-maxmind/README.md).
 
-Two opt-in modules summarize existing measurements once at the end of the Community network subscan. Results appear under `scribe_observations` in network subscan metadata. Both modules run offline with an `unknown` vulnerability verdict and zero findings.
+[asn-query](asn-query.lua) reports the numeric ASN attributed to the literal target IPv4 or IPv6 address in a local GeoLite2-ASN MMDB v2 file. Set `SIRIUS_GEOIP_ASN_DB` before startup and restart to load a replacement. The value describes the database's attribution. An unavailable database or missing attribution yields an inconclusive observation. See the [module notes](tests/asn-query/README.md).
+
+[tor-consensus-checker](tor-consensus-checker.lua) reports whether the literal target IPv4 address is a primary relay address in a Tor v3 unflavored consensus. Set `SIRIUS_TOR_CONSENSUS_FILE` to a local snapshot whose exact bytes your Tor client authenticated, then start the scanner. A valid snapshot yields a boolean, including `false` for an absent IPv4 address, with source `operator_tor_consensus_snapshot`. Missing or rejected snapshots, times outside `valid-after <= now < valid-until`, and unsupported addresses yield inconclusive results. Restart the scanner to load a replacement. See the [module notes](tests/tor-consensus-checker/README.md).
+
+The following opt-in scan modules publish once at Community network subscan completion under `scribe_observations` in network subscan metadata. They run offline with an `unknown` vulnerability verdict and zero findings.
 
 | Module | Evidence and interpretation |
 | --- | --- |
 | [reverse-index](reverse-index.lua) | Counts distinct measured hosts per named `open` or `open\|filtered` TCP or UDP port, including named compressed Nmap ranges. Incomplete coverage makes the counts lower bounds. |
 | [duplicates](duplicates.lua) | Counts groups sharing a directly measured unicast MAC and the hosts in those groups. Hosts without a usable MAC reduce coverage. Results omit MACs and IPs. Certificate, SSH key and NetBIOS comparisons are outside the module’s scope. |
+| [targets-xml](targets-xml.lua) | Counts IPv4 and IPv6 address row occurrences for up hosts in a saved Nmap XML report. Duplicate rows count separately and a complete empty report yields two zeros. The module adds zero targets. |
+
+For `targets-xml`, set `SIRIUS_NMAP_XML_FILE` to the saved report path before scanner startup. Set `SIRIUS_NMAP_XML_SUBJECT` to the exact resource owner subject ID permitted to receive the counts. An unset or empty subject binds the report to global scans only. A missing, rejected, or differently scoped report yields an inconclusive result with `report_complete` false and omits both counts. The payload identifies its source as `saved_nmap_xml` and omits IPs, names, and file paths. `report_complete` describes parsing of the saved report through EOF. Restart the scanner to load a replacement. See the [module notes](tests/targets-xml/README.md).
 
 The following modules compare existing endpoint facts and send zero requests.
 
@@ -103,7 +110,9 @@ The [native port ledger](porting.csv) covers the 251 NSE originals added in this
 
 ## Community profile verification
 
-From this checkout, run the fixture against a Community app-scanner checkout with host and scan Scribe observations. It admits explicit module selections and runs the endpoint modules against unlabeled loopback HTTP, plaintext TCP and SQL Browser UDP fixtures. It checks the HTTP requests and exact TCP commands. Saved Nmap XML exercises host port membership, paired clocks, SMB2 uptime, SNMP engine boots, and traceroute hops. Synthetic resolver answers exercise the existing target preparation path. Host cases cover missing measurements and valid zeros for DNS address counts, SNMP engine boots, and intermediate hops. The scan-scoped cases schedule two documentation IPs through the network worker, parse saved XML through a mocked Nmap call, and check completion metadata for full, partial, and missing measurements. They verify that the observation payload omits IP and MAC addresses. The fixture checks that these runs create zero vulnerability records. Scan state and inventory submissions use fakes, and the local database socket is intentionally unused.
+From this checkout, run the fixture against a Community app-scanner checkout with host and scan Scribe observations and the startup loaders documented above. It admits explicit module selections and verifies requests against loopback HTTP, plaintext TCP, and SQL Browser UDP fixtures. Saved Nmap XML exercises host port membership, paired clocks, SMB2 uptime, SNMP engine boots, and traceroute hops. Synthetic DNS answers exercise target preparation. Scanner startup cases cover pinned synthetic Country and ASN databases, IPv4 membership and absence in a structurally valid Tor test snapshot, snapshots outside their validity window, and missing inputs.
+
+The scan-scoped cases schedule two documentation IPs through the network worker with a mocked Nmap call. They check completion metadata for full, partial, and missing measurements and verify saved XML counts for duplicates, an empty report, and matching global or subject-scoped jobs. Jobs with different scopes receive no counts. These cases check that the observation payloads omit raw IPs, MACs, names, and paths, and that the runs create zero vulnerability records. Scan state and inventory submissions use fakes, and the local database socket is intentionally unused.
 
 ```sh
 python3 scribe/tests/community/verify_profile.py /path/to/app-scanner
