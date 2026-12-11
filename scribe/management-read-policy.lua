@@ -1,5 +1,5 @@
 -- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
--- scribe: {"match":{"protocols":["tcp"]}}
+-- scribe: {"protocols":["tcp"]}
 
 local allowed_args = {
   endpoint_ip = true,
@@ -1007,9 +1007,9 @@ local function action(target, args)
   end
 
   if #findings == 0 then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
-  return { findings = findings }
+  return { verdict = "vulnerable", findings = findings }
 end
 
 return { api_version = 1, action = action }
