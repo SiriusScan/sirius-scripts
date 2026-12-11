@@ -1107,6 +1107,37 @@
           "tcp"
         ]
       }
+    },
+    "gitlab-release": {
+      "id": "gitlab-release",
+      "path": "scribe/gitlab-release.lua",
+      "sha256": "8f92a3f77957c986d22fdb99060e90966d90422ec912dfa7d210b848b4dd62c7",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "GitLab CE/EE Affected-Release Review",
+      "description": "Evaluates a single endpoint-bound HTTP GET against corroborated upstream GitLab /help or /api/v4/version release declarations across 44 catalog advisories, emitting zero-risk SIRIUS-REVIEW findings while rejecting prereleases, downstream backports, and unattributed responses.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
