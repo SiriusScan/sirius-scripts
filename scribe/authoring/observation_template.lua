@@ -959,9 +959,9 @@ local function validate_tls_chain_options(options)
         error("invalid tls.certificate_chain option '" .. k .. "'")
       end
       clean[k] = v
-    elseif k == "trust_store_id" then
+    elseif k == "trust_store_id" or k == "known_shared_key_record_id" then
       if type(v) ~= "string" or #v < 1 or #v > 64 or not v:match("^[A-Za-z0-9%._:%-%/]+$") then
-        error("invalid tls.certificate_chain option 'trust_store_id'")
+        error("invalid tls.certificate_chain option '" .. k .. "'")
       end
       clean[k] = v
     elseif k == "trust_store_mode" then
@@ -1060,7 +1060,36 @@ local function build_certificate_chain_view(response)
   local chain_truncated = response.chain_truncated == true
   local complete = response.observation_complete == true and valid_certs and #certs > 0 and observed_at ~= nil and not chain_truncated
 
+  local function normalize_issuer_list(raw_list, cap)
+    local out = {}
+    if type(raw_list) ~= "table" then return out end
+    for i = 1, math.min(#raw_list, cap) do
+      local item = raw_list[i]
+      if type(item) == "table" and is_integer(item.chain_position) and is_hex64(item.sha256) and is_hex64(item.spki_sha256) then
+        out[#out + 1] = {
+          chain_position = item.chain_position,
+          sha256 = item.sha256,
+          spki_sha256 = item.spki_sha256,
+        }
+      end
+    end
+    return out
+  end
+
   local raw_trust = type(response.trust) == "table" and response.trust or {}
+  local verified_paths = {}
+  if type(raw_trust.verified_paths) == "table" then
+    for i = 1, math.min(#raw_trust.verified_paths, 8) do
+      local p = raw_trust.verified_paths[i]
+      if type(p) == "table" and is_hex64(p.anchor_sha256) and is_hex64(p.anchor_spki_sha256) then
+        verified_paths[#verified_paths + 1] = {
+          anchor_sha256 = p.anchor_sha256,
+          anchor_spki_sha256 = p.anchor_spki_sha256,
+          issuers = normalize_issuer_list(p.issuers, 16),
+        }
+      end
+    end
+  end
   local trust = {
     store_id = type(raw_trust.store_id) == "string" and sanitize_text(raw_trust.store_id, 64) or "",
     store_available = raw_trust.store_available == true,
@@ -1071,6 +1100,21 @@ local function build_certificate_chain_view(response)
     leaf_is_trust_anchor = raw_trust.leaf_is_trust_anchor == true,
     verified_anchor_sha256 = is_hex64(raw_trust.verified_anchor_sha256) and raw_trust.verified_anchor_sha256 or "",
     verified_anchor_spki_sha256 = is_hex64(raw_trust.verified_anchor_spki_sha256) and raw_trust.verified_anchor_spki_sha256 or "",
+    verified_paths = verified_paths,
+    presented_issuer_path = normalize_issuer_list(raw_trust.presented_issuer_path, 16),
+    presented_path_ambiguous = raw_trust.presented_path_ambiguous == true,
+  }
+
+  local raw_ksk = type(response.known_shared_key) == "table" and response.known_shared_key or {}
+  local known_shared_key = {
+    evaluated = raw_ksk.evaluated == true,
+    matched = raw_ksk.matched == true,
+    status = type(raw_ksk.status) == "string" and sanitize_text(raw_ksk.status, 32) or "no_trusted_records",
+    record_id = type(raw_ksk.record_id) == "string" and sanitize_text(raw_ksk.record_id, 64) or "",
+    provenance_source = type(raw_ksk.provenance_source) == "string" and sanitize_text(raw_ksk.provenance_source, 128) or "",
+    list_revision = type(raw_ksk.list_revision) == "string" and sanitize_text(raw_ksk.list_revision, 64) or "",
+    matched_digest = is_hex64(raw_ksk.matched_digest) and raw_ksk.matched_digest or "",
+    match_target = type(raw_ksk.match_target) == "string" and sanitize_text(raw_ksk.match_target, 32) or "",
   }
 
   local raw_name = type(response.name_check) == "table" and response.name_check or {}
@@ -1139,6 +1183,7 @@ local function build_certificate_chain_view(response)
     chain_order = chain_order,
     extra_certs = extra_certs,
     constraints = constraints,
+    known_shared_key = known_shared_key,
     ocsp = ocsp,
     certificate_count = function() return #certs end,
     leaf = function() return certs[1] end,

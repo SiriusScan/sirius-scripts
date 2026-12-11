@@ -723,8 +723,9 @@ local bad_view = build_certificate_chain_view({ observation_complete = true, obs
 assert(bad_view.ok and not bad_view.complete and bad_view.leaf() == nil)
 local ok_bad_opt = pcall(validate_tls_chain_options, { certificate = {} })
 assert(not ok_bad_opt)
-local ok_good_opt, cleaned = pcall(validate_tls_chain_options, { trust_store_mode = "none", sni = "fixture.example.test" })
-assert(ok_good_opt and cleaned.trust_store_mode == "none" and cleaned.sni == "fixture.example.test")
+local ok_good_opt, cleaned = pcall(validate_tls_chain_options, { trust_store_mode = "none", sni = "fixture.example.test", known_shared_key_record_id = "vendor-rec-1" })
+assert(ok_good_opt and cleaned.trust_store_mode == "none" and cleaned.sni == "fixture.example.test" and cleaned.known_shared_key_record_id == "vendor-rec-1")
+assert(cert_view.known_shared_key.evaluated == false and cert_view.known_shared_key.status == "no_trusted_records")
 """
             cert_view_fixture = write_fixture("cert-chain-view.lua", cert_view_assertions + fact_spec)
             rc, recs, _ = run_scribe(scribe_cli, ["--script", str(cert_view_fixture), "--dialect", "sirius",

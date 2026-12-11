@@ -77,10 +77,10 @@ For TLS certificate-chain checks declaring `tls.certificate_chain`,
 handshake to the selected TCP endpoint and returns a read-only view of the
 presented chain (`view.leaf()`, `view.certificate(i)`, `view.certificate_count()`,
 `view.observed_at_unix`, `view.trust`, `view.name_check`, `view.chain_order`,
-`view.extra_certs`, `view.constraints`, `view.ocsp`). `options` accepts only
+`view.extra_certs`, `view.constraints`, `view.known_shared_key`, `view.ocsp`). `options` accepts only
 explicit policy/trust configuration (`sni`, `expected_name`, `trust_store_id`,
-`trust_store_mode`, `trust_anchors_pem`); observed certificate facts can never
-be injected through arguments.
+`trust_store_mode`, `trust_anchors_pem`, `known_shared_key_record_id`); observed certificate facts and
+untrusted shared-key provenance labels can never be injected through arguments.
 
 Return `identity` with observed signals, `assessment` with an explicit verdict,
 outcome and confidence, and `reason` when evidence is inconclusive. Output

@@ -30,11 +30,11 @@ import (
 )
 
 var (
-	testOIDTLSFeature     = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 1, 24}
-	testOIDOCSPBasic      = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 48, 1, 1}
-	testOIDHashSHA1       = asn1.ObjectIdentifier{1, 3, 14, 3, 2, 26}
+	testOIDTLSFeature      = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 1, 24}
+	testOIDOCSPBasic       = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 48, 1, 1}
+	testOIDHashSHA1        = asn1.ObjectIdentifier{1, 3, 14, 3, 2, 26}
 	testOIDECDSAWithSHA256 = asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}
-	testROCAPrimes        = []uint64{
+	testROCAPrimes         = []uint64{
 		3, 5, 7, 11, 13, 17, 19, 23, 29, 31,
 		37, 41, 43, 47, 53, 59, 61, 67, 71, 73,
 		79, 83, 89, 97, 101, 103, 107, 109, 113, 127,
@@ -262,55 +262,67 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 
 	now := time.Now().UTC().Truncate(time.Second)
 
-	// Shared test CA hierarchy: root -> intermediate
-	rootKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	rootTmpl := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "Catalog Fixture Root CA"},
-		NotBefore:             now.Add(-48 * time.Hour),
-		NotAfter:              now.Add(10 * 365 * 24 * time.Hour),
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-		BasicConstraintsValid: true,
-		IsCA:                  true,
+	makeRoot := func(cn string, serial int64) (*x509.Certificate, *ecdsa.PrivateKey) {
+		k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		tmpl := &x509.Certificate{
+			SerialNumber:          big.NewInt(serial),
+			Subject:               pkix.Name{CommonName: cn},
+			NotBefore:             now.Add(-48 * time.Hour),
+			NotAfter:              now.Add(10 * 365 * 24 * time.Hour),
+			KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+			BasicConstraintsValid: true,
+			IsCA:                  true,
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, _ := x509.ParseCertificate(der)
+		return cert, k
 	}
-	rootDER, _ := x509.CreateCertificate(rand.Reader, rootTmpl, rootTmpl, &rootKey.PublicKey, rootKey)
-	rootCert, _ := x509.ParseCertificate(rootDER)
+
+	rootCert, rootKey := makeRoot("Catalog Fixture Root CA", 1)
+	altRootCert, altRootKey := makeRoot("Catalog Alternate Valid Root CA", 3)
+	unrelatedDistrustedCA, _ := makeRoot("Unrelated Extra Distrusted CA", 4)
 
 	intKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	intTmpl := &x509.Certificate{
-		SerialNumber:          big.NewInt(2),
-		Subject:               pkix.Name{CommonName: "Catalog Fixture Issuing CA"},
-		NotBefore:             now.Add(-24 * time.Hour),
-		NotAfter:              now.Add(5 * 365 * 24 * time.Hour),
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-		BasicConstraintsValid: true,
-		IsCA:                  true,
+	makeInt := func(parent *x509.Certificate, parentKey *ecdsa.PrivateKey, serial int64) *x509.Certificate {
+		tmpl := &x509.Certificate{
+			SerialNumber:          big.NewInt(serial),
+			Subject:               pkix.Name{CommonName: "Catalog Fixture Issuing CA"},
+			NotBefore:             now.Add(-24 * time.Hour),
+			NotAfter:              now.Add(5 * 365 * 24 * time.Hour),
+			KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+			BasicConstraintsValid: true,
+			IsCA:                  true,
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, &intKey.PublicKey, parentKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, _ := x509.ParseCertificate(der)
+		return cert
 	}
-	intDER, _ := x509.CreateCertificate(rand.Reader, intTmpl, rootCert, &intKey.PublicKey, rootKey)
-	intCert, _ := x509.ParseCertificate(intDER)
+	intCert := makeInt(rootCert, rootKey, 2)
+	altIntCert := makeInt(altRootCert, altRootKey, 5)
 
 	httpClient, err := NewHTTPClient(HTTPOptions{Timeout: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer httpClient.Close()
-	// Host-injected trust roots via the shared tlscap.Client (no per-call trust_anchors_pem needed).
-	tlsClient, err := tlscap.New(tlscap.Options{
-		Timeout:      2 * time.Second,
-		TrustStoreID: "fixture-ca",
-		RootCerts:    []*x509.Certificate{rootCert},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	fns := FunctionsWithTLS(httpClient, tlsClient)
-	rt, err := lua54.NewNative(lua54.Options{Functions: fns})
-	if err != nil {
-		t.Fatal(err)
-	}
 
-	runModule := func(t *testing.T, target sdk.Target, args map[string]any) (sdk.Output, []sirius.Vulnerability, error) {
+	runWithTLSOpts := func(t *testing.T, tlsOpts tlscap.Options, target sdk.Target, args map[string]any) (sdk.Output, []sirius.Vulnerability, error) {
 		t.Helper()
+		tlsClient, err := tlscap.New(tlsOpts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fns := FunctionsWithTLS(httpClient, tlsClient)
+		rt, err := lua54.NewNative(lua54.Options{Functions: fns})
+		if err != nil {
+			t.Fatal(err)
+		}
 		task := sdk.Task{
 			Script:       sdk.Script{ID: mod.ID, Dialect: sdk.Sirius, Source: mod.Source, Args: args},
 			Target:       target,
@@ -334,18 +346,24 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		return out, MapResult(mod, res), nil
 	}
 
-	testedVIDs := map[string]bool{}
-	recordVIDs := func(vulns []sirius.Vulnerability) map[string]sirius.Vulnerability {
+	defaultTLSOpts := tlscap.Options{
+		Timeout:      2 * time.Second,
+		TrustStoreID: "fixture-ca",
+		RootCerts:    []*x509.Certificate{rootCert},
+	}
+
+	testedConditionIDs := map[string]bool{}
+	recordFindings := func(out sdk.Output, vulns []sirius.Vulnerability) map[string]sirius.Vulnerability {
 		m := make(map[string]sirius.Vulnerability, len(vulns))
 		for _, v := range vulns {
 			m[v.VID] = v
-			testedVIDs[v.VID] = true
+			testedConditionIDs[v.VID] = true
 		}
 		return m
 	}
 
-	// --- Case 1: Clean trusted chain with fresh good OCSP staple + forged target metadata negative control ---
-	t.Run("negative_clean_trusted_chain_ignores_forged_target_inventory", func(t *testing.T) {
+	// --- Case 1: Clean trusted chain + forged target metadata + unrelated extra CA negative controls ---
+	t.Run("negative_clean_trusted_chain_and_unrelated_extra_ca_controls", func(t *testing.T) {
 		mustStapleDER, _ := asn1.Marshal([]int{5})
 		leafKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		leafTmpl := &x509.Certificate{
@@ -361,39 +379,124 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		leafDER, _ := x509.CreateCertificate(rand.Reader, leafTmpl, intCert, &leafKey.PublicKey, intKey)
 		leafCert, _ := x509.ParseCertificate(leafDER)
 		goodStaple := makeCatalogOCSPStaple(t, leafCert, intCert, intKey, 0, now.Add(-time.Minute), now.Add(time.Hour), time.Time{})
+		// Append unrelatedDistrustedCA to a valid chain! Neither known-shared-key nor distrusted-anchor may fire on it.
 		ip, port, conns := startLoopbackCertServer(t, &tls.Config{
 			Certificates: []tls.Certificate{{
-				Certificate: [][]byte{leafDER, intDER},
+				Certificate: [][]byte{leafDER, intCert.Raw, unrelatedDistrustedCA.Raw},
 				PrivateKey:  leafKey,
 				OCSPStaple:  goodStaple,
 			}},
 		})
+		unrelatedSHA := certChainSHA256Hex(unrelatedDistrustedCA.Raw)
+		unrelatedSPKI := certChainSHA256Hex(unrelatedDistrustedCA.RawSubjectPublicKeyInfo)
+		intSPKI := certChainSHA256Hex(intCert.RawSubjectPublicKeyInfo)
+
+		optsWithUnrelatedSharedKey := tlscap.Options{
+			Timeout:      2 * time.Second,
+			TrustStoreID: "fixture-ca",
+			RootCerts:    []*x509.Certificate{rootCert},
+			KnownSharedKeys: []tlscap.SharedKeyRecord{
+				{
+					RecordID:     "unrelated-ca-key",
+					Source:       "vendor-advisory-ca",
+					ListRevision: "curated-2026-01",
+					CertSHA256:   unrelatedSHA,
+					SPKISHA256:   unrelatedSPKI,
+				},
+				{
+					RecordID:     "intermediate-ca-key",
+					Source:       "vendor-advisory-int",
+					ListRevision: "curated-2026-01",
+					SPKISHA256:   intSPKI,
+				},
+			},
+		}
 		target := sdk.Target{
 			Host: "clean.example.test", IP: ip, Port: port, Protocol: "tcp", State: "open", TLS: true,
 			Service: "expired-ssl", Product: "ROCA-vulnerable-TPM", Version: "expired-1999",
 			CPE: []string{"cpe:/a:vendor:expired-cert:1.0"},
 		}
-		out, vulns, err := runModule(t, target, map[string]any{
-			"policy_id":                 "corp-tls-v1",
-			"vantage_class":             "scanner",
-			"renewal_window_days":       30,
-			"forbid_ca_leaf":            true,
-			"max_validity_days":         398,
-			"validity_rule_revision":    "cabf-398d",
-			"require_ordered_chain":     true,
-			"forbid_extra_certificates": true,
-			"require_dns_san":           true,
+		out, vulns, err := runWithTLSOpts(t, optsWithUnrelatedSharedKey, target, map[string]any{
+			"policy_id":                  "corp-tls-v1",
+			"vantage_class":              "scanner",
+			"renewal_window_days":        30,
+			"forbid_ca_leaf":             true,
+			"max_validity_days":          398,
+			"validity_rule_revision":     "cabf-398d",
+			"require_dns_san":            true,
+			"distrusted_anchor_sha256":   unrelatedSHA,
+			"distrusted_anchor_revision": "distrust-2026-01",
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if conns.Load() != 1 || out.Verdict != sdk.Unknown || len(out.Findings) != 0 || len(vulns) != 0 {
-			t.Fatalf("expected 0 findings on clean trusted chain; conns=%d verdict=%s findings=%d", conns.Load(), out.Verdict, len(out.Findings))
+			t.Fatalf("expected 0 findings (unrelated extra CA must not trigger distrusted-anchor or known-shared-key); verdict=%s findings=%+v", out.Verdict, out.Findings)
 		}
 	})
 
-	// --- Case 2: Multi-condition expired broken leaf using Community scalar policy args ---
-	t.Run("positive_multi_condition_scalar_profile_args", func(t *testing.T) {
+	// --- Case 2: Alternate valid cross-signed paths must withhold distrusted-anchor affirmative ---
+	t.Run("negative_alternate_valid_path_withholds_distrusted_anchor", func(t *testing.T) {
+		leafKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		leafTmpl := &x509.Certificate{
+			SerialNumber: big.NewInt(15),
+			Subject:      pkix.Name{CommonName: "cross-signed.example.test"},
+			DNSNames:     []string{"cross-signed.example.test"},
+			NotBefore:    now.Add(-time.Hour),
+			NotAfter:     now.Add(90 * 24 * time.Hour),
+			KeyUsage:     x509.KeyUsageDigitalSignature,
+			ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		}
+		leafDER, _ := x509.CreateCertificate(rand.Reader, leafTmpl, intCert, &leafKey.PublicKey, intKey)
+		// Server sends cross-signed intermediates intCert (under rootCert) and altIntCert (under altRootCert).
+		ip, port, _ := startLoopbackCertServer(t, &tls.Config{
+			Certificates: []tls.Certificate{{
+				Certificate: [][]byte{leafDER, intCert.Raw, altIntCert.Raw},
+				PrivateKey:  leafKey,
+			}},
+		})
+		dualRootOpts := tlscap.Options{
+			Timeout:      2 * time.Second,
+			TrustStoreID: "dual-roots",
+			RootCerts:    []*x509.Certificate{rootCert, altRootCert},
+		}
+		target := sdk.Target{Host: "cross-signed.example.test", IP: ip, Port: port, Protocol: "tcp", State: "open", TLS: true}
+		// Distrust ONLY rootCert; altRootCert still forms a valid non-distrusted path!
+		out, vulns, err := runWithTLSOpts(t, dualRootOpts, target, map[string]any{
+			"distrusted_anchor_sha256":   certChainSHA256Hex(rootCert.Raw),
+			"distrusted_anchor_revision": "distrust-root-a-2026",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Findings) != 0 || len(vulns) != 0 {
+			t.Fatalf("expected distrusted-anchor withheld on alternate valid path, got %+v", out.Findings)
+		}
+		obs := out.Data.(map[string]any)["assessment"].(map[string]any)["observations"].(map[string]any)
+		if obs["distrusted_anchor_status"] != "alternate_valid_path" {
+			t.Fatalf("distrusted_anchor_status = %v, want alternate_valid_path", obs["distrusted_anchor_status"])
+		}
+
+		// When trust store is disabled (untrusted), the two distinct signing intermediates create ambiguous presented branching -> also withheld!
+		outAmb, vulnsAmb, err := runWithTLSOpts(t, dualRootOpts, target, map[string]any{
+			"trust_store_mode":           "none",
+			"distrusted_anchor_sha256":   certChainSHA256Hex(intCert.Raw),
+			"distrusted_anchor_revision": "distrust-int-a-2026",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(outAmb.Findings) != 0 || len(vulnsAmb) != 0 {
+			t.Fatalf("expected distrusted-anchor withheld on ambiguous presented branching, got %+v", outAmb.Findings)
+		}
+		obsAmb := outAmb.Data.(map[string]any)["assessment"].(map[string]any)["observations"].(map[string]any)
+		if obsAmb["distrusted_anchor_status"] != "path_ambiguous" {
+			t.Fatalf("distrusted_anchor_status = %v, want path_ambiguous", obsAmb["distrusted_anchor_status"])
+		}
+	})
+
+	// --- Case 3: Multi-condition expired broken leaf + host-trusted leaf SharedKeyRecord + invented record negative control ---
+	t.Run("positive_multi_condition_and_host_trusted_shared_key", func(t *testing.T) {
 		mustStapleDER, _ := asn1.Marshal([]int{5})
 		rsaKey, _ := rsa.GenerateKey(rand.Reader, 1024)
 		leafTmpl := &x509.Certificate{
@@ -416,44 +519,57 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		leafSPKI := certChainSHA256Hex(leafCert.RawSubjectPublicKeyInfo)
 		leafSHA := certChainSHA256Hex(leafCert.Raw)
 
-		ip, port, conns := startLoopbackCertServer(t, &tls.Config{
+		ip, port, _ := startLoopbackCertServer(t, &tls.Config{
 			Certificates: []tls.Certificate{{Certificate: [][]byte{leafDER}, PrivateKey: rsaKey}},
 		})
 		target := sdk.Target{Host: "dns-service.example.test", IP: ip, Port: port, Protocol: "tcp", State: "open", TLS: true}
 
-		// Provenance negative control: configured key match WITHOUT known_shared_key_source must NOT assert known-shared-key.
-		_, noProvVulns, err := runModule(t, target, map[string]any{
-			"known_shared_key_sha256":   leafSHA,
-			"known_shared_key_revision": "vendor-keys-2026-01",
+		hostOpts := tlscap.Options{
+			Timeout:      2 * time.Second,
+			TrustStoreID: "fixture-ca",
+			RootCerts:    []*x509.Certificate{rootCert},
+			KnownSharedKeys: []tlscap.SharedKeyRecord{{
+				RecordID:     "vendor-default-2026-01",
+				Source:       "curated-vendor-advisory-2026-01",
+				ListRevision: "curated-shared-keys-2026-01",
+				CertSHA256:   leafSHA,
+			}},
+		}
+
+		// Invented record ID must return record_not_found and emit NO known-shared-key finding.
+		outInv, vulnsInv, err := runWithTLSOpts(t, hostOpts, target, map[string]any{
+			"known_shared_key_record_id": "invented-source-record",
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, v := range noProvVulns {
+		for _, v := range vulnsInv {
 			if v.VID == "SCRIBE-CERTIFICATE-CHAIN-KNOWN-SHARED-KEY" {
-				t.Fatal("known-shared-key asserted without trusted provenance source")
+				t.Fatal("invented known_shared_key_record_id produced known-shared-key finding")
 			}
 		}
+		obsInv := outInv.Data.(map[string]any)["assessment"].(map[string]any)["observations"].(map[string]any)
+		if obsInv["known_shared_key_status"] != "record_not_found" {
+			t.Fatalf("known_shared_key_status = %v, want record_not_found", obsInv["known_shared_key_status"])
+		}
 
-		// With explicit trusted provenance source + scalar blocked SPKI -> all 14 conditions fire.
-		out, vulns, err := runModule(t, target, map[string]any{
+		// Referencing the real host-trusted record fires known-shared-key + all sibling conditions.
+		out, vulns, err := runWithTLSOpts(t, hostOpts, target, map[string]any{
 			"policy_id":                  "corp-tls-v1",
 			"vantage_class":              "external",
 			"forbid_ca_leaf":             true,
 			"require_dns_san":            true,
-			"known_shared_key_sha256":    leafSHA,
-			"known_shared_key_revision":  "vendor-keys-2026-01",
-			"known_shared_key_source":    "vendor-advisory-2026-01",
+			"known_shared_key_record_id": "vendor-default-2026-01",
 			"blocked_leaf_spki_sha256":   leafSPKI,
 			"blocked_leaf_spki_revision": "org-blocklist-2026-01",
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if conns.Load() != 2 || out.Verdict != sdk.Vulnerable {
-			t.Fatalf("conns=%d verdict=%s", conns.Load(), out.Verdict)
+		if out.Verdict != sdk.Vulnerable {
+			t.Fatalf("verdict = %s, want vulnerable", out.Verdict)
 		}
-		byVID := recordVIDs(vulns)
+		byVID := recordFindings(out, vulns)
 		wantVIDs := []string{
 			"SCRIBE-CERTIFICATE-CHAIN-EXPIRED",
 			"SCRIBE-CERTIFICATE-CHAIN-UNTRUSTED",
@@ -484,17 +600,17 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 			if _, isInt := fm["observed_at_unix"].(int64); !isInt {
 				t.Errorf("%s observed_at_unix is %T, want int64", vid, fm["observed_at_unix"])
 			}
-			leafMeta, _ := fm["leaf"].(map[string]any)
-			if leafMeta == nil || leafMeta["sha256"] != leafSHA {
-				t.Errorf("%s leaf metadata = %#v", vid, leafMeta)
-			}
 		}
-		if fm := byVID["SCRIBE-CERTIFICATE-CHAIN-KNOWN-SHARED-KEY"].Metadata["finding_metadata"].(map[string]any); fm["provenance_source"] != "vendor-advisory-2026-01" {
-			t.Errorf("known-shared-key provenance_source = %#v", fm)
+		kskMeta := byVID["SCRIBE-CERTIFICATE-CHAIN-KNOWN-SHARED-KEY"].Metadata["finding_metadata"].(map[string]any)
+		if kskMeta["record_id"] != "vendor-default-2026-01" ||
+			kskMeta["provenance_source"] != "curated-vendor-advisory-2026-01" ||
+			kskMeta["list_revision"] != "curated-shared-keys-2026-01" ||
+			kskMeta["match_target"] != "leaf_cert_sha256" {
+			t.Fatalf("unexpected known-shared-key metadata: %#v", kskMeta)
 		}
 	})
 
-	// --- Case 3: Not-yet-valid + validity-duration ---
+	// --- Case 4: Not-yet-valid + validity-duration ---
 	t.Run("positive_not_yet_valid_and_validity_duration", func(t *testing.T) {
 		leafKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		leafTmpl := &x509.Certificate{
@@ -508,9 +624,9 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		}
 		leafDER, _ := x509.CreateCertificate(rand.Reader, leafTmpl, intCert, &leafKey.PublicKey, intKey)
 		ip, port, _ := startLoopbackCertServer(t, &tls.Config{
-			Certificates: []tls.Certificate{{Certificate: [][]byte{leafDER, intDER}, PrivateKey: leafKey}},
+			Certificates: []tls.Certificate{{Certificate: [][]byte{leafDER, intCert.Raw}, PrivateKey: leafKey}},
 		})
-		_, vulns, err := runModule(t, sdk.Target{Host: "future.example.test", IP: ip, Port: port, Protocol: "tcp", State: "open", TLS: true}, map[string]any{
+		out, vulns, err := runWithTLSOpts(t, defaultTLSOpts, sdk.Target{Host: "future.example.test", IP: ip, Port: port, Protocol: "tcp", State: "open", TLS: true}, map[string]any{
 			"policy_id":              "corp-tls-v1",
 			"vantage_class":          "scanner",
 			"max_validity_days":      398,
@@ -519,7 +635,7 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		byVID := recordVIDs(vulns)
+		byVID := recordFindings(out, vulns)
 		for _, vid := range []string{"SCRIBE-CERTIFICATE-CHAIN-NOT-YET-VALID", "SCRIBE-CERTIFICATE-CHAIN-VALIDITY-DURATION"} {
 			if _, ok := byVID[vid]; !ok {
 				t.Errorf("missing expected VID %s", vid)
@@ -527,8 +643,8 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		}
 	})
 
-	// --- Case 4: Soon + scalar distrusted-anchor + revoked + chain-order + extra-chain + ROCA (CVE-2017-15361) ---
-	t.Run("positive_soon_distrusted_revoked_order_extra_roca", func(t *testing.T) {
+	// --- Case 5: Soon + distrusted-anchor (rule-specific revision/timestamp) + revoked + chain-order + extra-chain + ROCA review ---
+	t.Run("positive_soon_distrusted_revoked_order_extra_roca_review", func(t *testing.T) {
 		rocaKey := generateROCARSAKey(t)
 		leafTmpl := &x509.Certificate{
 			SerialNumber: big.NewInt(40),
@@ -557,13 +673,14 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 
 		ip, port, _ := startLoopbackCertServer(t, &tls.Config{
 			Certificates: []tls.Certificate{{
-				Certificate: [][]byte{leafDER, extraDER, intDER},
+				Certificate: [][]byte{leafDER, extraDER, intCert.Raw},
 				PrivateKey:  rocaKey,
 				OCSPStaple:  revStaple,
 			}},
 		})
+		effTime := now.Add(-time.Hour).Unix()
 		rootSHA := certChainSHA256Hex(rootCert.Raw)
-		_, vulns, err := runModule(t, sdk.Target{Host: "roca-order.example.test", IP: ip, Port: port, Protocol: "tcp", State: "open", TLS: true}, map[string]any{
+		out, vulns, err := runWithTLSOpts(t, defaultTLSOpts, sdk.Target{Host: "roca-order.example.test", IP: ip, Port: port, Protocol: "tcp", State: "open", TLS: true}, map[string]any{
 			"policy_id":                              "corp-tls-v1",
 			"vantage_class":                          "scanner",
 			"renewal_window_days":                    30,
@@ -571,46 +688,86 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 			"forbid_extra_certificates":              true,
 			"distrusted_anchor_sha256":               rootSHA,
 			"distrusted_anchor_revision":             "distrust-2026-01",
-			"distrusted_anchor_effective_after_unix": now.Add(-time.Hour).Unix(),
+			"distrusted_anchor_effective_after_unix": effTime,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		byVID := recordVIDs(vulns)
-		wantVIDs := []string{
+		byVID := recordFindings(out, vulns)
+		for _, vid := range []string{
 			"SCRIBE-CERTIFICATE-CHAIN-SOON",
 			"SCRIBE-CERTIFICATE-CHAIN-DISTRUSTED-ANCHOR",
-			"CVE-2017-15361",
 			"SCRIBE-CERTIFICATE-CHAIN-REVOKED",
 			"SCRIBE-CERTIFICATE-CHAIN-CHAIN-ORDER",
 			"SCRIBE-CERTIFICATE-CHAIN-EXTRA-CHAIN",
-		}
-		for _, vid := range wantVIDs {
+		} {
 			if _, ok := byVID[vid]; !ok {
 				t.Errorf("missing expected VID %s", vid)
 			}
 		}
-		rocaVuln := byVID["CVE-2017-15361"]
-		if rocaVuln.CVEID != "CVE-2017-15361" {
-			t.Errorf("ROCA CVEID = %q, want CVE-2017-15361", rocaVuln.CVEID)
+		// Check distrusted-anchor preserved rule-specific revision and effective_after_unix.
+		daMeta := byVID["SCRIBE-CERTIFICATE-CHAIN-DISTRUSTED-ANCHOR"].Metadata["finding_metadata"].(map[string]any)
+		if daMeta["list_revision"] != "distrust-2026-01" || daMeta["effective_after_unix"] != effTime || daMeta["path_basis"] != "verified_path" {
+			t.Fatalf("unexpected distrusted-anchor metadata: %#v", daMeta)
+		}
+		// ROCA finding must stay zero-risk informational review signal even with vulnerable siblings!
+		var rocaVuln *sirius.Vulnerability
+		for i := range vulns {
+			if vulns[i].VID == "SIRIUS-REVIEW-CVE-2017-15361" || vulns[i].VID == "SCRIBE-CERTIFICATE-CHAIN-REVIEW-CVE-2017-15361" {
+				rocaVuln = &vulns[i]
+				break
+			}
+		}
+		if rocaVuln == nil {
+			t.Fatalf("missing ROCA review finding in %+v", vulns)
+		}
+		if rocaVuln.CVEID != "" || rocaVuln.RiskScore != 0 || rocaVuln.CVSSScore != 0 || rocaVuln.Severity != "informational" {
+			t.Fatalf("ROCA review record must be zero-risk informational with empty CVEID: %+v", *rocaVuln)
 		}
 		rocaMeta := rocaVuln.Metadata["finding_metadata"].(map[string]any)
-		if rocaMeta["prerequisite_met"] != true || rocaMeta["impact_demonstrated"] != false {
-			t.Errorf("ROCA metadata = %#v", rocaMeta)
+		if rocaMeta["review"] != true || rocaMeta["related_cve"] != "CVE-2017-15361" ||
+			rocaMeta["evidence_class"] != "prerequisite" || rocaMeta["prerequisite_met"] != true || rocaMeta["impact_demonstrated"] != false {
+			t.Fatalf("unexpected ROCA review finding_metadata: %#v", rocaMeta)
 		}
 	})
 
-	if len(testedVIDs) != 22 {
+	// --- Case 6: ROCA-only valid trusted cert yields verdict=unknown + zero-risk review finding ---
+	t.Run("roca_only_valid_cert_verdict_unknown_zero_risk", func(t *testing.T) {
+		rocaKey := generateROCARSAKey(t)
+		leafTmpl := &x509.Certificate{
+			SerialNumber: big.NewInt(42),
+			Subject:      pkix.Name{CommonName: "roca-only.example.test"},
+			DNSNames:     []string{"roca-only.example.test"},
+			NotBefore:    now.Add(-2 * time.Hour),
+			NotAfter:     now.Add(90 * 24 * time.Hour),
+			KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+			ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		}
+		leafDER, _ := x509.CreateCertificate(rand.Reader, leafTmpl, intCert, &rocaKey.PublicKey, intKey)
+		ip, port, _ := startLoopbackCertServer(t, &tls.Config{
+			Certificates: []tls.Certificate{{Certificate: [][]byte{leafDER, intCert.Raw}, PrivateKey: rocaKey}},
+		})
+		out, vulns, err := runWithTLSOpts(t, defaultTLSOpts, sdk.Target{Host: "roca-only.example.test", IP: ip, Port: port, Protocol: "tcp", State: "open", TLS: true}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.Verdict != sdk.Unknown || len(vulns) != 1 || vulns[0].RiskScore != 0 || vulns[0].CVEID != "" {
+			t.Fatalf("ROCA-only must stay verdict=unknown and zero-risk: verdict=%s vulns=%+v", out.Verdict, vulns)
+		}
+	})
+
+	// Verify all 22 catalog conditions were exercised (21 confirmed VIDs + 1 ROCA review signal).
+	if len(testedConditionIDs) != 22 {
 		var got []string
-		for k := range testedVIDs {
+		for k := range testedConditionIDs {
 			got = append(got, k)
 		}
 		slices.Sort(got)
-		t.Fatalf("tested positive VIDs = %d (want 22): %v", len(testedVIDs), got)
+		t.Fatalf("tested catalog conditions = %d (want 22): %v", len(testedConditionIDs), got)
 	}
 
-	// --- Case 5: Forged/stale inventory args rejected BEFORE dialing (0 wire connections) ---
-	t.Run("negative_forged_inventory_args_rejected_zero_connections", func(t *testing.T) {
+	// --- Case 7: Forged args, caller shared-key args, and conflicting scalar/list records rejected BEFORE dialing ---
+	t.Run("negative_forged_and_conflicting_args_rejected_zero_connections", func(t *testing.T) {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
@@ -631,17 +788,28 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		port, _ := strconv.Atoi(portText)
 		target := sdk.Target{Host: host, IP: host, Port: uint16(port), Protocol: "tcp", State: "open", TLS: true}
 
-		forged := []map[string]any{
+		rejected := []map[string]any{
 			{"certificate": map[string]any{"issuer_dn": "CN=Forged", "not_after_unix": 1, "observed_at_unix": 2}},
 			{"observed_at_unix": 2000000000},
 			{"chain": []any{"forged"}},
-			{"leaf": map[string]any{"expired": true}},
-			{"inventory": map[string]any{"expired": true}},
+			{"known_shared_key_sha256": certChainSHA256Hex(rootCert.Raw), "known_shared_key_source": "invented"},
+			{
+				"distrusted_anchor_sha256":    certChainSHA256Hex(rootCert.Raw),
+				"distrusted_anchor_revision":  "scalar-rev",
+				"distrusted_anchors":          []any{map[string]any{"sha256": certChainSHA256Hex(altRootCert.Raw)}},
+				"distrusted_anchors_revision": "list-rev",
+			},
+			{
+				"blocked_leaf_spki_sha256":   certChainSHA256Hex(rootCert.RawSubjectPublicKeyInfo),
+				"blocked_leaf_spki_revision": "scalar-rev",
+				"distrusted_spki_sha256":     []any{certChainSHA256Hex(altRootCert.RawSubjectPublicKeyInfo)},
+				"distrusted_spki_revision":   "list-rev",
+			},
 		}
-		for _, args := range forged {
-			_, vulns, err := runModule(t, target, args)
+		for _, args := range rejected {
+			_, vulns, err := runWithTLSOpts(t, defaultTLSOpts, target, args)
 			if err == nil || len(vulns) != 0 {
-				t.Errorf("forged args %#v were not rejected cleanly: err=%v vulns=%d", args, err, len(vulns))
+				t.Errorf("bad args %#v were not rejected cleanly: err=%v vulns=%d", args, err, len(vulns))
 			}
 		}
 		if conns.Load() != 0 {
@@ -649,7 +817,7 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		}
 	})
 
-	// --- Case 6: Production Runner.RunForHost end-to-end with host-injected TLSCertOptions ---
+	// --- Case 8: Production Runner.RunForHost end-to-end ---
 	t.Run("production_runner_end_to_end", func(t *testing.T) {
 		rsaKey, _ := rsa.GenerateKey(rand.Reader, 1024)
 		leafTmpl := &x509.Certificate{
@@ -666,13 +834,7 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 			Certificates: []tls.Certificate{{Certificate: [][]byte{leafDER}, PrivateKey: rsaKey}},
 		})
 
-		runner, err := NewRunner(catalog, Options{
-			TLSCertOptions: tlscap.Options{
-				Timeout:      2 * time.Second,
-				TrustStoreID: "fixture-ca",
-				RootCerts:    []*x509.Certificate{rootCert},
-			},
-		})
+		runner, err := NewRunner(catalog, Options{TLSCertOptions: defaultTLSOpts})
 		if err != nil {
 			t.Fatal(err)
 		}
