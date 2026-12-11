@@ -83,6 +83,11 @@
       "path": "nse/smb-protocols.nse",
       "protocol": "smb"
     },
+    "smb-vuln-ms17-010": {
+      "name": "smb-vuln-ms17-010",
+      "path": "nse/smb-vuln-ms17-010.nse",
+      "protocol": "smb"
+    },
     "smb2-security-mode": {
       "name": "smb2-security-mode",
       "path": "nse/smb2-security-mode.nse",

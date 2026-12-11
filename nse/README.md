@@ -38,6 +38,7 @@ have their own directories and do not appear in this manifest.
 | `tls-nextprotoneg` | Application protocols advertised during legacy NPN negotiation. |
 | `vnc-info` | VNC protocol version and advertised security types. |
 | `xmpp-info` | XMPP protocol and stream capability information. |
+| `smb-vuln-ms17-010` | The original Nmap SMBv1 MS17-010 status check. |
 
 These files are unchanged from the
 [legacy SiriusScan catalog](https://github.com/SiriusScan/sirius-nse/tree/a58e8c5330b49bd8f4e93c27e340c43c1fa89fa9/scripts).

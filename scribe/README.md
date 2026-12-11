@@ -15,15 +15,3 @@ A positive verdict establishes that the supplied inventory matches an affected
 range. Missing facts, unsupported combinations, and versions outside the
 supported ranges yield an inconclusive result. The separate NSE manifest does
 not register this Scribe module.
-
-## MS17-010 Windows SMB patch inventory
-
-[`ms17-010-srv-inventory.lua`](ms17-010-srv-inventory.lua) follows
-[Microsoft's srv.sys patch verification guidance](https://support.microsoft.com/help/4023262).
-Supply `Windows SMB Server` as the Scribe target product, the installed
-`srv.sys` file version as the target version, and the endpoint inventory's
-`smb1_server_enabled` Boolean as a script argument. Supply facts from the same
-host. An affected version plus confirmed SMBv1 server enablement yields a
-positive verdict. A version at or above the first fixed revision on the same
-supported build yields a patched verdict. Unknown builds and missing evidence
-remain inconclusive. The check makes no network requests.
