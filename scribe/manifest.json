@@ -681,6 +681,24 @@
         ]
       }
     },
+    "http-useragent-tester": {
+      "id": "http-useragent-tester",
+      "path": "scribe/http-useragent-tester.lua",
+      "sha256": "d38db729b026e4eb36f533bfc06ee1315589ab83b854dc961cdeee5416a63f6f",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Vary User-Agent Observer",
+      "description": "Reads whether a complete named Vary list on HEAD / explicitly includes User-Agent. A wildcard leaves the selection fields unspecified.",
+      "capabilities": [
+        "http.head"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "http-webdav-scan": {
       "id": "http-webdav-scan",
       "path": "scribe/http-webdav-scan.lua",

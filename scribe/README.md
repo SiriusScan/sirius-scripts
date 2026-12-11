@@ -19,6 +19,7 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [hbase-region-info](hbase-region-info.lua) | Reads `/rs-status` for the RegionServer role, software versions and aggregate metrics. Region names and peer addresses are omitted. |
 | [hadoop-secondary-namenode-info](hadoop-secondary-namenode-info.lua) | Reads `/status.jsp` for the secondary NameNode role, build information and checkpoint statistics. Directory lists contribute counts only. |
 | [http-mcmp](http-mcmp.lua) | Reads the mod_cluster version explicitly advertised in the Server header on HEAD /. MCMP management availability remains unknown. |
+| [http-useragent-tester](http-useragent-tester.lua) | Reads whether a complete named Vary list on HEAD / explicitly includes User-Agent. A wildcard leaves the selection fields unspecified. |
 | [http-methods](http-methods.lua) | Records standard methods advertised in `Allow` on a HEAD or GET of `/`. An absent field leaves the method policy unknown. |
 | [http-internal-ip-disclosure](http-internal-ip-disclosure.lua) | Classifies the address scope declared in an ordinary redirect from `/`. Only scope and comparison metadata are returned. The module sends HEAD by default and accepts GET. |
 | [http-webdav-scan](http-webdav-scan.lua) | Reads declared WebDAV compliance classes from the `DAV` header on HEAD `/`. A missing header leaves WebDAV support unknown. |
