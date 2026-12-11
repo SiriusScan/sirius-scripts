@@ -42,7 +42,7 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"http-devframework", "unusual-port", "smtp-strangeport", "http-errors", "http-comments-displayer",
 		"http-gitweb-projects-enum", "cups-info", "http-sitemap-generator", "ssl-cert-intaddr",
 		"http-svn-info", "ovs-agent-version", "couchdb-databases", "http-traceroute", "cups-queue-info",
-		"http-wordpress-enum", "ssl-enum-ciphers", "http-drupal-enum", "http-grep", "xmlrpc-methods",
+		"http-wordpress-enum", "ssl-enum-ciphers", "http-drupal-enum", "http-grep", "xmlrpc-methods", "upnp-info",
 	}
 	expected := map[string]int{
 		"GET /master.jsp":             1,
@@ -61,6 +61,7 @@ func TestPublishedObservationProfile(t *testing.T) {
 		"GET /flumemaster.jsp":        1,
 		"GET /printers/":              1,
 		"GET /jobs/":                  1,
+		"GET /rootDesc.xml":           1,
 		"GET /sitemap.xml":            1,
 		"GET /_all_dbs":               1,
 	}
@@ -81,6 +82,10 @@ func TestPublishedObservationProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	upnpDescription, err := os.ReadFile(filepath.Join(root, "scribe/tests/upnp-info/miniupnpd-root-desc.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		seen[r.Method+" "+r.RequestURI]++
@@ -91,6 +96,9 @@ func TestPublishedObservationProfile(t *testing.T) {
 			}
 		}
 		switch r.URL.Path {
+		case "/rootDesc.xml":
+			w.Header().Set("Content-Type", "text/xml")
+			w.Write(upnpDescription)
 		case "/":
 			if r.Method == http.MethodHead {
 				w.Header().Set("Allow", "GET, HEAD")
@@ -147,9 +155,10 @@ Checkpoint Transactions: 500</pre></html>`)
 	t.Logf("HTTP requests: %v", seen)
 	mu.Unlock()
 
+	const redisInfo = "*2\r\n$4\r\nINFO\r\n$6\r\nSERVER\r\n"
 	t.Run("plaintext_TCP", func(t *testing.T) {
-		runTCPObservationProfile(t, manager, logger, []string{"gopher-ls", "uptime-agent-info", "rsync-list-modules"},
-			map[string]int{"\r\n": 1, "ver\n": 1, "@RSYNCD: 29\n\n": 1}, answerObservationRequest)
+		runTCPObservationProfile(t, manager, logger, []string{"gopher-ls", "uptime-agent-info", "rsync-list-modules", "redis-info"},
+			map[string]int{"\r\n": 1, "ver\n": 1, "@RSYNCD: 29\n\n": 1, redisInfo: 1}, answerObservationRequest)
 	})
 	for _, greeting := range []struct {
 		module string
@@ -235,6 +244,18 @@ func answerObservationRequest(conn *net.TCPConn) (string, error) {
 			return request, fmt.Errorf("expected an empty rsync module line, got %q (read error %v)", module, err)
 		}
 		reply = "@RSYNCD: 32.0 sha512 md4\nexample        \tfixture comment\n@RSYNCD: EXIT\n"
+	case "*2\r\n":
+		const tail = "$4\r\nINFO\r\n$6\r\nSERVER\r\n"
+		buf := make([]byte, len(tail))
+		if _, err := io.ReadFull(reader, buf); err != nil {
+			return request, err
+		}
+		request += string(buf)
+		if string(buf) != tail {
+			return request, fmt.Errorf("unexpected Redis command %q", request)
+		}
+		const serverInfo = "# Server\r\nredis_version:7.2.0\r\n"
+		reply = fmt.Sprintf("$%d\r\n%s\r\n", len(serverInfo), serverInfo)
 	case "ver\n":
 		reply = "up.time agent 6.0.0  linux\n"
 	default:

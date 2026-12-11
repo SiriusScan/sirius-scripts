@@ -32,7 +32,7 @@
     "couchdb-databases": {
       "id": "couchdb-databases",
       "path": "scribe/couchdb-databases.lua",
-      "sha256": "2f92f2cd5e018bd4a79bd1dd03bd525507e432f742041cd97a727108df3f0878",
+      "sha256": "1f21538b0c76e39d94b932801fd52fb40968a1a4de7490f32bcfc15327bb6c10",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "CouchDB Database List Aggregate Observation",
@@ -50,7 +50,7 @@
     "cups-info": {
       "id": "cups-info",
       "path": "scribe/cups-info.lua",
-      "sha256": "abf706313f0711b0292554a6b3afc50971e03526491bdadf9957bf829ea93b50",
+      "sha256": "253f368d89ca092cbef6ee2b06607ecf43d75880bdea493069994f1739a45c0a",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "CUPS Printer Page Inventory",
@@ -68,7 +68,7 @@
     "cups-queue-info": {
       "id": "cups-queue-info",
       "path": "scribe/cups-queue-info.lua",
-      "sha256": "b61083ee85c7ad8b3b4183b5ebaba644966bc33e59f298b3fa497b62027dd66c",
+      "sha256": "77faca9d8e95bd814bc9476ca2cf95a94f2b97282dc8abd24cc98fca51204b5a",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "CUPS Active Jobs Page Inventory",
@@ -86,7 +86,7 @@
     "flume-master-info": {
       "id": "flume-master-info",
       "path": "scribe/flume-master-info.lua",
-      "sha256": "b50e7be7258fda6414f729e9b423530dd6a33426e599747609f038be0d3e61cd",
+      "sha256": "b5406a1bf0ae1c128019297be4f80fe27cf3c05975092b8df33b2e97d26431fe",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Apache Flume Master HTTP Status Observation",
@@ -104,7 +104,7 @@
     "gopher-ls": {
       "id": "gopher-ls",
       "path": "scribe/gopher-ls.lua",
-      "sha256": "dec4be7ce79e31ca073ff6670680dd2457d7845f14aa5e4d3cb609914184206a",
+      "sha256": "0d7ef585f436a9c2395b4eef2a2c361409e9a8e57c078bfb47d5d9d9408d5120",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Gopher Root Menu Inventory",
@@ -122,7 +122,7 @@
     "gpsd-info": {
       "id": "gpsd-info",
       "path": "scribe/gpsd-info.lua",
-      "sha256": "53b012f6b101e22fc9c9f00816de674bf033906b9de08f501baa05da7010a464",
+      "sha256": "5ca9f07a749e7e4b2dbdff0cfcb83afac5e6ccf7bf6d153d532b1b90b77c2a03",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "gpsd VERSION Greeting",
@@ -140,7 +140,7 @@
     "hadoop-datanode-info": {
       "id": "hadoop-datanode-info",
       "path": "scribe/hadoop-datanode-info.lua",
-      "sha256": "5d0d9a14742580756ee7833313d022ce48d77252ea1ab88b637099732f6c8afb",
+      "sha256": "fffdf447949e1c5815ff779c4b935f7546de5cf443c14d76525a07bf439792a0",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Apache Hadoop DataNode HTTP Status Observer",
@@ -158,7 +158,7 @@
     "hadoop-jobtracker-info": {
       "id": "hadoop-jobtracker-info",
       "path": "scribe/hadoop-jobtracker-info.lua",
-      "sha256": "b924e615dfd0823b3267935522d95482146595a839a1df80203b6b368c4f9a8c",
+      "sha256": "28e0b10a8e1bc62b18d747372eb6a45d4cd8cf3a86663477947b9729550f1436",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Apache Hadoop JobTracker HTTP Status Observation",
@@ -176,7 +176,7 @@
     "hadoop-namenode-info": {
       "id": "hadoop-namenode-info",
       "path": "scribe/hadoop-namenode-info.lua",
-      "sha256": "186a869655c00ceb0a1d7d8a46e9207a3378931915bdce24803f05320470afa9",
+      "sha256": "f6cfdd7845d620311aa0bf7c4895dde91edca3ddaa5db88648360f620ccf91ed",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Apache Hadoop NameNode HTTP Status Observer",
@@ -194,7 +194,7 @@
     "hadoop-secondary-namenode-info": {
       "id": "hadoop-secondary-namenode-info",
       "path": "scribe/hadoop-secondary-namenode-info.lua",
-      "sha256": "4196fd2fcc7d642a6996ac3df24864ae78697cd61e40889e2ee837f6eddb9dea",
+      "sha256": "20689ca500b3ef0698ccc53ca69cea883b4b80d430e2f70478b174b08f2a90b5",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Apache Hadoop Secondary NameNode HTTP Status Observer",
@@ -212,7 +212,7 @@
     "hadoop-tasktracker-info": {
       "id": "hadoop-tasktracker-info",
       "path": "scribe/hadoop-tasktracker-info.lua",
-      "sha256": "9349af10f20bf7c0449f78a8d4a3f40028d0d978edbdd01f817d7c4bb341a41f",
+      "sha256": "e986edf4a97ee7183c99b4938385416a36008ea8f95965cb4db00abfde15ab9e",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Apache Hadoop TaskTracker HTTP Status Observation",
@@ -230,7 +230,7 @@
     "hbase-master-info": {
       "id": "hbase-master-info",
       "path": "scribe/hbase-master-info.lua",
-      "sha256": "3df4ea90fc2a9f502aae2c3b1e081109f49013249e8c6d2a4a57c5d074c0fa7d",
+      "sha256": "69a886f0a85b3a73d0ea95d923b5d462e49e17a332a9b6c47e4df63444defef7",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Apache HBase Master HTTP Status Observation",
@@ -248,7 +248,7 @@
     "hbase-region-info": {
       "id": "hbase-region-info",
       "path": "scribe/hbase-region-info.lua",
-      "sha256": "91f0c9d58e16d63d1ba6b975e0bc0f1a6f8df1a7f4d267c2d3514bec5b192e9e",
+      "sha256": "05de2bc062ab20769208c96a5b844b739beb042e857281b2b759b49b37f97dc8",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Apache HBase RegionServer HTTP Status Observer",
@@ -266,7 +266,7 @@
     "http-apache-negotiation": {
       "id": "http-apache-negotiation",
       "path": "scribe/http-apache-negotiation.lua",
-      "sha256": "a44f77a9aaeff5f66496c96f607011426d9b499bc600881dd2c7b0cbb4c037da",
+      "sha256": "4d9f4d886275a5a646ab4f7aa84bd8e754ec0b2d9705473033612505cc8e48c7",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Content Negotiation Metadata Observer",
@@ -284,7 +284,7 @@
     "http-apache-server-status": {
       "id": "http-apache-server-status",
       "path": "scribe/http-apache-server-status.lua",
-      "sha256": "e3e8e78c3e966d9517bbb9710423160e2d99543df870303e302d25b6b99793d6",
+      "sha256": "516bca9f347369565d849808e832189ec489496b8495228103d9c47f008f7a04",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Apache HTTP Server mod_status Exposure Observation",
@@ -302,7 +302,7 @@
     "http-auth": {
       "id": "http-auth",
       "path": "scribe/http-auth.lua",
-      "sha256": "3fa4398d86275a7a1f54511ed7c918874d1f3d2f3670e2eed6ec85d5461931c1",
+      "sha256": "0ebbeb95327f435a3cdc2790d0856cd68e91e79fdce9c131cbd08e70a099eee0",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Authentication Challenge Observer",
@@ -321,7 +321,7 @@
     "http-auth-finder": {
       "id": "http-auth-finder",
       "path": "scribe/http-auth-finder.lua",
-      "sha256": "0123904d74b96bd3eddd770220cd1ff6e9de8593b4a48224c5433a4c8b44d612",
+      "sha256": "cb02cff4b948cd89318412dd8b85544ec5564e237443290def2d63e7c490b834",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Root Password-Input Form and Challenge Observer",
@@ -339,7 +339,7 @@
     "http-bigip-cookie": {
       "id": "http-bigip-cookie",
       "path": "scribe/http-bigip-cookie.lua",
-      "sha256": "9bf838e15eda679b8b50a49a821102c3d0af52df6b59b0e59d357903881e4ac1",
+      "sha256": "510ca245e198729ebd8bba19c8b6ce5e0d8acfdd6f35872e9526ee93f2769e70",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "F5 BIG-IP Persistence Cookie Passive Observer",
@@ -357,7 +357,7 @@
     "http-comments-displayer": {
       "id": "http-comments-displayer",
       "path": "scribe/http-comments-displayer.lua",
-      "sha256": "3cdb9408c885f1aca95e1d3ae4bb2ad6ed05e8441e3170097ccc023748087180",
+      "sha256": "a436fdda596a3f3d13eac77302b9041f7bc9055beb5e3a0c21cb9b35eed1c2b4",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP HTML Markup Comment Inventory",
@@ -375,7 +375,7 @@
     "http-cors": {
       "id": "http-cors",
       "path": "scribe/http-cors.lua",
-      "sha256": "65e8816921f9f538327e18711639d178b50cf8090c08b2bf2c9aeb54845bb796",
+      "sha256": "7a23e4d877f776cfceb3931b17e1e3fe1dd38dd8ce3627b05aa53fb067352549",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP CORS Response Metadata Observer",
@@ -394,7 +394,7 @@
     "http-cross-domain-policy": {
       "id": "http-cross-domain-policy",
       "path": "scribe/http-cross-domain-policy.lua",
-      "sha256": "8ef814a69a823da0f34ba1599e0dbc303ce9f23cd760498aa8f0a8ae9d7a0c29",
+      "sha256": "6667a8088df00728a4b7cc6e6b7da6d55e4fdeca648b5dd956a06d711890af52",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Cross-Domain Policy Collector",
@@ -412,7 +412,7 @@
     "http-devframework": {
       "id": "http-devframework",
       "path": "scribe/http-devframework.lua",
-      "sha256": "52fc3fc83a6b1a74e4d4e1bf4abfc3509b221afbd766a4a3cb9156bff9d136fb",
+      "sha256": "5cbf0cbe9948e050cbd4dc382d02a0877a27896e9ac50e746c278e1d2171ef07",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Declared Generator Metadata Observer",
@@ -430,7 +430,7 @@
     "http-drupal-enum": {
       "id": "http-drupal-enum",
       "path": "scribe/http-drupal-enum.lua",
-      "sha256": "e20d4166cca224fdd8af32f0c25a91076e24ecc402a35c32d3b718bc1b728294",
+      "sha256": "157dea954ae48b612b522a3a25d6dd002c056c7c8373a3c3540fe39896da7a81",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Drupal Asset Reference Observer",
@@ -448,7 +448,7 @@
     "http-errors": {
       "id": "http-errors",
       "path": "scribe/http-errors.lua",
-      "sha256": "d31ed0e79bb76faa2b05c1a05dceb8aa24f6183f6ac21f64ec77ca7377e7b738",
+      "sha256": "05e3ac9269353a3c05c4ff487f2c7a0f208a8d23cf2cca32b0f8b8ec5bee6623",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Root Status Inventory",
@@ -466,7 +466,7 @@
     "http-gitweb-projects-enum": {
       "id": "http-gitweb-projects-enum",
       "path": "scribe/http-gitweb-projects-enum.lua",
-      "sha256": "64c1e2f6e9e3c3d1e0b9ec6dc7fe95bb4bba8fb66e372a250a23eda62d6a9738",
+      "sha256": "abe166c72fbbbbb4df781564045408c22425926c76b7f268d209e3884910b292",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Gitweb Project List Inventory",
@@ -484,7 +484,7 @@
     "http-grep": {
       "id": "http-grep",
       "path": "scribe/http-grep.lua",
-      "sha256": "5e9785e0f6c39da8fbe683aedb4788b3389207096ef53b7c30a64b5c47ead8a4",
+      "sha256": "9a2dbb328b2fda107512d5f346895cb7360ea80a8ea97a414a9cbf42d0b9f6a9",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Root IPv4 Token Count",
@@ -502,7 +502,7 @@
     "http-internal-ip-disclosure": {
       "id": "http-internal-ip-disclosure",
       "path": "scribe/http-internal-ip-disclosure.lua",
-      "sha256": "00ce27cad09994bbc471f02c1ea0173a962383395ddd21cbb087e0c7d680f3ce",
+      "sha256": "96283e2b680d5dd689e27e54b651cb13d9d81e903f41f9f9ff8012b2f70a6565",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Redirect RFC1918 IPv4 Literal Observer",
@@ -521,7 +521,7 @@
     "http-ls": {
       "id": "http-ls",
       "path": "scribe/http-ls.lua",
-      "sha256": "f5f2aad9c684a2c042a06f61e937be95ca3e144bc6f84e881d8c05b767361214",
+      "sha256": "be93627a73106ae6a0813731a12071a6750265b6e387b1b9772865494b3e67c5",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Directory Index Configuration Observer",
@@ -539,7 +539,7 @@
     "http-methods": {
       "id": "http-methods",
       "path": "scribe/http-methods.lua",
-      "sha256": "0339507e7701c456ed471c463337fb82693e72948e18998c75ba02108dc1724c",
+      "sha256": "2636bfb141a08f30fba37c290b39a3d7ed0bdf25f67d6d6b62e962108e16e19a",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Advertised Allow Metadata Observer",
@@ -558,7 +558,7 @@
     "http-referer-checker": {
       "id": "http-referer-checker",
       "path": "scribe/http-referer-checker.lua",
-      "sha256": "a8c64c2d4918581a6d9698bfce23c11151a18662c8eefc930d4e47bebe5051d0",
+      "sha256": "7828769e6f72a59fd0aebf8980930b43922fc217499bfc05c3deea9ae08dde18",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP External Script Reference Observer",
@@ -576,7 +576,7 @@
     "http-robots-txt": {
       "id": "http-robots-txt",
       "path": "scribe/http-robots-txt.lua",
-      "sha256": "6760088fde03d12172c83dc54e8fc3f6df62f32a7259f0207a292d3cc3af44e5",
+      "sha256": "89431859a58b9bfeb36fde8ff08fecad8bc62154520a95e89a8e41286bffbb78",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP /robots.txt Bounded Inventory Observer",
@@ -594,7 +594,7 @@
     "http-sitemap-generator": {
       "id": "http-sitemap-generator",
       "path": "scribe/http-sitemap-generator.lua",
-      "sha256": "4393712faab47af8b5aa635afa0545c583efd2613f1c9eabbfc584b7110b5477",
+      "sha256": "2780bd6b738b830d5c29519008ad25e57ed5ad42f50d81ea3df1b743ed680c5a",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Declared Sitemap Inventory",
@@ -612,7 +612,7 @@
     "http-svn-info": {
       "id": "http-svn-info",
       "path": "scribe/http-svn-info.lua",
-      "sha256": "f5e5a77cd756bab1df4532ae898ba34cfcae972acad2ec57ad740e02674a5bf0",
+      "sha256": "1f26867cc7fe441c37ccfa4385766c98a8716da3915d4cf76a940e8d80e10d84",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Subversion Repository Root Index",
@@ -630,7 +630,7 @@
     "http-traceroute": {
       "id": "http-traceroute",
       "path": "scribe/http-traceroute.lua",
-      "sha256": "ababaebc1628f5b8513d68eafc23990f9340c1d1f12e90c2606c9e5c75e32c3a",
+      "sha256": "832cc9609ae0db767a1c850ec108e6b4f832ff9037b6712bd33ba2b504b8a000",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Via Metadata Observer",
@@ -648,7 +648,7 @@
     "http-webdav-scan": {
       "id": "http-webdav-scan",
       "path": "scribe/http-webdav-scan.lua",
-      "sha256": "6a67b42fefacbdc48e4f4b1bbb3f5b8aa66a79d1a0012aa08722786a347b6a34",
+      "sha256": "7d67bd80200d27e7ea1dd6f5a481d8d77e09e5433e33af8e7ad5e7a686df4d58",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Advertised WebDAV Metadata Observer",
@@ -666,7 +666,7 @@
     "http-wordpress-enum": {
       "id": "http-wordpress-enum",
       "path": "scribe/http-wordpress-enum.lua",
-      "sha256": "5b5615768baeb52691a0689ff051b1f71c5f54b94ef336d9de4d9e094791bf1d",
+      "sha256": "15991819d10536230a608a431784657d5d08444ba14d4c5867125c36d09a3f1c",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP WordPress Asset Reference Observer",
@@ -684,7 +684,7 @@
     "nbd-info": {
       "id": "nbd-info",
       "path": "scribe/nbd-info.lua",
-      "sha256": "8dcaaa55b2ef066b5f24688f0f5e7f4541447963a177a21e66ae4c624abdc3e0",
+      "sha256": "510066bd78ba88e708b71488ef5c155f4d84af6d05a9c79b919c33c6e1e4a4cd",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "NBD Newstyle Greeting",
@@ -702,7 +702,7 @@
     "ovs-agent-version": {
       "id": "ovs-agent-version",
       "path": "scribe/ovs-agent-version.lua",
-      "sha256": "eabe6725dfd21d169725b93c888762b07e13fb0ed5cb5ab9b13786b9f95032ad",
+      "sha256": "19b74917e7c4e2e62f6a2152ccaea68583ae75ad8c2e27c4169c827cf25abce5",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Oracle Virtual Server Agent Public Documentation Observation",
@@ -717,10 +717,28 @@
         ]
       }
     },
+    "redis-info": {
+      "id": "redis-info",
+      "path": "scribe/redis-info.lua",
+      "sha256": "b6720b89d49459a2c8c2664977cd15e5769e7b5fa3ccb4c580474e6b4e727aec",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Redis Protocol Server Version Declaration",
+      "description": "Reads the numeric redis_version declaration from one INFO SERVER response. Redis-compatible servers can report a compatibility version in this field.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "rsync-list-modules": {
       "id": "rsync-list-modules",
       "path": "scribe/rsync-list-modules.lua",
-      "sha256": "7c7936f4a3bd3ed0dc3cef4f8c582beff1c910bc93ff9e13b354ec70e0f325ee",
+      "sha256": "4d756d5a639ee1b6c8c6cab35c4fd9cd3c05d1e96ec5739f2d0fa10306e661f9",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Rsync Daemon Module Listing",
@@ -738,7 +756,7 @@
     "smtp-strangeport": {
       "id": "smtp-strangeport",
       "path": "scribe/smtp-strangeport.lua",
-      "sha256": "9085e4aaa98df2526f7573d82534e77b1449aefb972f5f14290ea85c10c809cf",
+      "sha256": "339cd462232daa7eddec92a6d2643494c45b4d5863257ed8f8be1a8ef537fd8b",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "SMTP Supplied-Label Port Comparison",
@@ -754,7 +772,7 @@
     "ssl-cert-intaddr": {
       "id": "ssl-cert-intaddr",
       "path": "scribe/ssl-cert-intaddr.lua",
-      "sha256": "9424514558796e0c9198048e63a6ae269b770792df2c8c963b0f97ebc692ed0d",
+      "sha256": "31f43f993e3736e3b271c5467a8e1604151eb659c299117f9dac6751b5df8550",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Leaf Certificate RFC1918 IPv4 Name Observer",
@@ -772,7 +790,7 @@
     "ssl-enum-ciphers": {
       "id": "ssl-enum-ciphers",
       "path": "scribe/ssl-enum-ciphers.lua",
-      "sha256": "f85d3e7f1a56b04ebd53889653bf90a676ca2cc38a221c1b5b3385238626c4cc",
+      "sha256": "2120d62b5aba4a7738d52bbc51949f16b34f327906e8c58f9dc9d581dbef49db",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Negotiated HTTPS TLS Parameters",
@@ -790,7 +808,7 @@
     "unusual-port": {
       "id": "unusual-port",
       "path": "scribe/unusual-port.lua",
-      "sha256": "fc1f07d20edbc2314e19aacf00f098ac43a58c7a22232a44fa5e086a595648dd",
+      "sha256": "38b355880c315287305bbe3639615f2dfd6a10bff2ad3b1dfea7082efb642b14",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Unusual Service-to-Port Mapping Observer",
@@ -804,10 +822,28 @@
         ]
       }
     },
+    "upnp-info": {
+      "id": "upnp-info",
+      "path": "scribe/upnp-info.lua",
+      "sha256": "be76761a6ce94c2dea36d1cc1abfa277fc3de1fd8287222eb5e2f7418da54788",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "UPnP Device Description Inventory",
+      "description": "Reads the declared UPnP specification version from the XML device description at /rootDesc.xml on the selected HTTP endpoint.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "uptime-agent-info": {
       "id": "uptime-agent-info",
       "path": "scribe/uptime-agent-info.lua",
-      "sha256": "56c52602c3559502a0e838e6280e5bc4b0c00e3afe2bb05ccddbc206baecc59c",
+      "sha256": "1aa2c99b3dd788aca8d2cdddea177caa56bf611150fd32f8528ab960d0d24037",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Idera Uptime Infrastructure Monitor Agent Version",
@@ -825,7 +861,7 @@
     "xmlrpc-methods": {
       "id": "xmlrpc-methods",
       "path": "scribe/xmlrpc-methods.lua",
-      "sha256": "7807fe8c4a32bd4377e3a8ca66a3321b8c5f5321acd90a1801e36b8aa33d8185",
+      "sha256": "5f8eefa92695d5915705a88d175f0b88aeb5b76d18934d741cd4065562763344",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "XML-RPC Public Documentation Method Count",

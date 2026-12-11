@@ -41,6 +41,7 @@ Native Sirius modules live directly in this directory. The following HTTP observ
 | [xmlrpc-methods](xmlrpc-methods.lua) | Counts method rows on the default CPython 3.14 XML-RPC documentation page returned by GET `/`. A complete empty Methods section reports zero. |
 | [http-grep](http-grep.lua) | Counts distinct canonical IPv4 tokens in the complete HTML or plain text returned by GET `/`, up to 16 KiB. |
 | [http-drupal-enum](http-drupal-enum.lua) | Counts script and stylesheet references under the conventional Drupal 7 module and theme directories on the root page. Aggregated assets can hide individual references. |
+| [upnp-info](upnp-info.lua) | Reads the public device description at `/rootDesc.xml` and reports its declared UPnP specification major and minor numbers. |
 | [http-wordpress-enum](http-wordpress-enum.lua) | Counts script and stylesheet references to conventional WordPress plugin and theme paths in the root HTML. The counts describe references on that page. |
 
 The plaintext TCP observations each open one connection to the selected endpoint.
@@ -50,6 +51,7 @@ The plaintext TCP observations each open one connection to the selected endpoint
 | [gopher-ls](gopher-ls.lua) | Sends the empty Gopher selector and counts selectable entries by type on a complete root menu of up to 16 KiB. |
 | [gpsd-info](gpsd-info.lua) | Reads the unsolicited JSON `VERSION` greeting and reports the advertised software release and protocol version. The client sends zero application bytes. |
 | [nbd-info](nbd-info.lua) | Reads the 18-byte NBD server greeting and reports the advertised newstyle variant and zero-padding flag. The client closes before negotiation. |
+| [redis-info](redis-info.lua) | Reads the numeric `redis_version` declaration from an INFO SERVER reply. Compatible servers can advertise a Redis compatibility version in this field. |
 | [rsync-list-modules](rsync-list-modules.lua) | Counts listing-shaped rows in the public rsync daemon menu. A welcome-message row can count when its formatting matches a listing row. |
 | [uptime-agent-info](uptime-agent-info.lua) | Sends the Uptime agent’s `ver` command and reads its public version line. |
 

@@ -1082,6 +1082,10 @@ local function make_context(cfg, target, args, mode)
     nbd_greeting = function()
       return fixed_tcp_request("", 18)
     end,
+    redis_server_info = function()
+      -- A nonempty INFO Server section ends in CRLF before the bulk terminator.
+      return fixed_tcp_request("*2\r\n$4\r\nINFO\r\n$6\r\nSERVER\r\n", "\r\n\r\n")
+    end,
     sanitize_text = function(raw, max_len)
       local cap = max_len or limits.max_string_bytes
       if cap > limits.max_string_bytes then

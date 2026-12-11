@@ -186,7 +186,7 @@ port-states,retained/nse/port-states.nse,scan facts,,"Requires the full per-host
 profinet-cm-lookup,retained/nse/profinet-cm-lookup.nse,segment discovery,,"Use an authorized ICS segment, bounded read-only operations and the correct target protocol or device class."
 qscan,retained/nse/qscan.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
 rdp-ntlm-info,retained/nse/rdp-ntlm-info.nse,separate profile,,"Starts a named or null authentication exchange, or relies on an authenticated management session. Empty secrets do not make this a pre-auth check."
-redis-info,retained/nse/redis-info.nse,protocol review,,Review Redis evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+redis-info,retained/nse/redis-info.nse,native observation,scribe/redis-info.lua,Reads the numeric redis_version declaration from one INFO SERVER response. Redis-compatible servers can report a compatibility version in this field.
 resolveall,retained/nse/resolveall.nse,separate profile,,"Traffic, topology, or endpoint enumeration is useful separately from per-target vulnerability evidence."
 reverse-index,retained/nse/reverse-index.nse,scan facts,,Requires a scan-wide grouping of existing host observations by port or service. The current Scribe phase runs once per host.
 rmi-dumpregistry,retained/nse/rmi-dumpregistry.nse,protocol review,,Review RMI evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
@@ -238,7 +238,7 @@ telnet-ntlm-info,retained/nse/telnet-ntlm-info.nse,separate profile,,"Starts a n
 tor-consensus-checker,retained/nse/tor-consensus-checker.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 ubiquiti-discovery,retained/nse/ubiquiti-discovery.nse,scope review,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
 unusual-port,retained/nse/unusual-port.nse,native observation,scribe/unusual-port.lua,Compares supplied TCP or UDP service facts with a limited common-port map. Requires a supplied confidence of at least 0.7 and sends zero requests.
-upnp-info,retained/nse/upnp-info.nse,scope review,,Original combines SSDP and a description URL. Verify endpoint ownership before treating these as one observation.
+upnp-info,retained/nse/upnp-info.nse,native observation,scribe/upnp-info.lua,Reads the declared UPnP specification version from the XML device description at /rootDesc.xml on the selected HTTP endpoint.
 uptime-agent-info,retained/nse/uptime-agent-info.nse,native observation,scribe/uptime-agent-info.lua,Reads the public agent version line with the fixed ver command. The module reports the numeric version and product.
 vulners,retained/nse/vulners.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 vuze-dht-info,nse/vuze-dht-info.nse,protocol review,,Review Vuze DHT evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
