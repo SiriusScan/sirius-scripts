@@ -117,6 +117,8 @@ func TestWebOriginPolicyLiveDeclarations(t *testing.T) {
 		{name: "missing policy", origin: []string{"*"}, args: func(map[string]any) map[string]any { return nil }, null: "unknown", wildcard: "unknown"},
 		{name: "public resource", origin: []string{"*"}, args: webOriginSetArg("resource_class", "public"), null: "unknown", wildcard: "unknown"},
 		{name: "different port", origin: []string{"*"}, args: webOriginSetArg("resource_port", int64(0)), null: "unknown", wildcard: "unknown"},
+		{name: "path with query", origin: []string{"*"}, args: webOriginSetArg("resource_path", "/dashboard?user=fixture"), null: "unknown", wildcard: "unknown"},
+		{name: "path exceeds evidence bound", origin: []string{"*"}, args: webOriginSetArg("resource_path", "/"+strings.Repeat("a", 256)), null: "unknown", wildcard: "unknown"},
 		{name: "different scheme", origin: []string{"*"}, args: webOriginSetArg("resource_scheme", "https"), null: "unknown", wildcard: "unknown"},
 		{name: "different host", origin: []string{"*"}, args: webOriginSetArg("resource_host", "different.example.test"), null: "unknown", wildcard: "unknown"},
 		{name: "supplied observation", origin: []string{"*"}, args: webOriginSetArg("response", map[string]any{"origin": "null"}), null: "unknown", wildcard: "unknown"},
@@ -196,7 +198,8 @@ func TestWebOriginPolicyLiveDeclarations(t *testing.T) {
 			if err != nil || strings.Contains(string(raw), "private-synthetic-body") || strings.Contains(string(raw), "specific.example.test") {
 				t.Fatalf("unexpected retained response data: %v", err)
 			}
-			t.Logf("host calls=%d wire requests=%d elapsed_ms=%d", calls.Load(), wire.Load(), result.ElapsedMS)
+			stats := data["io"].(map[string]any)
+			t.Logf("host calls=%d wire requests=%d body bytes=%v elapsed_ms=%d", calls.Load(), wire.Load(), stats["bytes_received"], result.ElapsedMS)
 		})
 	}
 }

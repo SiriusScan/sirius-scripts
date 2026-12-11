@@ -1,4 +1,4 @@
-local MAX_PATH_BYTES = 1024
+local MAX_PATH_BYTES = 256
 local FETCH = "https://fetch.spec.whatwg.org/"
 
 -- Passive http-cors classifiers

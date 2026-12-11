@@ -1574,7 +1574,7 @@ end
 -- === END SCRIBE OBSERVATION CORE ===
 
 -- === BEGIN MODULE HOOK SPEC ===
-local MAX_PATH_BYTES = 1024
+local MAX_PATH_BYTES = 256
 local FETCH = "https://fetch.spec.whatwg.org/"
 
 local function trim_ows(text)

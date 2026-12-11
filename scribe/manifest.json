@@ -616,7 +616,7 @@
     "web-origin-policy": {
       "id": "web-origin-policy",
       "path": "scribe/web-origin-policy.lua",
-      "sha256": "a034ec815ae2a999ebc1f531ad937da92791fa4a8452fd382fa2669c07aa15f1",
+      "sha256": "da77f65db65f3637b47c4269d4d6ab8adc3901ff5929dadb3f7561605b7cf3d4",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Protected Resource CORS Policy",

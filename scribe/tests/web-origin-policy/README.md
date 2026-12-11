@@ -22,7 +22,7 @@ Enable `scribe:web-origin-policy` in a Community scan profile and supply the sco
 }
 ```
 
-The profile designates one protected resource by exact scheme, selected host, port and path. Use the host name supplied to the scan when the resource depends on a virtual host. The vantage class labels the scanner's deployment vantage. Deploy the scanner in that vantage. The path excludes query strings and fragments. The module is disabled by default.
+The profile designates one protected resource by exact scheme, selected host, port and path. Use the host name supplied to the scan when the resource depends on a virtual host. The vantage class labels the scanner's deployment vantage. Deploy the scanner in that vantage. The path is at most 256 bytes and excludes query strings and fragments. The module is disabled by default.
 
 The module sends one ordinary GET to the scoped resource. It evaluates the two singleton CORS headers from a complete successful HTTP response. Missing or mismatched policy scope yields unknown with zero requests. Redirects, challenges, incomplete responses, and ambiguous or malformed declaration fields yield unknown. A complete response with different valid headers or absent declarations supplies a negative for the two predicates on that response.
 
