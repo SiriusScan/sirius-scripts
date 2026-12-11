@@ -319,10 +319,55 @@
         ]
       }
     },
+    "http-cross-domain": {
+      "id": "http-cross-domain",
+      "path": "scribe/http-cross-domain.lua",
+      "sha256": "7c8fe3117335406edbf81df9614e6fe2c382b7fe4d8fbefd40a0d310515391e9",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Cross-Domain Policy Assessment",
+      "description": "Legacy Flash and Silverlight cross-domain policies from /crossdomain.xml and /clientaccesspolicy.xml. Emits SCRIBE-HTTP-CROSS-DOMAIN-FLASH-WILDCARD and SCRIBE-HTTP-CROSS-DOMAIN-SILVERLIGHT-WILDCARD only under an explicit restrictive policy (policy_args) for a valid effective wildcard grant; otherwise inventory only.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "type": "object",
+        "description": "Restrictive deployment policy passed as args.policy. Without it the module is inventory-only and emits no findings.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Named deployment policy identifier recorded as policy_id in finding metadata."
+          },
+          "vantage_class": {
+            "type": "string",
+            "enum": [
+              "internal",
+              "external",
+              "loopback"
+            ],
+            "description": "Vantage class the policy was evaluated from, recorded in finding metadata."
+          },
+          "require_no_wildcard_origins": {
+            "type": "boolean",
+            "description": "Must be true for effective wildcard grants to emit findings."
+          }
+        },
+        "required": [
+          "id",
+          "vantage_class"
+        ]
+      }
+    },
     "http-cross-domain-policy": {
       "id": "http-cross-domain-policy",
       "path": "scribe/http-cross-domain-policy.lua",
-      "sha256": "7f29e67b4ac57c07557e654415d66d03653950787532574569f0f692ef1f9157",
+      "sha256": "b5095ea28c15fa6c53a61778914af1b6c195cec356e1d1b5451aeea754a7a321",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Cross-Domain Policy Collector",

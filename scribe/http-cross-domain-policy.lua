@@ -2560,6 +2560,7 @@ local function validate_crossdomain_policy(parsed_xml)
   local subdomain_wildcard_detected = false
   local wildcard_header_detected = false
   local wildcard_port_detected = false
+  local wildcard_grant_count = 0
   local site_control_all_detected = false
   local insecure_transport_allowed = false
   local site_control = nil
@@ -2627,6 +2628,9 @@ local function validate_crossdomain_policy(parsed_xml)
       elseif wtype == "subdomain" or wtype == "tld" then
         subdomain_wildcard_detected = true
         add_unique_bounded(all_sub_wildcards, seen_doc_sub_wildcards, norm_domain, MAX_RECORDED_WILDCARDS)
+      end
+      if wtype == "any" then
+        wildcard_grant_count = wildcard_grant_count + 1
       end
       add_unique_bounded(all_domains, seen_doc_domains, norm_domain, MAX_XML_ELEMENTS)
 
@@ -2745,6 +2749,7 @@ local function validate_crossdomain_policy(parsed_xml)
     subdomain_wildcard_detected = subdomain_wildcard_detected,
     wildcard_header_detected = wildcard_header_detected,
     wildcard_port_detected = wildcard_port_detected,
+    wildcard_grant_count = wildcard_grant_count,
     site_control_all_detected = site_control_all_detected,
     insecure_transport_allowed = insecure_transport_allowed,
     site_control = site_control,
@@ -2802,6 +2807,7 @@ local function validate_clientaccess_policy(parsed_xml)
   local policy_count = 0
   local resource_count = 0
   local socket_resource_count = 0
+  local wildcard_grant_count = 0
   local grants_root_subpaths = false
   local wildcard_detected = false
   local subdomain_wildcard_detected = false
@@ -2841,6 +2847,8 @@ local function validate_clientaccess_policy(parsed_xml)
         }
       end
       policy_count = policy_count + 1
+      local policy_wildcard_domains = 0
+      local policy_has_grant = false
 
       for _, pchild in ipairs(pol.children) do
         if pchild.name == "allow-from" then
@@ -2917,6 +2925,7 @@ local function validate_clientaccess_policy(parsed_xml)
 
             if wtype == "any" then
               wildcard_detected = true
+              policy_wildcard_domains = policy_wildcard_domains + 1
               add_unique_bounded(all_wildcards, seen_doc_wildcards, norm_uri, MAX_RECORDED_WILDCARDS)
             elseif wtype == "subdomain" or wtype == "tld" then
               subdomain_wildcard_detected = true
@@ -2971,6 +2980,7 @@ local function validate_clientaccess_policy(parsed_xml)
                 end
               end
               resource_count = resource_count + 1
+              policy_has_grant = true
             elseif gnode.name == "socket-resource" then
               if #gnode.children > 0 or gnode.has_text then
                 return {
@@ -2989,6 +2999,7 @@ local function validate_clientaccess_policy(parsed_xml)
                 }
               end
               socket_resource_count = socket_resource_count + 1
+              policy_has_grant = true
             else
               return {
                 ok = false,
@@ -3004,6 +3015,9 @@ local function validate_clientaccess_policy(parsed_xml)
             detail = "Unexpected child element <" .. pchild.name .. "> inside <policy>.",
           }
         end
+      end
+      if policy_has_grant then
+        wildcard_grant_count = wildcard_grant_count + policy_wildcard_domains
       end
     end
   end
@@ -3028,6 +3042,7 @@ local function validate_clientaccess_policy(parsed_xml)
     resource_count = resource_count,
     socket_resource_count = socket_resource_count,
     grants_root_subpaths = grants_root_subpaths,
+    wildcard_grant_count = wildcard_grant_count,
     wildcard_detected = wildcard_detected,
     subdomain_wildcard_detected = subdomain_wildcard_detected,
     wildcard_header_detected = wildcard_header_detected,
