@@ -300,6 +300,43 @@
         ]
       }
     },
+    "http-cookie-policy": {
+      "id": "http-cookie-policy",
+      "path": "scribe/http-cookie-policy.lua",
+      "sha256": "d9b5efae647a29b386d9fc70d8ddf6b2559248b6aa55a95ab28c6bd3dedf8bf8",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Cookie Policy",
+      "description": "Checks cookie attributes and recognizable BIG-IP persistence disclosure from a credential-free GET of the selected origin.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "session_cookie_name": {
+          "type": "cookie-name"
+        },
+        "require_httponly": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "http-cors": {
       "id": "http-cors",
       "path": "scribe/http-cors.lua",
