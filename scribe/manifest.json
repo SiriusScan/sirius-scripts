@@ -571,6 +571,33 @@
           "tcp"
         ]
       }
+    },
+    "amqp-server-properties": {
+      "id": "amqp-server-properties",
+      "path": "scribe/amqp-server-properties.lua",
+      "sha256": "aaad776a30aa10b6af4526abbdc217950b68becaa6b41ebdd503cd07a001351e",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "RabbitMQ Upstream Community Support Lifecycle",
+      "description": "Evaluates the RabbitMQ release reported in the selected AMQP listener’s initial Connection.Start against RabbitMQ’s upstream Community support calendar.",
+      "severity": "info",
+      "capabilities": [
+        "amqp.negotiate"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rabbitmq.com/release-information"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "services": [
+          "amqp",
+          "amqps",
+          "ssl/amqp"
+        ]
+      }
     }
   }
 }
