@@ -3,6 +3,63 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
+    "http-content-exposure": {
+      "id": "http-content-exposure",
+      "path": "scribe/http-content-exposure.lua",
+      "sha256": "ffa491838df7d0745cd8a344b94320063e7e788ea52434e0fe7a705d0297fc5a",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Content Exposure Policy",
+      "description": "Evaluates a single endpoint-bound HTTP GET for directory autoindex, Apache mod_status, phpinfo, or nginx stub_status exposure without retaining file names, request rows, or configuration values.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "autoindex",
+            "apache_status",
+            "phpinfo",
+            "nginx_status"
+          ]
+        },
+        "path": {
+          "type": "path"
+        },
+        "public_by_policy": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "restrict_metrics": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "service-exposure": {
       "id": "service-exposure",
       "path": "scribe/service-exposure.lua",
