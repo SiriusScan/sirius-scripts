@@ -3,6 +3,43 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
+    "ftp-capabilities": {
+      "id": "ftp-capabilities",
+      "path": "scribe/ftp-capabilities.lua",
+      "sha256": "2267c2928aa41927ce90cf82ed262071ddc3b7c4cb390f2fc79ac915c35a6865",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "FTP Cleartext Authentication Capabilities",
+      "description": "Checks a cleartext FTP endpoint via greeting and USER command without sending PASS to determine whether plaintext password exchange is offered.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "check_cleartext_auth": {
+          "type": "boolean"
+        },
+        "probe_username": {
+          "type": "identifier"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "mqtt-policy": {
       "id": "mqtt-policy",
       "path": "scribe/mqtt-policy.lua",
