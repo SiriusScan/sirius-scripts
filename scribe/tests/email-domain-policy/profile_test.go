@@ -2,7 +2,13 @@ package scan
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"math/big"
 	"net"
 	"os"
 	"strings"
@@ -34,6 +40,24 @@ func TestEmailDomainPolicySavedProfileRegression(t *testing.T) {
 	defer runner.Close()
 	resolver := &scribeRuntime{catalog: catalog, runner: runner}
 
+	makeRSAB64 := func(bits int) string {
+		n := new(big.Int).Lsh(big.NewInt(1), uint(bits-1))
+		n.Or(n, big.NewInt(0x55555555))
+		n.SetBit(n, 0, 1)
+		der, err := x509.MarshalPKIXPublicKey(&rsa.PublicKey{N: n, E: 65537})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return base64.StdEncoding.EncodeToString(der)
+	}
+	rsa768 := makeRSAB64(768)
+	rsa1024 := makeRSAB64(1024)
+	edPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edB64 := base64.StdEncoding.EncodeToString(edPub)
+
 	mustName := func(s string) dnsmessage.Name {
 		n, err := dnsmessage.NewName(s)
 		if err != nil {
@@ -64,6 +88,8 @@ func TestEmailDomainPolicySavedProfileRegression(t *testing.T) {
 		wantVIDs   []string
 		wantModes  map[string]string
 		wantDenial string
+		wantBits   int64
+		wantSel    string
 	}
 
 	// Single authoritative loopback UDP DNS server serving distinct domains per scenario.
@@ -96,7 +122,6 @@ func TestEmailDomainPolicySavedProfileRegression(t *testing.T) {
 			}
 			switch qname {
 			case "positive.example.test.":
-				// Authoritative NODATA for TXT -> SPF-ABSENT; clean MX.
 				if qtype == dnsmessage.TypeTXT {
 					resp.Authorities = []dnsmessage.Resource{soa("example.test.")}
 				} else {
@@ -109,6 +134,11 @@ func TestEmailDomainPolicySavedProfileRegression(t *testing.T) {
 				resp.Answers = []dnsmessage.Resource{{
 					Header: dnsmessage.ResourceHeader{Name: req.Questions[0].Name, Type: dnsmessage.TypeTXT, Class: dnsmessage.ClassINET},
 					Body:   &dnsmessage.TXTResource{TXT: []string{"v=DMARC1; p=none; rua=mailto:private-sentinel@example.test"}},
+				}}
+			case "s768._domainkey.positive.example.test.":
+				resp.Answers = []dnsmessage.Resource{{
+					Header: dnsmessage.ResourceHeader{Name: req.Questions[0].Name, Type: dnsmessage.TypeTXT, Class: dnsmessage.ClassINET},
+					Body:   &dnsmessage.TXTResource{TXT: []string{"v=DKIM1; k=rsa; n=private-sentinel; p=" + rsa768}},
 				}}
 			case "enforcing.example.test.":
 				if qtype == dnsmessage.TypeTXT {
@@ -124,8 +154,22 @@ func TestEmailDomainPolicySavedProfileRegression(t *testing.T) {
 					Header: dnsmessage.ResourceHeader{Name: req.Questions[0].Name, Type: dnsmessage.TypeTXT, Class: dnsmessage.ClassINET},
 					Body:   &dnsmessage.TXTResource{TXT: []string{"v=DMARC1; p=reject; sp=none"}},
 				}}
+			case "s1024._domainkey.enforcing.example.test.":
+				resp.Answers = []dnsmessage.Resource{{
+					Header: dnsmessage.ResourceHeader{Name: req.Questions[0].Name, Type: dnsmessage.TypeTXT, Class: dnsmessage.ClassINET},
+					Body:   &dnsmessage.TXTResource{TXT: []string{"v=DKIM1; k=rsa; p=" + rsa1024}},
+				}}
+			case "revoked._domainkey.enforcing.example.test.":
+				resp.Answers = []dnsmessage.Resource{{
+					Header: dnsmessage.ResourceHeader{Name: req.Questions[0].Name, Type: dnsmessage.TypeTXT, Class: dnsmessage.ClassINET},
+					Body:   &dnsmessage.TXTResource{TXT: []string{"v=DKIM1; k=rsa; p="}},
+				}}
+			case "ed1._domainkey.enforcing.example.test.":
+				resp.Answers = []dnsmessage.Resource{{
+					Header: dnsmessage.ResourceHeader{Name: req.Questions[0].Name, Type: dnsmessage.TypeTXT, Class: dnsmessage.ClassINET},
+					Body:   &dnsmessage.TXTResource{TXT: []string{"v=DKIM1; k=ed25519; p=" + edB64}},
+				}}
 			case "missing.example.test.":
-				// Referral for TXT (no SOA) and NODATA for MX -> SPF unknown, MX clean.
 				if qtype == dnsmessage.TypeTXT {
 					resp.Header.Authoritative = false
 					resp.Authorities = []dnsmessage.Resource{ns("missing.example.test.")}
@@ -133,8 +177,12 @@ func TestEmailDomainPolicySavedProfileRegression(t *testing.T) {
 					resp.Authorities = []dnsmessage.Resource{soa("example.test.")}
 				}
 			case "_dmarc.missing.example.test.":
-				// Authoritative NODATA at exact domain -> ambiguous ancestry -> unknown.
 				resp.Authorities = []dnsmessage.Resource{soa("example.test.")}
+			case "alias._domainkey.missing.example.test.":
+				resp.Answers = []dnsmessage.Resource{{
+					Header: dnsmessage.ResourceHeader{Name: req.Questions[0].Name, Type: dnsmessage.TypeCNAME, Class: dnsmessage.ClassINET},
+					Body:   &dnsmessage.CNAMEResource{CNAME: mustName("alias._domainkey.vendor.test.")},
+				}}
 			default:
 				t.Errorf("unexpected DNS walk/query name: %s", qname)
 			}
@@ -174,7 +222,56 @@ func TestEmailDomainPolicySavedProfileRegression(t *testing.T) {
 			wantDenial: "nodata",
 		},
 		{
-			name: "negative saved profile with valid SPF and enforcing DMARC produces zero records",
+			name: "positive saved profile triggers observed-only DKIM-SHORT 768-bit RSA",
+			profile: `{
+				"id": "dkim-selector-profile",
+				"enabled_scripts": ["scribe:email-domain-policy"],
+				"scribe_policy_args": {
+					"email-domain-policy": {
+						"mail_domain": "positive.example.test",
+						"dkim_selector": "s768"
+					}
+				}
+			}`,
+			wantQuery: 1,
+			wantVIDs:  []string{"SCRIBE-EMAIL-DOMAIN-POLICY-DKIM-SHORT"},
+			wantModes: map[string]string{"SCRIBE-EMAIL-DOMAIN-POLICY-DKIM-SHORT": "short_rsa"},
+			wantBits:  768,
+			wantSel:   "s768",
+		},
+		{
+			name: "positive saved profile triggers SPF-ABSENT, DMARC-MONITOR, and DKIM-SHORT together",
+			profile: `{
+				"id": "mail-full-profile",
+				"enabled_scripts": ["scribe:email-domain-policy"],
+				"scribe_policy_args": {
+					"email-domain-policy": {
+						"mail_domain": "positive.example.test",
+						"policy_id": "prod-sending-enforcement",
+						"vantage_class": "loopback",
+						"require_spf": true,
+						"require_dmarc_enforcement": true,
+						"dkim_selector": "s768"
+					}
+				}
+			}`,
+			wantQuery: 4,
+			wantVIDs: []string{
+				"SCRIBE-EMAIL-DOMAIN-POLICY-SPF-ABSENT",
+				"SCRIBE-EMAIL-DOMAIN-POLICY-DMARC-MONITOR",
+				"SCRIBE-EMAIL-DOMAIN-POLICY-DKIM-SHORT",
+			},
+			wantModes: map[string]string{
+				"SCRIBE-EMAIL-DOMAIN-POLICY-SPF-ABSENT":    "none",
+				"SCRIBE-EMAIL-DOMAIN-POLICY-DMARC-MONITOR": "none",
+				"SCRIBE-EMAIL-DOMAIN-POLICY-DKIM-SHORT":    "short_rsa",
+			},
+			wantDenial: "nodata",
+			wantBits:   768,
+			wantSel:    "s768",
+		},
+		{
+			name: "negative saved profile with valid SPF, enforcing DMARC, and 1024-bit DKIM produces zero records",
 			profile: `{
 				"id": "mail-enforce-clean",
 				"enabled_scripts": ["scribe:email-domain-policy"],
@@ -184,14 +281,43 @@ func TestEmailDomainPolicySavedProfileRegression(t *testing.T) {
 						"policy_id": "prod-sending-enforcement",
 						"vantage_class": "loopback",
 						"require_spf": true,
-						"require_dmarc_enforcement": true
+						"require_dmarc_enforcement": true,
+						"dkim_selector": "s1024"
 					}
 				}
 			}`,
-			wantQuery: 3,
+			wantQuery: 4,
 		},
 		{
-			name: "missing-evidence referral and ambiguous DMARC ancestry produce zero records",
+			name: "negative saved profile with revoked DKIM key produces zero records",
+			profile: `{
+				"id": "dkim-revoked",
+				"enabled_scripts": ["scribe:email-domain-policy"],
+				"scribe_policy_args": {
+					"email-domain-policy": {
+						"mail_domain": "enforcing.example.test",
+						"dkim_selector": "revoked"
+					}
+				}
+			}`,
+			wantQuery: 1,
+		},
+		{
+			name: "negative saved profile with Ed25519 non-RSA DKIM key produces zero records",
+			profile: `{
+				"id": "dkim-ed25519",
+				"enabled_scripts": ["scribe:email-domain-policy"],
+				"scribe_policy_args": {
+					"email-domain-policy": {
+						"mail_domain": "enforcing.example.test",
+						"dkim_selector": "ed1"
+					}
+				}
+			}`,
+			wantQuery: 1,
+		},
+		{
+			name: "missing-evidence referral, ambiguous DMARC ancestry, and CNAME DKIM alias produce zero records",
 			profile: `{
 				"id": "mail-enforce-unknown",
 				"enabled_scripts": ["scribe:email-domain-policy"],
@@ -201,11 +327,12 @@ func TestEmailDomainPolicySavedProfileRegression(t *testing.T) {
 						"policy_id": "prod-sending-enforcement",
 						"vantage_class": "loopback",
 						"require_spf": true,
-						"require_dmarc_enforcement": true
+						"require_dmarc_enforcement": true,
+						"dkim_selector": "alias"
 					}
 				}
 			}`,
-			wantQuery: 3,
+			wantQuery: 4,
 		},
 	} {
 		t.Run(sc.name, func(t *testing.T) {
@@ -231,20 +358,35 @@ func TestEmailDomainPolicySavedProfileRegression(t *testing.T) {
 					t.Fatalf("VID=%s, want %s", rec.VID, wantVID)
 				}
 				meta := rec.Metadata["finding_metadata"].(map[string]any)
-				if meta["effective_mode"] != sc.wantModes[wantVID] ||
-					meta["policy_id"] != "prod-sending-enforcement" ||
-					meta["vantage_class"] != "loopback" ||
-					meta["policy_match"] != true ||
-					meta["rrset_complete"] != true ||
-					meta["authoritative"] != true {
-					t.Fatalf("unexpected finding_metadata on %s: %#v", wantVID, meta)
-				}
-				if wantVID == "SCRIBE-EMAIL-DOMAIN-POLICY-SPF-ABSENT" && meta["denial_kind"] != sc.wantDenial {
-					t.Fatalf("denial_kind=%#v, want %q", meta["denial_kind"], sc.wantDenial)
+				if wantVID == "SCRIBE-EMAIL-DOMAIN-POLICY-DKIM-SHORT" {
+					if meta["policy_kind"] != "dkim" ||
+						meta["effective_mode"] != "short_rsa" ||
+						meta["scope"] != "selector" ||
+						meta["selector"] != sc.wantSel ||
+						meta["selector_supplied"] != true ||
+						meta["key_bits"] != sc.wantBits ||
+						meta["key_algorithm"] != "rsa" ||
+						meta["observation_complete"] != true ||
+						meta["rrset_complete"] != true ||
+						meta["authoritative"] != true {
+						t.Fatalf("unexpected DKIM finding_metadata: %#v", meta)
+					}
+				} else {
+					if meta["effective_mode"] != sc.wantModes[wantVID] ||
+						meta["policy_id"] != "prod-sending-enforcement" ||
+						meta["vantage_class"] != "loopback" ||
+						meta["policy_match"] != true ||
+						meta["rrset_complete"] != true ||
+						meta["authoritative"] != true {
+						t.Fatalf("unexpected finding_metadata on %s: %#v", wantVID, meta)
+					}
+					if wantVID == "SCRIBE-EMAIL-DOMAIN-POLICY-SPF-ABSENT" && meta["denial_kind"] != sc.wantDenial {
+						t.Fatalf("denial_kind=%#v, want %q", meta["denial_kind"], sc.wantDenial)
+					}
 				}
 				raw, _ := json.Marshal(rec)
-				if strings.Contains(string(raw), "private-sentinel") {
-					t.Fatalf("record leaked private rua sentinel: %s", raw)
+				if strings.Contains(string(raw), "private-sentinel") || strings.Contains(string(raw), rsa768[:24]) {
+					t.Fatalf("record leaked private sentinel or raw key: %s", raw)
 				}
 			}
 		})
@@ -255,7 +397,9 @@ func TestEmailDomainPolicySavedProfileRegression(t *testing.T) {
 		name, args, want string
 	}{
 		{"forged dmarc_records", `{"mail_domain":"example.test","dmarc_records":"v=DMARC1; p=none"}`, "undeclared policy argument"},
+		{"forged dkim_key_bits", `{"mail_domain":"example.test","dkim_selector":"s1","dkim_key_bits":512}`, "undeclared policy argument"},
 		{"invalid mail_domain trailing dot", `{"mail_domain":"example.test.","policy_id":"p","vantage_class":"loopback","require_spf":true}`, "invalid value"},
+		{"invalid dkim_selector spaces", `{"mail_domain":"example.test","dkim_selector":"bad selector"}`, "invalid value"},
 		{"non-boolean require_dmarc_enforcement", `{"mail_domain":"example.test","policy_id":"p","vantage_class":"loopback","require_dmarc_enforcement":"yes"}`, "invalid value"},
 	} {
 		t.Run("reject_"+tc.name, func(t *testing.T) {

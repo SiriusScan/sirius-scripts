@@ -3,12 +3,14 @@
 
 local MODULE_ID = "email-domain-policy"
 local MODULE_NAME = "Email Domain Policy"
-local MAX_REQUESTS = 3
+local MAX_REQUESTS = 4
 
 local REFERENCES = {
   spf = "https://www.rfc-editor.org/rfc/rfc7208.html",
   mx = "https://www.rfc-editor.org/rfc/rfc7505.html",
   dmarc = "https://www.rfc-editor.org/rfc/rfc9989.html",
+  dkim = "https://www.rfc-editor.org/rfc/rfc8301.html",
+  dkim_rfc6376 = "https://www.rfc-editor.org/rfc/rfc6376.html",
 }
 
 local VALID_DISPATCH_MODES = {
@@ -132,17 +134,39 @@ local function optional_bool(args, key, default_val)
   return v, true
 end
 
+-- Strict DNS sub-domain selector validator (RFC 6376 §3.1).
+local function normalize_dkim_selector(raw, domain)
+  if type(raw) ~= "string" or #raw == 0 or #raw > 240 then return nil end
+  if raw:sub(1, 1) == "." or raw:sub(-1) == "." or find_plain(raw, ":", 1) then return nil end
+  local labels = {}
+  local pos = 1
+  while pos <= #raw do
+    local dot = find_plain(raw, ".", pos)
+    local label = dot and raw:sub(pos, dot - 1) or raw:sub(pos)
+    if #label == 0 or #label > 63 then return nil end
+    if label:sub(1, 1) == "-" or label:sub(-1) == "-" then return nil end
+    if not label:match("^[A-Za-z0-9_%-]+$") then return nil end
+    labels[#labels + 1] = label:lower()
+    if not dot then break end
+    pos = dot + 1
+  end
+  if #labels == 0 then return nil end
+  local selector = table.concat(labels, ".")
+  if #(selector .. "._domainkey." .. domain) > 253 then return nil end
+  return selector
+end
+
 local function selected_policy(args)
   if type(args) ~= "table" then return nil, "policy_missing" end
   local domain = normalize_mail_domain(args.mail_domain)
   if not domain then return nil, "mail_domain_missing_or_invalid" end
-  if type(args.policy_id) ~= "string" or #args.policy_id == 0 or #args.policy_id > 64
-      or not args.policy_id:match("^[A-Za-z0-9][A-Za-z0-9._%-]*$") then
-    return nil, "policy_id_missing_or_invalid"
+
+  local dkim_selector = nil
+  if args.dkim_selector ~= nil then
+    dkim_selector = normalize_dkim_selector(args.dkim_selector, domain)
+    if not dkim_selector then return nil, "dkim_selector_invalid" end
   end
-  if not VALID_VANTAGES[args.vantage_class] then
-    return nil, "vantage_class_missing_or_invalid"
-  end
+
   local check_spf, ok1 = optional_bool(args, "check_spf", true)
   local check_mx, ok2 = optional_bool(args, "check_mx", true)
   local require_spf, ok3 = optional_bool(args, "require_spf", false)
@@ -150,17 +174,37 @@ local function selected_policy(args)
   if not (ok1 and ok2 and ok3 and ok4) then
     return nil, "invalid_policy_flag"
   end
-  if not check_spf and not check_mx and not require_dmarc_enforcement then
+
+  local has_policy_ctx = false
+  if args.policy_id ~= nil or args.vantage_class ~= nil then
+    if type(args.policy_id) ~= "string" or #args.policy_id == 0 or #args.policy_id > 64
+        or not args.policy_id:match("^[A-Za-z0-9][A-Za-z0-9._%-]*$") then
+      return nil, "policy_id_missing_or_invalid"
+    end
+    if not VALID_VANTAGES[args.vantage_class] then
+      return nil, "vantage_class_missing_or_invalid"
+    end
+    has_policy_ctx = true
+  elseif not dkim_selector then
+    return nil, "policy_id_missing_or_invalid"
+  end
+
+  local run_spf = has_policy_ctx and check_spf
+  local run_mx = has_policy_ctx and check_mx
+  local run_dmarc = has_policy_ctx and require_dmarc_enforcement
+  if not run_spf and not run_mx and not run_dmarc and not dkim_selector then
     return nil, "no_checks_enabled"
   end
+
   return {
     mail_domain = domain,
-    policy_id = args.policy_id,
-    vantage_class = args.vantage_class,
-    check_spf = check_spf,
-    check_mx = check_mx,
-    require_spf = require_spf,
-    require_dmarc_enforcement = require_dmarc_enforcement,
+    policy_id = has_policy_ctx and args.policy_id or nil,
+    vantage_class = has_policy_ctx and args.vantage_class or nil,
+    check_spf = run_spf,
+    check_mx = run_mx,
+    require_spf = has_policy_ctx and require_spf,
+    require_dmarc_enforcement = run_dmarc,
+    dkim_selector = dkim_selector,
   }, nil
 end
 
@@ -1086,6 +1130,105 @@ local function evaluate_dmarc_rrset(resp, dmarc_qname)
   }
 end
 
+-- === RFC 6376 / RFC 8301 DKIM KEY EVALUATOR ===
+
+local function evaluate_dkim_rrset(resp, dkim_qname)
+  local kind, detail_code = classify_dns_response(resp, dkim_qname, "TXT")
+  if kind == "nodata" or kind == "nxdomain" then
+    return {
+      state = "unknown",
+      detail_code = "dkim_key_absent",
+      effective_mode = "absent",
+      rrset_complete = true,
+      dkim_record_count = 0,
+      txt_record_count = 0,
+    }
+  end
+  if kind ~= "answer" then
+    return { state = "unknown", detail_code = detail_code, rrset_complete = false }
+  end
+
+  local txt_count = #resp.records
+  -- RFC 6376 §3.6.2.2: TXT RRs MUST be unique for a particular selector name.
+  if txt_count ~= 1 then
+    return {
+      state = "unknown",
+      detail_code = "dkim_multiple_txt_records",
+      effective_mode = "ambiguous",
+      rrset_complete = true,
+      txt_record_count = txt_count,
+    }
+  end
+
+  local rec = resp.records[1]
+  if type(rec) ~= "table" or type(rec.dkim) ~= "table" then
+    return { state = "unknown", detail_code = "dkim_parser_unavailable", rrset_complete = false }
+  end
+  local dkim = rec.dkim
+  if dkim.state == "valid_rsa" and is_integer(dkim.key_bits) and dkim.key_bits > 0 then
+    if dkim.key_bits < 1024 then
+      return {
+        state = "matched",
+        condition = "dkim-short",
+        effective_mode = "short_rsa",
+        key_bits = dkim.key_bits,
+        key_algorithm = "rsa",
+        rrset_complete = true,
+        dkim_record_count = 1,
+        txt_record_count = 1,
+      }
+    end
+    return {
+      state = "not_matched",
+      effective_mode = "rsa_ok",
+      key_bits = dkim.key_bits,
+      key_algorithm = "rsa",
+      rrset_complete = true,
+      dkim_record_count = 1,
+      txt_record_count = 1,
+    }
+  end
+  if dkim.state == "revoked" then
+    return {
+      state = "not_matched",
+      effective_mode = "revoked",
+      key_algorithm = type(dkim.key_algorithm) == "string" and dkim.key_algorithm or nil,
+      rrset_complete = true,
+      dkim_record_count = 1,
+      txt_record_count = 1,
+    }
+  end
+  if dkim.state == "non_rsa" then
+    return {
+      state = "not_matched",
+      effective_mode = "non_rsa",
+      key_algorithm = type(dkim.key_algorithm) == "string" and dkim.key_algorithm or nil,
+      rrset_complete = true,
+      dkim_record_count = 1,
+      txt_record_count = 1,
+    }
+  end
+  if dkim.state == "non_email_service" then
+    return {
+      state = "unknown",
+      detail_code = "dkim_non_email_service",
+      effective_mode = "ambiguous",
+      key_algorithm = type(dkim.key_algorithm) == "string" and dkim.key_algorithm or nil,
+      rrset_complete = true,
+      dkim_record_count = 1,
+      txt_record_count = 1,
+    }
+  end
+  return {
+    state = "unknown",
+    detail_code = "dkim_malformed_" .. tostring(dkim.detail_code or "invalid"),
+    effective_mode = "invalid",
+    rrset_complete = true,
+    dkim_record_count = 1,
+    txt_record_count = 1,
+  }
+end
+
 -- === RFC 7505 MX NULL CONFLICT EVALUATOR ===
 
 local function evaluate_mx_rrset(resp, policy)
@@ -1253,6 +1396,7 @@ return {
                 spf_all = "unknown",
                 spf_absent = "unknown",
                 dmarc_monitor = "unknown",
+                dkim_short = "unknown",
                 mx_null_conflict = "unknown",
               },
             },
@@ -1291,9 +1435,10 @@ return {
       spf_all = "unknown",
       spf_absent = "unknown",
       dmarc_monitor = "unknown",
+      dkim_short = "unknown",
       mx_null_conflict = "unknown",
     }
-    local spf_obs, mx_obs, dmarc_obs = nil, nil, nil
+    local spf_obs, mx_obs, dmarc_obs, dkim_obs = nil, nil, nil, nil
     local any_authoritative_dns = false
     local any_inconclusive = false
 
@@ -1454,6 +1599,53 @@ return {
       end
     end
 
+    if policy.dkim_selector then
+      local dkim_qname = policy.dkim_selector .. "._domainkey." .. policy.mail_domain
+      local dkim_resp = do_dns_query(dkim_qname, "TXT")
+      local res = evaluate_dkim_rrset(dkim_resp, dkim_qname)
+      dkim_obs = {
+        state = res.state,
+        effective_mode = res.effective_mode,
+        rrset_complete = res.rrset_complete == true,
+        detail_code = res.detail_code,
+        selector = policy.dkim_selector,
+      }
+      if res.key_bits then dkim_obs.key_bits = res.key_bits end
+      if res.key_algorithm then dkim_obs.key_algorithm = res.key_algorithm end
+      if res.rrset_complete then any_authoritative_dns = true end
+      if res.state == "matched" and res.condition == "dkim-short" then
+        conditions.dkim_short = "matched"
+        findings[#findings + 1] = {
+          id = "dkim-short",
+          title = "Published DKIM RSA key below 1024 bits",
+          severity = "medium",
+          evidence = "Authoritative complete DKIM TXT record for the supplied active selector publishes a valid RSA public key with modulus shorter than 1024 bits.",
+          references = { REFERENCES.dkim, REFERENCES.dkim_rfc6376 },
+          metadata = {
+            schema_version = 1,
+            policy_kind = "dkim",
+            effective_mode = "short_rsa",
+            scope = "selector",
+            mail_domain = policy.mail_domain,
+            selector = policy.dkim_selector,
+            rrset_complete = true,
+            selector_supplied = true,
+            key_bits = res.key_bits,
+            key_algorithm = "rsa",
+            observation_complete = true,
+            rrtype = "TXT",
+            authoritative = true,
+            dkim_record_count = 1,
+            txt_record_count = res.txt_record_count,
+          },
+        }
+      elseif res.state == "not_matched" then
+        conditions.dkim_short = "not_matched"
+      else
+        any_inconclusive = true
+      end
+    end
+
     if policy.check_mx then
       local mx_resp = do_dns_query(policy.mail_domain, "MX")
       local res = evaluate_mx_rrset(mx_resp, policy)
@@ -1514,12 +1706,13 @@ return {
 
     local observations = {
       mail_domain = policy.mail_domain,
-      policy_id = policy.policy_id,
-      vantage_class = policy.vantage_class,
       conditions = conditions,
     }
+    if policy.policy_id then observations.policy_id = policy.policy_id end
+    if policy.vantage_class then observations.vantage_class = policy.vantage_class end
     if spf_obs then observations.spf = spf_obs end
     if dmarc_obs then observations.dmarc = dmarc_obs end
+    if dkim_obs then observations.dkim = dkim_obs end
     if mx_obs then observations.mx = mx_obs end
 
     local output = {

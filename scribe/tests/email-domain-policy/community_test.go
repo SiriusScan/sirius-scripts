@@ -1,9 +1,17 @@
 package scribe
 
 import (
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +31,28 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 	const sentinel = "PRIVATE-FIXTURE-SENTINEL"
 	const mxSentinel = "secret-mx-sentinel.example.test"
 	const ruaSentinel = "mailto:dmarc-private-sentinel@example.test"
+
+	rsa512 := makeTestRSASPKIBase64(t, 512)
+	rsa1023 := makeTestRSASPKIBase64(t, 1023)
+	rsa1024 := makeTestRSASPKIBase64(t, 1024)
+	rsa2048 := makeTestRSASPKIBase64(t, 2048)
+	n512 := new(big.Int).Lsh(big.NewInt(1), 511)
+	n512.SetBit(n512, 0, 1)
+	pkcs1Raw := base64.StdEncoding.EncodeToString(x509.MarshalPKCS1PublicKey(&rsa.PublicKey{N: n512, E: 65537}))
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecDER, err := x509.MarshalPKIXPublicKey(&ecKey.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecB64 := base64.StdEncoding.EncodeToString(ecDER)
+	edPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edB64 := base64.StdEncoding.EncodeToString(edPub)
 
 	ctx := t.Context()
 	catalog := NewCatalog(root, nil)
@@ -63,6 +93,7 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 		{"check_mx", "boolean"},
 		{"require_spf", "boolean"},
 		{"require_dmarc_enforcement", "boolean"},
+		{"dkim_selector", "identifier"},
 	} {
 		rule, ok := entry.PolicyArgs[check.key].(map[string]any)
 		if !ok || rule["type"] != check.typ {
@@ -87,6 +118,9 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 		rrtype        string
 		severity      string
 		denialKind    string
+		keyBits       int64
+		selector      string
+		observedOnly  bool
 	}
 	type dnsFixture struct {
 		rcode         dnsmessage.RCode
@@ -99,14 +133,18 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 		mx            []mxEntry
 	}
 
-	buildAnswer := func(t *testing.T, req dnsmessage.Message, wantDomain string, f dnsFixture) []byte {
+	buildAnswer := func(t *testing.T, req dnsmessage.Message, wantDomain, wantSelector string, f dnsFixture) []byte {
 		t.Helper()
 		if req.Header.RecursionDesired {
 			t.Errorf("module sent RD=1 query for %s", req.Questions[0].Name.String())
 		}
 		qname := strings.ToLower(req.Questions[0].Name.String())
-		if qname != wantDomain+"." && qname != "_dmarc."+wantDomain+"." {
-			t.Errorf("unexpected DNS walk or query name: %s (want %s. or _dmarc.%s.)", qname, wantDomain, wantDomain)
+		wantDKIM := ""
+		if wantSelector != "" {
+			wantDKIM = strings.ToLower(wantSelector) + "._domainkey." + wantDomain + "."
+		}
+		if qname != wantDomain+"." && qname != "_dmarc."+wantDomain+"." && (wantDKIM == "" || qname != wantDKIM) {
+			t.Errorf("unexpected DNS walk or query name: %s (want %s., _dmarc.%s., or %s)", qname, wantDomain, wantDomain, wantDKIM)
 		}
 		var answers []dnsmessage.Resource
 		if f.cname != "" {
@@ -205,14 +243,17 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 		name         string
 		proto        string
 		mailDomain   string
+		selector     string
+		noBasePolicy bool
 		txt          dnsFixture
 		dmarc        dnsFixture
+		dkim         dnsFixture
 		mx           dnsFixture
 		argsOverride map[string]any
 		wantQueries  int32
 		want         []wantFinding
 	}{
-		// Positive cases for all 5 stable catalog IDs
+		// Positive cases for all 6 stable catalog IDs
 		{
 			name:  "positive SPF duplicate (UDP)",
 			proto: "udp",
@@ -315,22 +356,55 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 			want:         []wantFinding{{id: "DMARC-MONITOR", policyKind: "dmarc", effectiveMode: "none", rrtype: "TXT", severity: "low"}},
 		},
 		{
-			name:  "positive combined SPF absent, DMARC monitor, and MX null conflict (TCP)",
-			proto: "tcp",
-			txt:   dnsFixture{authoritative: true, soaOwner: "example.test."},
+			name:     "positive DKIM short 512-bit RSA key multi-chunk (UDP)",
+			proto:    "udp",
+			selector: "s1",
+			txt:      dnsFixture{authoritative: true, txt: [][]string{{"v=spf1 -all"}}},
+			dkim: dnsFixture{
+				authoritative: true,
+				txt:           [][]string{{"v=DKIM1; k=rsa; n=" + sentinel + "; p=" + rsa512[:40], rsa512[40:]}},
+			},
+			mx:           cleanNODATA,
+			argsOverride: map[string]any{"dkim_selector": "S1"},
+			wantQueries:  3,
+			want:         []wantFinding{{id: "DKIM-SHORT", policyKind: "dkim", effectiveMode: "short_rsa", rrtype: "TXT", severity: "medium", keyBits: 512, selector: "s1", observedOnly: true}},
+		},
+		{
+			name:         "positive DKIM short 1023-bit RSA observed-only without policy_id (TCP)",
+			proto:        "tcp",
+			selector:     "202601.mail",
+			noBasePolicy: true,
+			dkim: dnsFixture{
+				authoritative: true,
+				txt:           [][]string{{"p=" + rsa1023}},
+			},
+			argsOverride: map[string]any{"mail_domain": "example.test", "dkim_selector": "202601.mail"},
+			wantQueries:  1,
+			want:         []wantFinding{{id: "DKIM-SHORT", policyKind: "dkim", effectiveMode: "short_rsa", rrtype: "TXT", severity: "medium", keyBits: 1023, selector: "202601.mail", observedOnly: true}},
+		},
+		{
+			name:     "positive combined SPF absent, DMARC monitor, DKIM short, and MX null conflict (TCP)",
+			proto:    "tcp",
+			selector: "s1",
+			txt:      dnsFixture{authoritative: true, soaOwner: "example.test."},
 			dmarc: dnsFixture{
 				authoritative: true,
 				txt:           [][]string{{"v=DMARC1; p=NONE; pct=100; rua=" + ruaSentinel}},
+			},
+			dkim: dnsFixture{
+				authoritative: true,
+				txt:           [][]string{{"v=DKIM1; k=rsa; t=y; p=" + rsa512}},
 			},
 			mx: dnsFixture{
 				authoritative: true,
 				mx:            []mxEntry{{0, "."}, {20, mxSentinel + "."}},
 			},
-			argsOverride: map[string]any{"require_spf": true, "require_dmarc_enforcement": true},
-			wantQueries:  3,
+			argsOverride: map[string]any{"require_spf": true, "require_dmarc_enforcement": true, "dkim_selector": "s1"},
+			wantQueries:  4,
 			want: []wantFinding{
 				{id: "SPF-ABSENT", policyKind: "spf", effectiveMode: "none", rrtype: "TXT", severity: "low", denialKind: "nodata"},
 				{id: "DMARC-MONITOR", policyKind: "dmarc", effectiveMode: "none", rrtype: "TXT", severity: "low"},
+				{id: "DKIM-SHORT", policyKind: "dkim", effectiveMode: "short_rsa", rrtype: "TXT", severity: "medium", keyBits: 512, selector: "s1", observedOnly: true},
 				{id: "MX-NULL-CONFLICT", policyKind: "mx", effectiveMode: "null_mx_conflict", rrtype: "MX", severity: "low"},
 			},
 		},
@@ -344,6 +418,124 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 			},
 			wantQueries: 2,
 			want:        []wantFinding{{id: "MX-NULL-CONFLICT", policyKind: "mx", effectiveMode: "null_mx_conflict", rrtype: "MX", severity: "low"}},
+		},
+
+		// Counterexamples & missing-evidence for DKIM-SHORT
+		{
+			name:         "counterexample DKIM 1024-bit RSA boundary is not short",
+			proto:        "udp",
+			selector:     "s1",
+			noBasePolicy: true,
+			dkim:         dnsFixture{authoritative: true, txt: [][]string{{"v=DKIM1; k=rsa; p=" + rsa1024}}},
+			argsOverride: map[string]any{"mail_domain": "example.test", "dkim_selector": "s1"},
+			wantQueries:  1,
+		},
+		{
+			name:         "counterexample DKIM 2048-bit RSA is not short",
+			proto:        "udp",
+			selector:     "s1",
+			noBasePolicy: true,
+			dkim:         dnsFixture{authoritative: true, txt: [][]string{{"v=DKIM1; k=rsa; p=" + rsa2048[:200], rsa2048[200:]}}},
+			argsOverride: map[string]any{"mail_domain": "example.test", "dkim_selector": "s1"},
+			wantQueries:  1,
+		},
+		{
+			name:         "counterexample DKIM revoked empty p= is not short",
+			proto:        "udp",
+			selector:     "s1",
+			noBasePolicy: true,
+			dkim:         dnsFixture{authoritative: true, txt: [][]string{{"v=DKIM1; k=rsa; p="}}},
+			argsOverride: map[string]any{"mail_domain": "example.test", "dkim_selector": "s1"},
+			wantQueries:  1,
+		},
+		{
+			name:         "counterexample DKIM non-RSA ed25519 key is not short",
+			proto:        "udp",
+			selector:     "s1",
+			noBasePolicy: true,
+			dkim:         dnsFixture{authoritative: true, txt: [][]string{{"v=DKIM1; k=ed25519; p=" + edB64}}},
+			argsOverride: map[string]any{"mail_domain": "example.test", "dkim_selector": "s1"},
+			wantQueries:  1,
+		},
+		{
+			name:         "missing-evidence DKIM CNAME alias yields unknown",
+			proto:        "udp",
+			selector:     "s1",
+			noBasePolicy: true,
+			dkim:         dnsFixture{authoritative: true, cname: "s1._domainkey.provider.test.", txt: [][]string{{"v=DKIM1; k=rsa; p=" + rsa512}}},
+			argsOverride: map[string]any{"mail_domain": "example.test", "dkim_selector": "s1"},
+			wantQueries:  1,
+		},
+		{
+			name:         "missing-evidence DKIM referral NS without SOA yields unknown",
+			proto:        "udp",
+			selector:     "s1",
+			noBasePolicy: true,
+			dkim:         dnsFixture{authoritative: false, nsOwner: "_domainkey.example.test."},
+			argsOverride: map[string]any{"mail_domain": "example.test", "dkim_selector": "s1"},
+			wantQueries:  1,
+		},
+		{
+			name:         "missing-evidence DKIM authoritative NODATA absent key yields unknown",
+			proto:        "udp",
+			selector:     "s1",
+			noBasePolicy: true,
+			dkim:         dnsFixture{authoritative: true, soaOwner: "example.test."},
+			argsOverride: map[string]any{"mail_domain": "example.test", "dkim_selector": "s1"},
+			wantQueries:  1,
+		},
+		{
+			name:         "missing-evidence DKIM multiple TXT records yields unknown",
+			proto:        "udp",
+			selector:     "s1",
+			noBasePolicy: true,
+			dkim:         dnsFixture{authoritative: true, txt: [][]string{{"v=DKIM1; k=rsa; p=" + rsa512}, {"v=DKIM1; k=rsa; p=" + rsa1024}}},
+			argsOverride: map[string]any{"mail_domain": "example.test", "dkim_selector": "s1"},
+			wantQueries:  1,
+		},
+		{
+			name:         "missing-evidence DKIM malformed raw PKCS1 yields unknown",
+			proto:        "udp",
+			selector:     "s1",
+			noBasePolicy: true,
+			dkim:         dnsFixture{authoritative: true, txt: [][]string{{"v=DKIM1; k=rsa; p=" + pkcs1Raw}}},
+			argsOverride: map[string]any{"mail_domain": "example.test", "dkim_selector": "s1"},
+			wantQueries:  1,
+		},
+		{
+			name:         "missing-evidence DKIM malformed ECDSA SPKI under k=rsa yields unknown",
+			proto:        "udp",
+			selector:     "s1",
+			noBasePolicy: true,
+			dkim:         dnsFixture{authoritative: true, txt: [][]string{{"v=DKIM1; k=rsa; p=" + ecB64}}},
+			argsOverride: map[string]any{"mail_domain": "example.test", "dkim_selector": "s1"},
+			wantQueries:  1,
+		},
+		{
+			name:         "missing-evidence DKIM non-email service s=other yields unknown",
+			proto:        "udp",
+			selector:     "s1",
+			noBasePolicy: true,
+			dkim:         dnsFixture{authoritative: true, txt: [][]string{{"v=DKIM1; k=rsa; s=other; p=" + rsa512}}},
+			argsOverride: map[string]any{"mail_domain": "example.test", "dkim_selector": "s1"},
+			wantQueries:  1,
+		},
+		{
+			name:         "missing-evidence DKIM unauthoritative and truncated yield unknown",
+			proto:        "udp",
+			selector:     "s1",
+			noBasePolicy: true,
+			dkim:         dnsFixture{authoritative: false, truncated: true, txt: [][]string{{"v=DKIM1; k=rsa; p=" + rsa512}}},
+			argsOverride: map[string]any{"mail_domain": "example.test", "dkim_selector": "s1"},
+			wantQueries:  1,
+		},
+		{
+			name:         "invalid dkim_selector with trailing dot sends 0 queries",
+			proto:        "udp",
+			noBasePolicy: true,
+			dkim:         dnsFixture{authoritative: true, txt: [][]string{{"v=DKIM1; k=rsa; p=" + rsa512}}},
+			argsOverride: map[string]any{"mail_domain": "example.test", "dkim_selector": "s1."},
+			wantQueries:  0,
 		},
 
 		// Counterexamples for SPF-ABSENT
@@ -678,13 +870,16 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 			handler := func(req dnsmessage.Message, _ []byte) []byte {
 				qname := strings.ToLower(req.Questions[0].Name.String())
 				if req.Questions[0].Type == dnsmessage.TypeTXT && qname == "_dmarc."+wantDomain+"." {
-					return buildAnswer(t, req, wantDomain, tc.dmarc)
+					return buildAnswer(t, req, wantDomain, tc.selector, tc.dmarc)
+				}
+				if req.Questions[0].Type == dnsmessage.TypeTXT && tc.selector != "" && qname == strings.ToLower(tc.selector)+"._domainkey."+wantDomain+"." {
+					return buildAnswer(t, req, wantDomain, tc.selector, tc.dkim)
 				}
 				switch req.Questions[0].Type {
 				case dnsmessage.TypeTXT:
-					return buildAnswer(t, req, wantDomain, tc.txt)
+					return buildAnswer(t, req, wantDomain, tc.selector, tc.txt)
 				case dnsmessage.TypeMX:
-					return buildAnswer(t, req, wantDomain, tc.mx)
+					return buildAnswer(t, req, wantDomain, tc.selector, tc.mx)
 				default:
 					t.Errorf("unexpected qtype %v", req.Questions[0].Type)
 					return nil
@@ -701,14 +896,18 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 			args := map[string]any{
 				"spf_records":   []any{"v=spf1 +all", "v=spf1 -all"},
 				"dmarc_records": []any{"v=DMARC1; p=none"},
+				"dkim_records":  []any{"v=DKIM1; k=rsa; p=" + rsa512},
+				"dkim_key_bits": 512,
 				"mx_records":    []any{"0 .", "10 " + mxSentinel},
 				"dns_response":  map[string]any{"authoritative": true, "rcode": "NOERROR"},
 				"raw_evidence":  sentinel,
 				"records":       []any{sentinel},
 				"findings":      []any{map[string]any{"id": "forged"}},
 			}
-			for k, v := range basePolicy {
-				args[k] = v
+			if !tc.noBasePolicy {
+				for k, v := range basePolicy {
+					args[k] = v
+				}
 			}
 			for k, v := range tc.argsOverride {
 				args[k] = v
@@ -739,8 +938,10 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 				t.Fatalf("DNS queries = %d, want %d", got, tc.wantQueries)
 			}
 			outJSON, err := json.Marshal(result.Output)
-			if err != nil || strings.Contains(string(outJSON), sentinel) || strings.Contains(string(outJSON), mxSentinel) || strings.Contains(string(outJSON), ruaSentinel) {
-				t.Fatalf("output leaked fixture sentinel or failed to marshal: %s err=%v", outJSON, err)
+			if err != nil || strings.Contains(string(outJSON), sentinel) || strings.Contains(string(outJSON), mxSentinel) ||
+				strings.Contains(string(outJSON), ruaSentinel) || strings.Contains(string(outJSON), rsa512[:24]) ||
+				strings.Contains(string(outJSON), rsa1023[:24]) {
+				t.Fatalf("output leaked fixture sentinel or raw key material: %s err=%v", outJSON, err)
 			}
 			records := MapResult(module, result)
 			if len(records) != len(tc.want) {
@@ -755,25 +956,43 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 					t.Fatalf("severity = %s, want %s", rec.Severity, w.severity)
 				}
 				meta := rec.Metadata["finding_metadata"].(map[string]any)
-				if meta["policy_kind"] != w.policyKind ||
-					meta["effective_mode"] != w.effectiveMode ||
-					meta["scope"] != "mail_domain" ||
-					meta["mail_domain"] != wantDomain ||
-					meta["rrset_complete"] != true ||
-					meta["selector_supplied"] != false ||
-					meta["policy_id"] != "mail-domain-baseline" ||
-					meta["vantage_class"] != "loopback" ||
-					meta["policy_match"] != true ||
-					meta["rrtype"] != w.rrtype ||
-					meta["authoritative"] != true {
-					t.Fatalf("unexpected typed finding_metadata: %#v", meta)
-				}
-				if w.denialKind != "" && meta["denial_kind"] != w.denialKind {
-					t.Fatalf("denial_kind = %#v, want %q", meta["denial_kind"], w.denialKind)
+				if w.observedOnly {
+					if meta["policy_kind"] != w.policyKind ||
+						meta["effective_mode"] != w.effectiveMode ||
+						meta["scope"] != "selector" ||
+						meta["mail_domain"] != wantDomain ||
+						meta["selector"] != w.selector ||
+						meta["rrset_complete"] != true ||
+						meta["selector_supplied"] != true ||
+						meta["key_bits"] != w.keyBits ||
+						meta["key_algorithm"] != "rsa" ||
+						meta["observation_complete"] != true ||
+						meta["rrtype"] != w.rrtype ||
+						meta["authoritative"] != true {
+						t.Fatalf("unexpected DKIM typed finding_metadata: %#v", meta)
+					}
+				} else {
+					if meta["policy_kind"] != w.policyKind ||
+						meta["effective_mode"] != w.effectiveMode ||
+						meta["scope"] != "mail_domain" ||
+						meta["mail_domain"] != wantDomain ||
+						meta["rrset_complete"] != true ||
+						meta["selector_supplied"] != false ||
+						meta["policy_id"] != "mail-domain-baseline" ||
+						meta["vantage_class"] != "loopback" ||
+						meta["policy_match"] != true ||
+						meta["rrtype"] != w.rrtype ||
+						meta["authoritative"] != true {
+						t.Fatalf("unexpected typed finding_metadata: %#v", meta)
+					}
+					if w.denialKind != "" && meta["denial_kind"] != w.denialKind {
+						t.Fatalf("denial_kind = %#v, want %q", meta["denial_kind"], w.denialKind)
+					}
 				}
 				recJSON, err := json.Marshal(rec)
-				if err != nil || strings.Contains(string(recJSON), sentinel) || strings.Contains(string(recJSON), mxSentinel) || strings.Contains(string(recJSON), ruaSentinel) {
-					t.Fatalf("mapped record leaked sentinel: %s err=%v", recJSON, err)
+				if err != nil || strings.Contains(string(recJSON), sentinel) || strings.Contains(string(recJSON), mxSentinel) ||
+					strings.Contains(string(recJSON), ruaSentinel) || strings.Contains(string(recJSON), rsa512[:24]) {
+					t.Fatalf("mapped record leaked sentinel or raw key: %s err=%v", recJSON, err)
 				}
 			}
 		})

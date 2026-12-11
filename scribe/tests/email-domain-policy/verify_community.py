@@ -50,6 +50,7 @@ def main():
                 go_flags = ["-mod=readonly"] + go_flags
             else:
                 replaces[str(profile_scanner / "internal/scribe/dns.go")] = str(scanner / "internal/scribe/dns.go")
+                replaces[str(profile_scanner / "internal/scribe/dkim.go")] = str(scanner / "internal/scribe/dkim.go")
                 replaces[str(profile_scanner / "internal/scribe/capabilities.go")] = str(scanner / "internal/scribe/capabilities.go")
             profile_overlay = tmp_path / "profile_overlay.json"
             profile_overlay.write_text(json.dumps({"Replace": replaces}))
