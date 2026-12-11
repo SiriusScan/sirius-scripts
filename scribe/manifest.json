@@ -1107,6 +1107,163 @@
           "tcp"
         ]
       }
+    },
+    "nfs-policy": {
+      "id": "nfs-policy",
+      "path": "scribe/nfs-policy.lua",
+      "sha256": "423bedbb2b597716d3477cc433387829cd53fb489e6b8b5ffa5683ba49030640",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "NFS Export Access Policy",
+      "description": "Evaluates unauthenticated ONC-RPC MOUNT EXPORT replies over cleartext TCP or UDP to detect unrestricted world-accessible NFS exports without retaining export paths or client hostnames.",
+      "capabilities": [
+        "net.legacy_probe"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc1813.html",
+        "https://www.tenable.com/plugins/nessus/42256"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_world_export": {
+          "type": "boolean"
+        },
+        "mount_version": {
+          "type": "integer",
+          "min": 1,
+          "max": 3
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp",
+          "udp"
+        ]
+      }
+    },
+    "ipp-jobs-policy": {
+      "id": "ipp-jobs-policy",
+      "path": "scribe/ipp-jobs-policy.lua",
+      "sha256": "6ae37e962d42557497d64a01102af16f72eb10b181b62971657e01931c1e6bd9",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "IPP Print-Job Metadata Exposure Policy",
+      "description": "Evaluates unauthenticated IPP Get-Jobs replies against the declared print-job privacy policy, recording exposed job attribute category names only without retaining job names, users, or URIs.",
+      "capabilities": [
+        "net.legacy_probe"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc8011.html"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_public_jobs": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "ldap-anon-search": {
+      "id": "ldap-anon-search",
+      "path": "scribe/ldap-anon-search.lua",
+      "sha256": "777004be769d9e4591deeac9f3b027a7649034e4e57fe87cc8146e5941995501",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "LDAP Anonymous Protected Attribute Read Policy",
+      "description": "Evaluates a bounded, typesOnly anonymous LDAPv3 baseObject search against a declared directory entry and protected attribute without retaining attribute values or relying on RootDSE metadata.",
+      "capabilities": [
+        "ldap.anon_search"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc4513.html"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_anonymous_read": {
+          "type": "boolean"
+        },
+        "base_domain": {
+          "type": "host"
+        },
+        "entry_rdn_value": {
+          "type": "identifier"
+        },
+        "entry_rdn_attr": {
+          "type": "identifier"
+        },
+        "container_ou": {
+          "type": "identifier"
+        },
+        "protected_attribute": {
+          "type": "identifier"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
