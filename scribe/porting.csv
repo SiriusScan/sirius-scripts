@@ -43,7 +43,7 @@ citrix-enum-apps,nse/citrix-enum-apps.nse,protocol review,,Review Citrix ICA evi
 citrix-enum-apps-xml,nse/citrix-enum-apps-xml.nse,scope review,,Original queries Citrix XML for application inventory and ACLs.
 citrix-enum-servers,nse/citrix-enum-servers.nse,protocol review,,Review Citrix ICA evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 citrix-enum-servers-xml,nse/citrix-enum-servers-xml.nse,scope review,,Original queries Citrix XML for server-farm membership.
-clock-skew,retained/nse/clock-skew.nse,scan facts,,Requires service timestamp samples paired with scanner times and timing uncertainty. The current endpoint facts contain no samples.
+clock-skew,retained/nse/clock-skew.nse,native observation,scribe/clock-skew.lua,"Offline per-host count, mean, sample deviation and lower median from paired http-date and ssl-date offsets in existing Nmap XML. Uses final host SRTT when available. No additional requests or cross-host grouping."
 coap-resources,nse/coap-resources.nse,protocol review,,Counting links at /.well-known/core requires a byte-preserving UDP capability. Both tested Lua hosts reject the 0xff payload marker required in every nonempty CoAP Content response.
 couchdb-databases,retained/nse/couchdb-databases.nse,native observation,scribe/couchdb-databases.lua,Counts entries in a JSON string array returned by GET /_all_dbs. A truncated array can establish a lower bound. Database names are omitted.
 cups-info,nse/cups-info.nse,native observation,scribe/cups-info.lua,Counts queue states displayed on the first English CUPS printer listing page. Sends one GET /printers/ and omits per-queue details.

@@ -807,6 +807,19 @@
         ]
       }
     },
+    "clock-skew": {
+      "id": "clock-skew",
+      "path": "scribe/clock-skew.lua",
+      "sha256": "db686c2c06440d92e228db8376b041eba086b223ac5fc6b36e1f34081c6460c2",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Clock Skew from Measured Service Dates",
+      "description": "Summarizes paired HTTP and TLS date offsets in existing Nmap results for one host. Runs offline.",
+      "capabilities": [],
+      "enabled_by_default": false,
+      "target_scope": "host",
+      "host_input": "clock_samples"
+    },
     "port-states": {
       "id": "port-states",
       "path": "scribe/port-states.lua",
@@ -817,7 +830,8 @@
       "description": "Groups named Nmap measurements by protocol and state and reports whether all reported memberships were named. Runs once per host with zero requests.",
       "capabilities": [],
       "enabled_by_default": false,
-      "target_scope": "host"
+      "target_scope": "host",
+      "host_input": "port_states"
     },
     "redis-info": {
       "id": "redis-info",

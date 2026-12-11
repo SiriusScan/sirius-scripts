@@ -162,21 +162,26 @@ Checkpoint Transactions: 500</pre></html>`)
 	t.Logf("HTTP requests: %v", seen)
 	mu.Unlock()
 
-	t.Run("measured_host_states", func(t *testing.T) {
-		// Exercise the ordinary scanner phase using only a saved Nmap XML result.
-		const xml = `<nmaprun><host><address addr="192.0.2.77" addrtype="ipv4"/><ports>
-			<port protocol="tcp" portid="22"><state state="open"/></port>
-			<port protocol="tcp" portid="23"><state state="closed"/></port>
-			<port protocol="udp" portid="53"><state state="open"/></port>
-			<extraports state="closed" count="2"><extrareasons count="2" proto="tcp" ports="26-27"/></extraports>
-			<extraports state="filtered" count="2"><extrareasons count="2" proto="tcp" ports="24,28"/></extraports>
-		</ports></host></nmaprun>`
-		plan := admit(t, Template{EnabledScripts: []string{"scribe:port-states"}}, manager.scribeResolver())
-		if !slices.Equal(plan.scribeSelection, []string{"port-states"}) {
-			t.Fatal("host module not admitted")
+	runHost := func(t *testing.T, xml, ports string, modules, nseScripts []string) map[string]any {
+		t.Helper()
+		previousRepo := moduleRepoPath
+		moduleRepoPath = func() string { return root }
+		t.Cleanup(func() { moduleRepoPath = previousRepo })
+		selection := slices.Clone(nseScripts)
+		for _, id := range modules {
+			selection = append(selection, "scribe:"+id)
+		}
+		plan := admit(t, Template{EnabledScripts: selection}, manager.scribeResolver())
+		if !slices.Equal(plan.scribeSelection, modules) || !slices.Equal(plan.scriptSelection, nseScripts) {
+			t.Fatalf("unexpected selection: NSE %v, Scribe %v", plan.scriptSelection, plan.scribeSelection)
 		}
 		previous := nmapScanWithConfig
-		nmapScanWithConfig = func(c nmap.ScanConfig) (sirius.Host, error) { return nmap.ParseScanOutput(c.Ctx, xml) }
+		nmapScanWithConfig = func(c nmap.ScanConfig) (sirius.Host, error) {
+			if !slices.Equal(c.ScriptList, nseScripts) || c.ServiceDetectionOnly != (len(nseScripts) == 0) {
+				t.Fatalf("unexpected Nmap configuration: %+v", c)
+			}
+			return nmap.ParseScanOutput(c.Ctx, xml)
+		}
 		t.Cleanup(func() { nmapScanWithConfig = previous })
 		ctx := context.Background()
 		kv := &fakeKVStore{data: map[string]string{"scan:a": encodeTestScan(t, activeTestScan("a", 1))}}
@@ -186,14 +191,25 @@ Checkpoint Transactions: 500</pre></html>`)
 		t.Setenv("SIRIUS_API_KEY", "test-key")
 		hostManager := &ScanManager{ctx: ctx, currentScanID: "a", apiBaseURL: "http://fixture.invalid", apiHTTPClient: inventoryFixtureClient(http.StatusOK, "{}"), scanUpdater: &ScanUpdater{kvStore: kv, keyed: true}, kvStore: kv, logger: logger, scribe: manager.scribe, admittedScanPlan: plan, toolFactory: factory}
 		logger.result = nil
-		if err := hostManager.runVulnerabilityPhase(ctx, "192.0.2.77", "22-24,26-28,53", nil, &inventoryReportTally{}); err != nil {
+		if err := hostManager.runVulnerabilityPhase(ctx, "192.0.2.77", ports, nil, &inventoryReportTally{}); err != nil {
 			t.Fatal(err)
 		}
 		meta := logger.result
-		if meta["completed"] != 1 || meta["tasks"] != 1 || meta["targets"] != 1 || meta["records"] != 0 || meta["skipped"] != 0 || meta["failed"] != 0 || meta["cancelled"] != 0 {
+		if meta["completed"] != len(modules) || meta["tasks"] != len(modules) || meta["targets"] != 1 || meta["records"] != 0 || meta["skipped"] != 0 || meta["failed"] != 0 || meta["cancelled"] != 0 {
 			t.Fatalf("host task summary: %v", meta)
 		}
 		outputs, _ := meta["host_observations"].(map[string]any)
+		return outputs
+	}
+	t.Run("measured_host_states", func(t *testing.T) {
+		const xml = `<nmaprun><host><address addr="192.0.2.77" addrtype="ipv4"/><ports>
+			<port protocol="tcp" portid="22"><state state="open"/></port>
+			<port protocol="tcp" portid="23"><state state="closed"/></port>
+			<port protocol="udp" portid="53"><state state="open"/></port>
+			<extraports state="closed" count="2"><extrareasons count="2" proto="tcp" ports="26-27"/></extraports>
+			<extraports state="filtered" count="2"><extrareasons count="2" proto="tcp" ports="24,28"/></extraports>
+		</ports></host></nmaprun>`
+		outputs := runHost(t, xml, "22-24,26-28,53", []string{"port-states"}, nil)
 		data, _ := outputs["port-states"].(map[string]any)
 		assessment, _ := data["assessment"].(map[string]any)
 		got, _ := assessment["observations"].(map[string]any)
@@ -201,7 +217,36 @@ Checkpoint Transactions: 500</pre></html>`)
 		if assessment["verdict"] != "unknown" || assessment["outcome"] != "observed" || got["membership_complete"] != true || !reflect.DeepEqual(got["states"], want) {
 			t.Fatalf("unexpected measured states: %+v", assessment)
 		}
-		t.Logf("admitted=[port-states] completed=1 states=%v", got["states"])
+		t.Logf("admitted=[port-states] states=%v", got["states"])
+	})
+	t.Run("paired_clocks", func(t *testing.T) {
+		// The http-date fields and SRTT were emitted by Nmap 7.991 on a private
+		// loopback HTTP fixture. The second contributor is synthetic.
+		const xml = `<nmaprun><host><address addr="192.0.2.77" addrtype="ipv4"/><ports>
+			<port protocol="tcp" portid="80"><state state="open"/><script id="http-date">
+			<elem key="date">2026-12-11T15:41:45+00:00</elem><elem key="delta">120.0</elem></script></port>
+			<port protocol="tcp" portid="443"><state state="open"/><script id="ssl-date">
+			<elem key="date">2026-12-11T15:39:43+00:00</elem><elem key="delta">-2.0</elem></script></port>
+			</ports><times srtt="215" rttvar="5000" to="100000"/></host></nmaprun>`
+		outputs := runHost(t, xml, "80,443", []string{"port-states", "clock-skew"}, []string{"http-date", "ssl-date"})
+		states := outputs["port-states"].(map[string]any)["assessment"].(map[string]any)
+		if states["outcome"] != "observed" {
+			t.Fatalf("incorrect arguments for port-states: %v", states)
+		}
+		assessment := outputs["clock-skew"].(map[string]any)["assessment"].(map[string]any)
+		want := map[string]any{"count": int64(2), "mean_seconds": int64(58), "stddev_seconds": int64(86), "median_seconds": int64(-2), "srtt_basis": "reported_host_srtt"}
+		if assessment["verdict"] != "unknown" || assessment["outcome"] != "observed" || !reflect.DeepEqual(assessment["observations"], want) {
+			t.Fatalf("unexpected clock assessment: %+v", assessment)
+		}
+		t.Logf("paired date observations: %+v", assessment["observations"])
+	})
+	t.Run("clock_without_contributors", func(t *testing.T) {
+		const xml = `<nmaprun><host><address addr="192.0.2.77" addrtype="ipv4"/><ports><port protocol="tcp" portid="80"><state state="open"/></port></ports></host></nmaprun>`
+		outputs := runHost(t, xml, "80", []string{"clock-skew"}, nil)
+		assessment := outputs["clock-skew"].(map[string]any)["assessment"].(map[string]any)
+		if assessment["outcome"] != "inconclusive" || len(assessment["observations"].(map[string]any)) != 0 {
+			t.Fatal(assessment)
+		}
 	})
 
 	t.Run("sql_browser_UDP", func(t *testing.T) {
