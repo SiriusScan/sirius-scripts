@@ -1,5 +1,5 @@
 -- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
--- scribe: {"match":{"protocols":["tcp"]}}
+-- scribe: {"protocols":["tcp"]}
 
 local allowed_args = {
   endpoint_ip = true,
@@ -59,23 +59,24 @@ local function action(target, args)
 
   local ok, response = pcall(sirius.call, "tcp.exchange", probe, 4)
   if not ok or type(response) ~= "table" or type(response.data) ~= "string" or #response.data ~= 4 then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local b1, b2, b3, b4 = response.data:byte(1, 4)
   if b1 ~= 0x20 or b3 ~= 0x00 then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
   if level == 4 and b2 ~= 0x02 then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
   if level == 5 and (b2 < 2 or b2 > 127) then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   if b4 ~= 0x00 then
     if level == 4 and b4 >= 1 and b4 <= 5 then
       return {
+        verdict = "not_vulnerable",
         data = {
           outcome = "not_matched",
           observation = {
@@ -90,7 +91,7 @@ local function action(target, args)
         },
       }
     end
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local metadata = {
@@ -104,6 +105,7 @@ local function action(target, args)
   }
 
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "anonymous-connect",
       title = "MQTT broker accepts a connection without authentication",

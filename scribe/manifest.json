@@ -6,7 +6,7 @@
     "management-read-policy": {
       "id": "management-read-policy",
       "path": "scribe/management-read-policy.lua",
-      "sha256": "cc435ddb77c0c49dd5ee00ec7a340ad81b192a14241abbfebe3a9fc1de22e9af",
+      "sha256": "b4bad98c91448890fb8a9f36cb097dc8f4e3c1f3d628278f539547def0ecd2d0",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Management Interface Read-Access Policy",
@@ -74,7 +74,7 @@
     "data-service-policy": {
       "id": "data-service-policy",
       "path": "scribe/data-service-policy.lua",
-      "sha256": "49b45d17e68a2ab9136d241cf0cefd60b3d216ee11c518b6c76bea0da3683763",
+      "sha256": "5968d510645739ca7e9d37855fe803619694b25a5efbc7a84e674cc2485823d9",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Data Service Exposure Policy",
@@ -136,7 +136,7 @@
     "http-content-exposure": {
       "id": "http-content-exposure",
       "path": "scribe/http-content-exposure.lua",
-      "sha256": "ffa491838df7d0745cd8a344b94320063e7e788ea52434e0fe7a705d0297fc5a",
+      "sha256": "071d3dc8cd7c7da38a42ed690d7957201fb655ea41136b86c210e61b59e9f744",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Content Exposure Policy",
@@ -193,7 +193,7 @@
     "service-exposure": {
       "id": "service-exposure",
       "path": "scribe/service-exposure.lua",
-      "sha256": "b064e89b72a28ccae830ecc335a6c8050e37bef8b1a32204bafbc72dc2ff3399",
+      "sha256": "de1d27501ae9f1afa4688ccea59a5afffd90f9c8d156bf1155acff0a8b20c377",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Legacy Small-Service Exposure Policy",
@@ -244,7 +244,7 @@
     "file-service-policy": {
       "id": "file-service-policy",
       "path": "scribe/file-service-policy.lua",
-      "sha256": "e3e77fcf07644f4620e4e72c866a93e8d7efadc66e3cb26d84dee727ed204fb8",
+      "sha256": "ccee71bbd66255415b784f913cdca5535697dd5d971dfedcd165c5ffbf7c071b",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "File Service Exposure Policy",
@@ -286,7 +286,7 @@
     "ftp-capabilities": {
       "id": "ftp-capabilities",
       "path": "scribe/ftp-capabilities.lua",
-      "sha256": "2267c2928aa41927ce90cf82ed262071ddc3b7c4cb390f2fc79ac915c35a6865",
+      "sha256": "3d3c16f89126809859c336a18ba4f2079bf9721af57d4d1d7dcf373be69556a8",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "FTP Cleartext Authentication Capabilities",
@@ -323,7 +323,7 @@
     "mqtt-policy": {
       "id": "mqtt-policy",
       "path": "scribe/mqtt-policy.lua",
-      "sha256": "e695ca8380b026c76da65f743f187c94c777934905f97a12d8de2dd2f3924f47",
+      "sha256": "6479e4713d7a11b9e1c1e79d742cafd8fd509293ca6b452dd52528ac1319c014",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "MQTT Anonymous Connection Policy",
@@ -370,7 +370,7 @@
     "directory-policy": {
       "id": "directory-policy",
       "path": "scribe/directory-policy.lua",
-      "sha256": "f7df49cc57f6b37d8a301ff1dba8688f4e79b5d2eba1208cdb299434b554ef7b",
+      "sha256": "47caf9ef94f91575feda084a7887e6ed6eeb13670d36774470d2b22bf23cbf3d",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "LDAP Directory Policy",
@@ -404,7 +404,7 @@
     "cve-2026-142748": {
       "id": "cve-2026-142748",
       "path": "scribe/cve-2026-142748.lua",
-      "sha256": "7e86c2f91bc608c7a5749a54fdef5910a177b73a85f607475e17d1cc2ce135cb",
+      "sha256": "3a0a97fb5d8e92da288da5547ec55c4cdf2ab18c75eb2eaf6de8b922d68e9292",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "NemesIIS (CVE-2026-142748) ASP.NET Carrier Probe",
@@ -417,7 +417,12 @@
         "http.get",
         "tcp.exchange"
       ],
-      "enabled_by_default": true,
+      "enabled_by_default": false,
+      "policy_args": {
+        "force_probe": {
+          "type": "boolean"
+        }
+      },
       "references": [
         "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748",
         "https://www.vulncheck.com/blog/cve-2026-142748-nemesiis",
@@ -462,7 +467,7 @@
     "email-domain-policy": {
       "id": "email-domain-policy",
       "path": "scribe/email-domain-policy.lua",
-      "sha256": "b33c3978614a29ba3896327351c0b9729c8c52450550bf5b31039e4a2db51ba4",
+      "sha256": "c8f5c3f0a782f3fb840a1f8ae4364bce77a5164f9fa05ffd2a2c77482fbb548a",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Email Domain Policy",

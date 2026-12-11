@@ -1,5 +1,5 @@
 -- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
--- scribe: {"match":{"protocols":["tcp"]}}
+-- scribe: {"protocols":["tcp"]}
 
 local allowed_args = {
   endpoint_ip = true,
@@ -22,7 +22,7 @@ local function action(target, args)
   local ok, response = pcall(sirius.call, "ldap.rootdse")
   if not ok or type(response) ~= "table" or response.complete ~= true
     or type(response.advertised_sasl) ~= "table" or #response.advertised_sasl == 0 then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local plain = false
@@ -38,9 +38,10 @@ local function action(target, args)
     impact_demonstrated = false,
     policy_id = args.policy_id,
   }
-  if not plain then return { data = { outcome = "not_matched", observation = metadata } } end
+  if not plain then return { verdict = "not_vulnerable", data = { outcome = "not_matched", observation = metadata } } end
 
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "ldap-plain-sasl",
       title = "LDAP advertises SASL PLAIN on a cleartext connection",
