@@ -3,9 +3,9 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
-    "redis-hello": {
-      "id": "redis-hello",
-      "path": "scribe/redis-hello.lua",
+    "published-server-info": {
+      "id": "published-server-info",
+      "path": "scribe/published-server-info.lua",
       "sha256": "4e682faa6711a9699fb893e2b60c1ef60c6984ee287b0d1bbed0215b66afc011",
       "dialect": "sirius",
       "min_api_version": 1,
