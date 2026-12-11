@@ -569,6 +569,70 @@
           "udp"
         ]
       }
+    },
+    "xmpp-stream-policy": {
+      "id": "xmpp-stream-policy",
+      "path": "scribe/xmpp-stream-policy.lua",
+      "sha256": "ee831c043ef64b8d9a89d9fdf9abb10859a050397ad2cc0f7038093bf90f7900",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "XMPP Stream Policy",
+      "description": "Acquires live pre-authentication XMPP stream features to evaluate policy-required STARTTLS omission and unencrypted SASL PLAIN advertisement.",
+      "severity": "medium",
+      "capabilities": [
+        "xmpp.features"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc6120.html"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          5222,
+          5223,
+          5269,
+          5270
+        ],
+        "services": [
+          "xmpp",
+          "xmpp-client",
+          "xmpps-client",
+          "xmpp-server",
+          "xmpps-server",
+          "jabber",
+          "jabber-client",
+          "jabber-server"
+        ]
+      },
+      "policy_args": {
+        "require_starttls": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "stream_role": {
+          "type": "enum",
+          "values": [
+            "c2s",
+            "s2s"
+          ]
+        },
+        "xmpp_domain": {
+          "type": "host"
+        }
+      }
     }
   }
 }
