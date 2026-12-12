@@ -404,7 +404,7 @@
     "cve-2026-142748": {
       "id": "cve-2026-142748",
       "path": "scribe/cve-2026-142748.lua",
-      "sha256": "3a0a97fb5d8e92da288da5547ec55c4cdf2ab18c75eb2eaf6de8b922d68e9292",
+      "sha256": "70167fd2032a2164f660443237532ce2df3f3c39f164080a96ece803a00fccfc",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "NemesIIS (CVE-2026-142748) ASP.NET Carrier Probe",
@@ -1044,7 +1044,7 @@
     "ssh-algorithms": {
       "id": "ssh-algorithms",
       "path": "scribe/ssh-algorithms.lua",
-      "sha256": "63832b4eaa6a348e72a40dfd275fab27e03c9c81921ac365787d4848c58b5aa6",
+      "sha256": "5d1ec53c183a204f05cab82b1e6db0a4b1612af2743d50e614cdd7b8fa842bf4",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "SSH Transport Algorithm and Host-Key Observation",

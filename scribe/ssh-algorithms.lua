@@ -357,6 +357,32 @@ local function merge_lists(a, b)
   return dedupe_sorted(merged)
 end
 
+local MAX_EVIDENCE_ALGOS = 6
+local MAX_EVIDENCE_ALGO_LEN = 48
+
+local function clip_algo(name, max_len)
+  if #name <= max_len then
+    return name
+  end
+  if max_len <= 3 then
+    return name:sub(1, max_len)
+  end
+  return name:sub(1, max_len - 3) .. "..."
+end
+
+local function format_algo_list(items)
+  local shown = math.min(#items, MAX_EVIDENCE_ALGOS)
+  local parts = {}
+  for i = 1, shown do
+    parts[i] = clip_algo(items[i], MAX_EVIDENCE_ALGO_LEN)
+  end
+  local text = table.concat(parts, ", ")
+  if #items > shown then
+    text = text .. ", +" .. tostring(#items - shown) .. " more"
+  end
+  return text
+end
+
 local function direction_label(has_c2s, has_s2c)
   if has_c2s and has_s2c then
     return "both"
@@ -794,7 +820,7 @@ return {
         id = "cbc",
         title = "SSH CBC cipher offered",
         severity = "low",
-        evidence = "Server SSH_MSG_KEXINIT advertised CBC-mode cipher(s) (" .. table.concat(matched, ", ") .. ") in direction " .. dir .. ".",
+        evidence = "Server SSH_MSG_KEXINIT advertised CBC-mode cipher(s) (" .. format_algo_list(matched) .. ") in direction " .. dir .. ".",
         references = { "https://www.rfc-editor.org/rfc/rfc4344.html" },
         metadata = meta,
       }
@@ -827,7 +853,7 @@ return {
         id = "weak-mac",
         title = "SSH MD5 or truncated 96-bit MAC offered",
         severity = "low",
-        evidence = "Server SSH_MSG_KEXINIT advertised MD5 or 96-bit MAC algorithm(s) (" .. table.concat(matched, ", ") .. ") in direction " .. dir .. ".",
+        evidence = "Server SSH_MSG_KEXINIT advertised MD5 or 96-bit MAC algorithm(s) (" .. format_algo_list(matched) .. ") in direction " .. dir .. ".",
         references = { "https://www.rfc-editor.org/rfc/rfc6668.html" },
         metadata = meta,
       }
@@ -851,7 +877,7 @@ return {
         id = "weak-kex",
         title = "Deprecated SSH key exchange offered",
         severity = "low",
-        evidence = "Server SSH_MSG_KEXINIT advertised RFC 9142 discouraged key exchange algorithm(s): " .. table.concat(weak_kex, ", ") .. ".",
+        evidence = "Server SSH_MSG_KEXINIT advertised RFC 9142 discouraged key exchange algorithm(s): " .. format_algo_list(weak_kex) .. ".",
         references = { "https://www.rfc-editor.org/rfc/rfc9142.html" },
         metadata = meta,
       }
@@ -884,7 +910,7 @@ return {
         id = "arcfour-null",
         title = "SSH offers Arcfour or no encryption",
         severity = "medium",
-        evidence = "Server SSH_MSG_KEXINIT advertised Arcfour or null encryption (" .. table.concat(matched, ", ") .. ") in direction " .. dir .. ".",
+        evidence = "Server SSH_MSG_KEXINIT advertised Arcfour or null encryption (" .. format_algo_list(matched) .. ") in direction " .. dir .. ".",
         references = { "https://www.rfc-editor.org/rfc/rfc8758.html" },
         metadata = meta,
       }
@@ -911,7 +937,7 @@ return {
           id = "ssh-dss",
           title = "Server offers legacy ssh-dss host-key signatures",
           severity = "low",
-          evidence = "Server SSH_MSG_KEXINIT advertised DSA/SHA-1 host-key algorithm(s): " .. table.concat(dss_algos, ", ") .. ".",
+          evidence = "Server SSH_MSG_KEXINIT advertised DSA/SHA-1 host-key algorithm(s): " .. format_algo_list(dss_algos) .. ".",
           references = { "https://www.rfc-editor.org/rfc/rfc8332.html" },
           metadata = meta,
         }
@@ -941,7 +967,7 @@ return {
           id = "ssh-rsa-sha1",
           title = "Server offers RSA/SHA-1 host signatures",
           severity = "low",
-          evidence = "Server SSH_MSG_KEXINIT advertised legacy RSA/SHA-1 signature algorithm(s): " .. table.concat(rsa_sha1_algos, ", ") .. ".",
+          evidence = "Server SSH_MSG_KEXINIT advertised legacy RSA/SHA-1 signature algorithm(s): " .. format_algo_list(rsa_sha1_algos) .. ".",
           references = { "https://www.rfc-editor.org/rfc/rfc8332.html" },
           metadata = meta,
         }
