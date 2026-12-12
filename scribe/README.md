@@ -2,7 +2,7 @@
 
 Native Sirius modules live directly in this directory and are indexed in [manifest.json](manifest.json).
 
-All 12 published modules on `main` set `enabled_by_default: false`. The catalog follows an opt-in policy and verification architecture: modules run only when explicitly selected in a scan profile (`scribe:<id>`) and, for policy modules, configured with validated `policy_args`.
+All 13 published modules on `main` set `enabled_by_default: false`. The catalog follows an opt-in policy and verification architecture: modules run only when explicitly selected in a scan profile (`scribe:<id>`) and, for policy modules, configured with validated `policy_args`.
 
 ## Published modules
 
@@ -18,6 +18,7 @@ All 12 published modules on `main` set `enabled_by_default: false`. The catalog 
 | [http-response-extras](http-response-extras.lua) | `http.get`, `http.head`, `tcp.exchange` | Evaluates server-generated HTTP response headers for internal RFC1918 IPv4 disclosure and verifies whether HTTP `TRACE` returns an affirmative `message/http` echo of the request. |
 | [management-read-policy](management-read-policy.lua) | `http.get` | Evaluates unauthenticated management API read exposure across Kubernetes, Kubelet, Docker, etcd, Prometheus, Consul, RabbitMQ, Spring Boot Actuator, HDFS NameNode, and HBase Master without retaining resource names, secrets, or hostnames. |
 | [mqtt-policy](mqtt-policy.lua) | `tcp.exchange` | Checks an MQTT endpoint for credentialless `CONNECT` acceptance when deployment policy requires client authentication. |
+| [published-server-info](published-server-info.lua) | `tcp.exchange` | Compares an exact credential-free Redis `HELLO 3` declaration with the pinned upstream security lifecycle (`SCRIBE-PUBLISHED-SERVER-INFO-REDIS-EOL`). With `review_affected_releases`, also reviews the declared Redis release against upstream advisories as zero-risk `SIRIUS-REVIEW-CVE-*` records, reusing the HELLO declaration and sending one `INFO server` exchange only when HELLO is unanswered; MongoDB Server review is evidence-limited and never dials. |
 | [rfb-security](rfb-security.lua) | `tcp.exchange` | Evaluates pre-auth RFB 3.7/3.8 security-type offers for `None` authentication and unencrypted security types on non-TLS transports. |
 | [service-exposure](service-exposure.lua) | `tcp.exchange`, `udp.exchange` | Checks cleartext TCP or UDP endpoints for legacy echo (RFC 862) and bounded QOTD (RFC 865) exposure under operator policy. |
 
@@ -52,7 +53,7 @@ The [native port ledger](porting.csv) tracks all 251 NSE originals from the lega
 
 ## Community catalog verification
 
-From this checkout, run the catalog verification fixture against a Community `app-scanner` checkout with the Scribe scan phase. It verifies manifest SHA-256 digests against disk, asserts exact membership of the 12 published modules with `enabled_by_default: false`, confirms none of the 30 removed legacy inventory IDs remain, and checks saved-profile admission with a live Scribe runner:
+From this checkout, run the catalog verification fixture against a Community `app-scanner` checkout with the Scribe scan phase. It verifies manifest SHA-256 digests against disk, asserts exact membership of the 13 published modules with `enabled_by_default: false`, confirms none of the 30 removed legacy inventory IDs remain, and checks saved-profile admission with a live Scribe runner:
 
 ```sh
 python3 scribe/tests/community/verify_profile.py /path/to/app-scanner
