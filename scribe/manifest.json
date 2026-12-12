@@ -681,6 +681,56 @@
           "type": "path"
         }
       }
+    },
+    "database-transport": {
+      "id": "database-transport",
+      "path": "scribe/database-transport.lua",
+      "sha256": "a02797fc82779bb51bd29c9d7011c4a67e631ff65b2eb98a519202e49196859b",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Database Transport Policy",
+      "description": "Compares a selected MySQL greeting or TDS PRELOGIN exchange with an explicit TLS policy.",
+      "capabilities": [
+        "tcp.exchange",
+        "tds.prelogin"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "database_protocol": {
+          "type": "enum",
+          "values": [
+            "mysql",
+            "tds"
+          ]
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "require_tls": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
