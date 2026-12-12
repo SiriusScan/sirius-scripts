@@ -1586,6 +1586,56 @@
           "tcp"
         ]
       }
+    },
+    "web-published-release": {
+      "id": "web-published-release",
+      "path": "scribe/web-published-release.lua",
+      "sha256": "c6051f6c890f74ac67e55519e31ffbc82796c3257ece8b1c61127aa80c00d17d",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Web-published Release Lifecycle",
+      "description": "Evaluates upstream security support using a runtime declaration from one selected public resource, and optionally reviews WordPress, Drupal, Joomla and phpMyAdmin core releases against cataloged affected ranges as zero-risk SIRIUS-REVIEW records.",
+      "capabilities": [
+        "http.get",
+        "http.post"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "zabbix_api_path": {
+          "type": "path"
+        },
+        "drupal_path": {
+          "type": "path"
+        },
+        "siteinfo_path": {
+          "type": "path"
+        },
+        "wordpress_path": {
+          "type": "path"
+        },
+        "joomla_manifest_path": {
+          "type": "path"
+        },
+        "phpmyadmin_path": {
+          "type": "path"
+        },
+        "review_affected_releases": {
+          "type": "boolean"
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }

@@ -145,7 +145,9 @@ local HARD_LIMITS = {
   max_path_bytes = 1024,
   max_request_headers = 16,
   max_request_header_bytes = 2048,
-  max_read_bytes = 262144,
+  -- Matches the 512 KiB scan bound of release review rules; the host HTTP
+  -- client still caps bytes read from the network.
+  max_read_bytes = 524288,
   max_string_bytes = 512,
   max_list_items = 64,
   max_signals = 32,
@@ -403,6 +405,10 @@ local function validate_spec(spec)
     error("unsupported tls_policy '" .. tls_policy .. "' for udp transport (must be 'forbidden')")
   end
 
+  local json_query = spec.read_only_json_query
+  if json_query ~= nil and (type(json_query) ~= "string" or #json_query == 0 or #json_query > 4096) then
+    error("observation spec.read_only_json_query must be a fixed JSON string of 1..4096 bytes")
+  end
   local cap_set = {}
   local cap_list = {}
   if spec.capabilities ~= nil then
@@ -418,10 +424,12 @@ local function validate_spec(spec)
     end
     for i = 1, count do
       local cap = spec.capabilities[i]
-      if type(cap) ~= "string" or not READ_ONLY_CAPABILITIES[cap] then
+      local transport = READ_ONLY_CAPABILITIES[cap]
+      if cap == "http.post" and json_query then transport = "tcp" end
+      if not transport then
         error("unsupported or non-read-only capability: " .. tostring(cap))
       end
-      if READ_ONLY_CAPABILITIES[cap] ~= spec.transport then
+      if transport ~= spec.transport then
         error("capability '" .. cap .. "' is incompatible with transport '" .. spec.transport .. "'")
       end
       if not cap_set[cap] then
@@ -537,6 +545,7 @@ local function validate_spec(spec)
     tls_policy = tls_policy,
     capabilities = cap_set,
     capability_list = cap_list,
+    read_only_json_query = json_query,
     default_mode = default_mode,
     allowed_modes = allowed_modes,
     identity = {
@@ -1227,7 +1236,7 @@ local function make_context(cfg, target, args, mode)
     return true
   end
 
-  local function do_http(cap_name, path, headers, selected_origin)
+  local function do_http(cap_name, path, headers, selected_origin, json_body)
     require_cap(cap_name)
     if target.protocol ~= "tcp" or not is_integer(target.port) or target.port < 1 then
       error(cap_name .. " requires an explicit TCP endpoint")
@@ -1242,7 +1251,9 @@ local function make_context(cfg, target, args, mode)
       }
     end
     local ok, response
-    if selected_origin then
+    if json_body then
+      ok, response = pcall(sirius.call, cap_name, path, json_body, "selected-origin-json")
+    elseif selected_origin then
       ok, response = pcall(sirius.call, cap_name, path, selected_origin)
     elseif clean_headers then
       ok, response = pcall(sirius.call, cap_name, path, clean_headers)
@@ -1332,6 +1343,10 @@ local function make_context(cfg, target, args, mode)
     http_get_selected_origin = function(path, analysis)
       local mode_arg = analysis == "password-form" and "selected-origin-password-form" or "selected-origin"
       return do_http("http.get", path, nil, mode_arg)
+    end,
+    http_post_selected_json = function(path)
+      if not cfg.read_only_json_query then error("a fixed read-only JSON query is required") end
+      return do_http("http.post", path, nil, nil, cfg.read_only_json_query)
     end,
     http_head = function(path, headers)
       return do_http("http.head", path, headers)

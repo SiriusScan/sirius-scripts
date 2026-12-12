@@ -42,6 +42,7 @@ func TestPublishedCoreCatalog(t *testing.T) {
 		"mysql-greeting",
 		"rfb-security",
 		"service-exposure",
+		"web-published-release",
 	}
 
 	removedIDs := []string{
