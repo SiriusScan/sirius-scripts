@@ -193,14 +193,15 @@
     "service-exposure": {
       "id": "service-exposure",
       "path": "scribe/service-exposure.lua",
-      "sha256": "de1d27501ae9f1afa4688ccea59a5afffd90f9c8d156bf1155acff0a8b20c377",
+      "sha256": "c46760dcce8958668b28ffc07518e10934beb41cc26ee915da52f97589650c57",
       "dialect": "sirius",
       "min_api_version": 1,
-      "title": "Legacy Small-Service Exposure Policy",
-      "description": "Checks cleartext TCP or UDP endpoints for legacy echo (RFC 862) and bounded QOTD (RFC 865) exposure under operator policy.",
+      "title": "Legacy Small-Service and Routed mDNS Exposure Policy",
+      "description": "Checks cleartext TCP or UDP endpoints for legacy echo (RFC 862) and bounded QOTD (RFC 865) exposure under operator policy, and (check mdns-routed) for unicast mDNS (RFC 6762) replies from an endpoint the operator declares outside the local segment, without retaining mDNS record names.",
       "capabilities": [
         "tcp.exchange",
-        "udp.exchange"
+        "udp.exchange",
+        "net.legacy_probe"
       ],
       "enabled_by_default": false,
       "policy_args": {
@@ -216,7 +217,8 @@
           "type": "enum",
           "values": [
             "echo",
-            "qotd"
+            "qotd",
+            "mdns-routed"
           ]
         },
         "vantage_class": {
@@ -231,6 +233,9 @@
           "type": "identifier"
         },
         "disallow_legacy_small_services": {
+          "type": "boolean"
+        },
+        "outside_local_segment": {
           "type": "boolean"
         }
       },
@@ -1620,6 +1625,79 @@
           "type": "integer",
           "min": 1,
           "max": 65535
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "udp"
+        ]
+      }
+    },
+    "cleartext-services": {
+      "id": "cleartext-services",
+      "path": "scribe/cleartext-services.lua",
+      "sha256": "05543ef0b85a8620233860e445fa514035f6bf31476a5b9f896e8e5de802e794",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Legacy Cleartext Services Policy",
+      "description": "Evaluates unencrypted Telnet, rexecd, and XDMCP protocol posture using bounded, zero-credential probes without retaining raw banners, usernames, or hostnames.",
+      "capabilities": [
+        "net.legacy_probe"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "service": {
+          "type": "enum",
+          "values": [
+            "telnet",
+            "rexec",
+            "xdmcp"
+          ]
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp",
+          "udp"
+        ]
+      }
+    },
+    "ntp-control": {
+      "id": "ntp-control",
+      "path": "scribe/ntp-control.lua",
+      "sha256": "b6f15b3c22f7eed8c9b9891fc0c767d56979e453d2428a917f6c457a1bc55ef6",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "NTP Mode 6 Control Exposure Policy",
+      "description": "Evaluates whether a cleartext UDP NTP endpoint answers an unauthenticated mode 6 (control) READVAR request, recording only the reply class (mode, opcode, status word, error bit) and never control variable values or hostnames.",
+      "capabilities": [
+        "net.legacy_probe"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
         }
       },
       "target_hints": {
