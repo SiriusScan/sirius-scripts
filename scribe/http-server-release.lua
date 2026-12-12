@@ -1101,6 +1101,9 @@ local function parse_raw_http_response(raw, complete)
     else
       body = body:sub(1, length)
     end
+  elseif not complete then
+    -- A close-delimited body has no usable framing until EOF.
+    body = ""
   end
   return {
     status = tonumber(status),

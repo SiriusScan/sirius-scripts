@@ -1080,6 +1080,63 @@ local MODULE_SPEC = {
             )
             check("G18", http_srv.get_count() == 0, "capacity fixtures send zero requests")
 
+            # Exercise raw response framing with in-memory bytes and no network requests.
+            trace_assertions = r"""
+local function chunk(payload, trailers)
+  return string.format("%x\r\n", #payload) .. payload .. "\r\n0\r\n" .. trailers
+end
+local function expect_view(label, fields, body, complete, expected, truncated)
+  local raw = "HTTP/1.1 200 OK\r\n" .. fields .. "\r\n" .. body
+  local parsed = assert(parse_raw_http_response(raw, complete))
+  local view = build_http_view(parsed, { max_read_bytes = 512 })
+  assert(view.body_truncated == truncated, label .. ": wrong truncation state")
+  assert(view.body_bytes == #expected and view.body_slice == expected, label .. ": wrong body")
+end
+local te = "Transfer-Encoding: chunked\r\n"
+expect_view("no trailers", te, chunk("fixture", "\r\n"), true, "fixture", false)
+expect_view("valid trailers", "Transfer-Encoding: ChUnKeD\r\n",
+  chunk("fixture", "X-Fixture: one\r\nX-Other: two\r\n\r\n"), true, "fixture", false)
+expect_view("128 trailers", te,
+  chunk("fixture", string.rep("X-Fixture: a\r\n", 128) .. "\r\n"), true, "fixture", false)
+expect_view("split codings, TE wins", "Transfer-Encoding: custom\r\n" .. te .. "Content-Length: 1\r\n",
+  chunk("fixture", "\r\n"), true, "fixture", false)
+expect_view("comma-separated codings", "Transfer-Encoding: custom, cHuNkEd\r\n",
+  chunk("fixture", "\r\n"), true, "fixture", false)
+expect_view("empty chunked body", te, "0\r\n\r\n", true, "", false)
+expect_view("content length", "Content-Length: 7\r\n", "fixture", true, "fixture", false)
+expect_view("close-delimited at EOF", "Connection: close\r\n", "fixture", true, "fixture", false)
+expect_view("unframed, no EOF", "Connection: close\r\n", "fixture", false, "", true)
+expect_view("chunked, no EOF", te, chunk("fixture", "\r\n"), false, "fixture", true)
+expect_view("missing final chunk", te, "7\r\nfixture\r\n", true, "", true)
+expect_view("empty last chunk missing final CRLF", te, "0\r\n", true, "", true)
+local bad_trailers = {
+  "", "X-Fixture: one\r\n", "No-Colon\r\n\r\n", "Bad Name: one\r\n\r\n",
+  "X-Fixture: " .. string.char(1) .. "\r\n\r\n", "\r\nextra",
+  string.rep("X-Fixture: a\r\n", 129) .. "\r\n",
+}
+for i, trailers in ipairs(bad_trailers) do
+  expect_view("bad trailer " .. i, te, chunk("fixture", trailers), true, "", true)
+end
+local bad_codings = {
+  "notchunked", "chunked-x", "chunked, gzip", "bad token, chunked", "chunked,",
+  ",chunked", "chunked,,identity", "chunked;param=value", "identity",
+}
+for _, coding in ipairs(bad_codings) do
+  expect_view("bad coding " .. coding, "Transfer-Encoding: " .. coding .. "\r\nContent-Length: 7\r\n",
+    chunk("fixture", "\r\n"), true, "", true)
+end
+local _, reason = parse_raw_http_response("HTTP/1.1 200 OK\r\nBad Name: value\r\n\r\n", true)
+assert(reason == "malformed_header_line")
+"""
+            trace_fixture = write_fixture("trace-parser.lua", trace_assertions + fact_spec)
+            http_srv.reset()
+            rc, recs, err = run_scribe(scribe_cli, ["--script", str(trace_fixture), "--dialect", "sirius",
+                                                  *endpoint, "--protocol", "tcp"])
+            detail = recs[0].get("error", err) if recs else err
+            check("TRACE-parser", rc == 0 and bool(recs) and recs[0]["status"] == "completed"
+                  and http_srv.get_count() == 0,
+                  detail or "TRACE accepts complete framing and suppresses malformed or unframed partial bodies")
+
             # Verify compose.py CLI end-to-end with --check-with
             spec_file = tmp_dir / "cli-spec.lua"
             out_file = tmp_dir / "cli-composed.lua"
