@@ -4,11 +4,19 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -680,6 +688,9 @@ Checkpoint Transactions: 500</pre></html>`)
 			}
 		})
 		runObservationProfile(t, manager, logger, []string{"broadcast-jenkins-discover"}, conn.LocalAddr())
+	})
+	t.Run("binary_wire_profiles", func(t *testing.T) {
+		runBinaryWireObservationProfiles(t, catalog, manager, logger)
 	})
 	t.Run("Ident_receive_only", func(t *testing.T) {
 		const id = "auth-spoof"
@@ -1792,4 +1803,680 @@ func runObservationProfile(t *testing.T, manager *ScanManager, logger *observati
 		logger.result["cancelled"] != 0 || logger.result["records"] != 0 {
 		t.Fatal("unexpected phase result")
 	}
+}
+
+func runBinaryWireObservationProfiles(t *testing.T, catalog *scribe.Catalog, manager *ScanManager, logger *observationFixtureLogger) {
+	t.Helper()
+	defaults := admit(t, Template{EnabledScripts: []string{defaultsSelectionEntry}}, manager.scribeResolver())
+	mustHex := func(s string) []byte {
+		b, err := hex.DecodeString(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	readExactBytes := func(conn net.Conn, n int) ([]byte, error) {
+		buf := make([]byte, n)
+		_, err := io.ReadFull(conn, buf)
+		return buf, err
+	}
+	runBinaryModule := func(t *testing.T, id, protocol string, policyArgs map[string]json.RawMessage, addr net.Addr, useTLS bool, wantType string, wantField string, wantVal any) {
+		t.Helper()
+		module, ok := catalog.Lookup(id)
+		if !ok || (module.TargetScope != "" && module.TargetScope != "endpoint") || module.EnabledByDefault ||
+			module.EndpointObservation != wantField || module.EndpointObservationType != wantType {
+			t.Fatalf("unexpected manifest entry for %s: found=%v %+v", id, ok, module.ManifestEntry)
+		}
+		if !defaults.includeDefaultModules || slices.Contains(defaults.scribeSelection, id) {
+			t.Fatalf("%s unexpectedly enabled by default", id)
+		}
+		profile := Template{EnabledScripts: []string{"scribe:" + id}}
+		if policyArgs != nil {
+			profile.ScribePolicyArgs = scribe.ProfilePolicyArgs{id: policyArgs}
+		}
+		plan := admit(t, profile, manager.scribeResolver())
+		if !slices.Equal(plan.scribeSelection, []string{id}) || len(plan.droppedScribe) != 0 || len(plan.scriptSelection) != 0 {
+			t.Fatalf("admission for %s: selected=%v dropped=%v", id, plan.scribeSelection, plan.droppedScribe)
+		}
+		prevSel, prevArgs := manager.scribeSelection, manager.scribePolicyArgs
+		defer func() { manager.scribeSelection, manager.scribePolicyArgs = prevSel, prevArgs }()
+		manager.scribeSelection, manager.scribePolicyArgs = plan.scribeSelection, plan.scribePolicyArgs
+		logger.result = nil
+
+		ip, portText, err := net.SplitHostPort(addr.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		port, err := strconv.Atoi(portText)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var host sirius.Host
+		var details []nmap.PortDetail
+		if protocol == "udp" || useTLS {
+			host.IP = ip
+			svc := ""
+			if useTLS {
+				svc = "ssl/mqtt"
+				details = []nmap.PortDetail{{Protocol: protocol, Port: port, Tunnel: "ssl"}}
+			}
+			host.Ports = []sirius.Port{{Number: port, Protocol: protocol, State: "open", ServiceName: svc}}
+		}
+		manager.runScribePhase(context.Background(), ip, host, details, []int{port}, nil)
+		if logger.result["completed"] != 1 || logger.result["failed"] != 0 || logger.result["skipped"] != 0 ||
+			logger.result["cancelled"] != 0 || logger.result["records"] != 0 {
+			t.Fatalf("%s unexpected phase result: %+v", id, logger.result)
+		}
+		outputs, _ := logger.result["endpoint_observations"].([]scribe.EndpointObservation)
+		wantObs := scribe.EndpointObservation{
+			ModuleID:     id,
+			Port:         port,
+			Protocol:     protocol,
+			Outcome:      "observed",
+			Observations: map[string]any{wantField: wantVal},
+		}
+		if len(outputs) != 1 || !reflect.DeepEqual(outputs[0], wantObs) {
+			t.Fatalf("%s endpoint observations = %+v, want %+v", id, outputs, wantObs)
+		}
+	}
+
+	nbstatReq := mustHex("1337000000010000000000002041414141414141414141414141414141414141414141414141414141414141410000210001")
+	nbstatOwner := mustHex("20414141414141414141414141414141414141414141414141414141414141414100")
+	nbstatReply := func(entries [][3]any) []byte {
+		var rdata bytes.Buffer
+		rdata.WriteByte(byte(len(entries)))
+		for _, e := range entries {
+			name := e[0].(string)
+			padded := fmt.Sprintf("%-15s", name)[:15]
+			rdata.WriteString(padded)
+			rdata.WriteByte(byte(e[1].(int)))
+			var fl [2]byte
+			binary.BigEndian.PutUint16(fl[:], uint16(e[2].(int)))
+			rdata.Write(fl[:])
+		}
+		rdata.Write(make([]byte, 8))
+		var out bytes.Buffer
+		var hdr [12]byte
+		binary.BigEndian.PutUint16(hdr[0:2], 0x1337)
+		binary.BigEndian.PutUint16(hdr[2:4], 0x8000)
+		binary.BigEndian.PutUint16(hdr[6:8], 1)
+		out.Write(hdr[:])
+		out.Write(nbstatOwner)
+		var rr [10]byte
+		binary.BigEndian.PutUint16(rr[0:2], 0x0021)
+		binary.BigEndian.PutUint16(rr[2:4], 1)
+		binary.BigEndian.PutUint16(rr[8:10], uint16(rdata.Len()))
+		out.Write(rr[:])
+		out.Write(rdata.Bytes())
+		return out.Bytes()
+	}
+
+	// Build nbns-interfaces exchange 2 encoded query for "FILESRV        \x20".
+	var nbnsNameEnc bytes.Buffer
+	for _, b := range []byte("FILESRV        \x20") {
+		nbnsNameEnc.WriteByte('A' + (b >> 4))
+		nbnsNameEnc.WriteByte('A' + (b & 0x0f))
+	}
+	nbnsReq2 := append(mustHex("13370100000100000000000020"), nbnsNameEnc.Bytes()...)
+	nbnsReq2 = append(nbnsReq2, 0x00, 0x00, 0x20, 0x00, 0x01)
+	nbnsNameWire := append([]byte{32}, append(nbnsNameEnc.Bytes(), 0x00)...)
+	nbnsReply2 := func() []byte {
+		var out bytes.Buffer
+		var hdr [12]byte
+		binary.BigEndian.PutUint16(hdr[0:2], 0x1337)
+		binary.BigEndian.PutUint16(hdr[2:4], 0x8100)
+		binary.BigEndian.PutUint16(hdr[4:6], 1)
+		binary.BigEndian.PutUint16(hdr[6:8], 1)
+		out.Write(hdr[:])
+		out.Write(nbnsNameWire)
+		out.Write([]byte{0x00, 0x20, 0x00, 0x01})
+		out.Write([]byte{0xc0, 0x0c, 0x00, 0x20, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3c, 0x00, 12})
+		out.Write([]byte{0x00, 0x00, 198, 51, 100, 10, 0x00, 0x00, 198, 51, 100, 11})
+		return out.Bytes()
+	}()
+
+	dnssdReq := mustHex("000101000001000000000000095f7365727669636573075f646e732d7364045f756470056c6f63616c00000c0001")
+	encodeDNSName := func(name string) []byte {
+		var out bytes.Buffer
+		for _, lbl := range strings.Split(strings.TrimSuffix(name, "."), ".") {
+			out.WriteByte(byte(len(lbl)))
+			out.WriteString(lbl)
+		}
+		out.WriteByte(0)
+		return out.Bytes()
+	}
+	dnssdQ := encodeDNSName("_services._dns-sd._udp.local")
+	dnssdReply := func() []byte {
+		var out bytes.Buffer
+		var hdr [12]byte
+		binary.BigEndian.PutUint16(hdr[0:2], 1)
+		binary.BigEndian.PutUint16(hdr[2:4], 0x8000)
+		binary.BigEndian.PutUint16(hdr[4:6], 1)
+		binary.BigEndian.PutUint16(hdr[6:8], 2)
+		out.Write(hdr[:])
+		out.Write(dnssdQ)
+		out.Write([]byte{0x00, 0x0c, 0x00, 0x01})
+		for _, target := range []string{"_http._tcp.local", "_ssh._tcp.local"} {
+			rdata := encodeDNSName(target)
+			out.Write(dnssdQ)
+			var meta [10]byte
+			binary.BigEndian.PutUint16(meta[0:2], 12)
+			binary.BigEndian.PutUint16(meta[2:4], 0x8001)
+			binary.BigEndian.PutUint16(meta[8:10], uint16(len(rdata)))
+			out.Write(meta[:])
+			out.Write(rdata)
+		}
+		return out.Bytes()
+	}()
+
+	lexmarkReq := mustHex("00010100000100000000000000000c0001")
+	lexmarkReply := func() []byte {
+		var rdata bytes.Buffer
+		for _, kv := range []string{"IPNAME=printer", "PRINTERVIDPID=1234"} {
+			rdata.WriteByte(byte(len(kv)))
+			rdata.WriteString(kv)
+		}
+		var out bytes.Buffer
+		var hdr [12]byte
+		binary.BigEndian.PutUint16(hdr[0:2], 1)
+		binary.BigEndian.PutUint16(hdr[2:4], 0x8000)
+		binary.BigEndian.PutUint16(hdr[6:8], 1)
+		out.Write(hdr[:])
+		out.WriteByte(0)
+		var meta [10]byte
+		binary.BigEndian.PutUint16(meta[0:2], 16)
+		binary.BigEndian.PutUint16(meta[2:4], 1)
+		binary.BigEndian.PutUint16(meta[8:10], uint16(rdata.Len()))
+		out.Write(meta[:])
+		out.Write(rdata.Bytes())
+		return out.Bytes()
+	}()
+
+	bjnpReq := mustHex("424a4e50013000000001000000000000")
+	bjnpReply := func() []byte {
+		payload := []byte("MFG:Canon;MDL:MX920;VER:1.0")
+		inner := 2 + len(payload)
+		var out bytes.Buffer
+		out.WriteString("BJNP")
+		out.Write([]byte{0x81, 0x30})
+		var fields [12]byte
+		binary.BigEndian.PutUint32(fields[0:4], 1)
+		binary.BigEndian.PutUint16(fields[4:6], 0)
+		binary.BigEndian.PutUint32(fields[6:10], uint32(inner))
+		binary.BigEndian.PutUint16(fields[10:12], uint16(inner))
+		out.Write(fields[:])
+		out.Write(payload)
+		return out.Bytes()
+	}()
+
+	ubiquitiReq := mustHex("01000000")
+	ubiquitiReply := func() []byte {
+		var tlvs bytes.Buffer
+		for _, pair := range []struct {
+			t byte
+			v string
+		}{{0x14, "UAP-AC"}, {0x03, "BZ.qca956x.v4.3.28.11361"}} {
+			tlvs.WriteByte(pair.t)
+			var l [2]byte
+			binary.BigEndian.PutUint16(l[:], uint16(len(pair.v)))
+			tlvs.Write(l[:])
+			tlvs.WriteString(pair.v)
+		}
+		var out bytes.Buffer
+		out.Write([]byte{0x01, 0x00})
+		var l [2]byte
+		binary.BigEndian.PutUint16(l[:], uint16(tlvs.Len()))
+		out.Write(l[:])
+		out.Write(tlvs.Bytes())
+		return out.Bytes()
+	}()
+
+	vuzeReq := mustHex("ff0000000000000000000400000000013200000000003204000000000000000000010000000000000000")
+	vuzeReply := mustHex("0000040100000001ff000000000000003201000000000000002a")
+
+	wdbReq := mustHex("53524955000000000000000255555555000000010000000100000000000000000000000000000000ffff55120000003c00000001000000020000000000000000")
+	wdbReply := func() []byte {
+		var out bytes.Buffer
+		out.Write(mustHex("535249550000000100000000000000000000000000000000000000400000000100000000"))
+		agent := []byte("2.0")
+		var l [4]byte
+		binary.BigEndian.PutUint32(l[:], uint32(len(agent)))
+		out.Write(l[:])
+		out.Write(agent)
+		out.WriteByte(0) // pad 3 -> 4
+		for _, v := range []uint32{1500, 1, 1} {
+			binary.BigEndian.PutUint32(l[:], v)
+			out.Write(l[:])
+		}
+		vx := []byte("6.9")
+		binary.BigEndian.PutUint32(l[:], uint32(len(vx)))
+		out.Write(l[:])
+		out.Write(vx)
+		out.WriteByte(0) // pad 3 -> 4
+		return out.Bytes()
+	}()
+
+	udpCases := []struct {
+		id       string
+		obsType  string
+		obsField string
+		wantVal  any
+		reqs     [][]byte
+		replies  [][]byte
+	}{
+		{
+			id: "coap-resources", obsType: "integer", obsField: "resource_count", wantVal: int64(2),
+			reqs:    [][]byte{mustHex("40015300bb2e77656c6c2d6b6e6f776e04636f7265")},
+			replies: [][]byte{append(mustHex("60455300c128ff"), []byte("</a>;obs,</b>")...)},
+		},
+		{
+			id: "ubiquiti-discovery", obsType: "boolean", obsField: "discovery_reply_observed", wantVal: true,
+			reqs: [][]byte{ubiquitiReq}, replies: [][]byte{ubiquitiReply},
+		},
+		{
+			id: "nbstat", obsType: "integer", obsField: "registered_name_count", wantVal: int64(2),
+			reqs: [][]byte{nbstatReq}, replies: [][]byte{nbstatReply([][3]any{{"FILESRV", 0x20, 0x0400}, {"WORKGRP", 0x00, 0x8400}})},
+		},
+		{
+			id: "nbns-interfaces", obsType: "integer", obsField: "advertised_address_count", wantVal: int64(2),
+			reqs: [][]byte{nbstatReq, nbnsReq2}, replies: [][]byte{nbstatReply([][3]any{{"FILESRV", 0x20, 0x0400}}), nbnsReply2},
+		},
+		{
+			id: "vuze-dht-info", obsType: "integer", obsField: "protocol_version", wantVal: int64(50),
+			reqs: [][]byte{vuzeReq}, replies: [][]byte{vuzeReply},
+		},
+		{
+			id: "dns-service-discovery", obsType: "integer", obsField: "service_type_count", wantVal: int64(2),
+			reqs: [][]byte{dnssdReq}, replies: [][]byte{dnssdReply},
+		},
+		{
+			id: "lexmark-config", obsType: "integer", obsField: "txt_record_count", wantVal: int64(2),
+			reqs: [][]byte{lexmarkReq}, replies: [][]byte{lexmarkReply},
+		},
+		{
+			id: "broadcast-bjnp-discover", obsType: "integer", obsField: "bjnp_identity_attribute_count", wantVal: int64(3),
+			reqs: [][]byte{bjnpReq}, replies: [][]byte{bjnpReply},
+		},
+		{
+			id: "wdb-version", obsType: "boolean", obsField: "wdb_connect_accepted", wantVal: true,
+			reqs: [][]byte{wdbReq}, replies: [][]byte{wdbReply},
+		},
+	}
+
+	for _, tc := range udpCases {
+		t.Run("udp_"+tc.id, func(t *testing.T) {
+			conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() {
+				var buf [2048]byte
+				for i := range tc.reqs {
+					n, peer, err := conn.ReadFromUDP(buf[:])
+					if err != nil {
+						done <- err
+						return
+					}
+					if !bytes.Equal(buf[:n], tc.reqs[i]) {
+						done <- fmt.Errorf("%s req[%d] = %x, want %x", tc.id, i, buf[:n], tc.reqs[i])
+						return
+					}
+					if _, err := conn.WriteToUDP(tc.replies[i], peer); err != nil {
+						done <- err
+						return
+					}
+				}
+				done <- nil
+			}()
+			t.Cleanup(func() {
+				conn.Close()
+				if err := <-done; err != nil {
+					t.Error(err)
+				}
+			})
+			runBinaryModule(t, tc.id, "udp", nil, conn.LocalAddr(), false, tc.obsType, tc.obsField, tc.wantVal)
+		})
+	}
+
+	// DB2 DAS 5-transaction bytes matching db2-das-info.lua and db2-das-info.nse.
+	db2TX := [][]byte{
+		mustHex("00000000444232444153202020202020010400000010397a000500000000000000000000020d0000000000000d0000000c0000004a00"),
+		mustHex("00000000444232444153202020202020010400000010397a000500000000000000000000052c0000000000002c0000000c0000000859e71f4b79f0907285e08f3e384538e3e512c43be97de2f5f078cc816f875f91"),
+		mustHex("00000000444232444153202020202020010400000010397a0005000000000000000000000a5d0000000000000d0000000c0000004a01000000100000000c0000004cffffffff000000200000000c00000004000004b86462326461734b6e6f776e4473637600000000200000000c00000004000004b86462324b6e6f776e4473637653727600"),
+		mustHex("00000000444232444153202020202020010400000010397a00050000000000000000000006ca0000000000000d0000000c0000004a01000000200000000c000000080000000000000348000000004afb429000002493000000100000000c0000004cffffffff000000100000000c0000004cffffffff000000200000000c00000004000004b86462324b6e6f776e4473637653727600000000200000000c00000004000004b86462326461734b6e6f776e44736376000000000c0000000c00000004000000100000000c0000004cffffffff000000100000000c0000004cffffffff000000110000000c00000004000004b800"),
+		mustHex("00000000444232444153202020202020010400000010397a00050000000000000000000006a4000000000000200000000c00000004000004b86462326461734b6e6f776e4473637600000000200000000c00000004000004b86462324b6e6f776e4473637653727600000000100000000c0000004c00000000000000100000000c0000004c00000001000000100000000c0000004c000000000000000c0000000c00000008000000100000000c0000004c00000001000000180000000c000000080000000c0000000c00000018"),
+	}
+	db2Hdr := func(data []byte) []byte {
+		h := make([]byte, 41)
+		copy(h[:24], mustHex("00000000444232444153202020202020010400000010397a"))
+		binary.LittleEndian.PutUint32(h[37:41], uint32(len(data)))
+		return append(h, data...)
+	}
+	db2Reply5 := func() []byte {
+		profile := "ServerType=DB2LINUX;Platform=18;"
+		info := append(make([]byte, 36), profile...)
+		data := make([]byte, 159+len(info))
+		copy(data[96:], "SQL11050\x00")
+		binary.BigEndian.PutUint16(data[157:159], uint16(len(info)+4))
+		copy(data[159:], info)
+		return db2Hdr(data)
+	}()
+
+	tcpCases := []struct {
+		id         string
+		obsType    string
+		obsField   string
+		wantVal    any
+		policyArgs map[string]json.RawMessage
+		serve      func(t *testing.T, conn net.Conn)
+	}{
+		{
+			id: "db2-das-info", obsType: "boolean", obsField: "das_profile_observed", wantVal: true,
+			serve: func(t *testing.T, conn net.Conn) {
+				for i, req := range db2TX {
+					got, err := readExactBytes(conn, len(req))
+					if err != nil || !bytes.Equal(got, req) {
+						t.Errorf("db2 tx%d mismatch: got=%x err=%v", i+1, got, err)
+						return
+					}
+					switch i {
+					case 0, 1, 2:
+						_, _ = conn.Write(db2Hdr(nil))
+					case 4:
+						_, _ = conn.Write(db2Reply5)
+					}
+				}
+			},
+		},
+		{
+			id: "jdwp-version", obsType: "boolean", obsField: "jdwp_detected", wantVal: true,
+			serve: func(t *testing.T, conn net.Conn) {
+				hs, err := readExactBytes(conn, 14)
+				if err != nil || string(hs) != "JDWP-Handshake" {
+					t.Errorf("jdwp handshake = %q err=%v", hs, err)
+					return
+				}
+				_, _ = conn.Write(hs)
+				cmd, err := readExactBytes(conn, 11)
+				if err != nil || !bytes.Equal(cmd, mustHex("0000000b00000001000101")) {
+					t.Errorf("jdwp cmd = %x err=%v", cmd, err)
+					return
+				}
+				jstr := func(s string) []byte {
+					b := make([]byte, 4+len(s))
+					binary.BigEndian.PutUint32(b[:4], uint32(len(s)))
+					copy(b[4:], s)
+					return b
+				}
+				var body bytes.Buffer
+				body.Write(jstr("JDWP Ref"))
+				var mm [8]byte
+				binary.BigEndian.PutUint32(mm[0:4], 17)
+				binary.BigEndian.PutUint32(mm[4:8], 0)
+				body.Write(mm[:])
+				body.Write(jstr("17.0.2"))
+				body.Write(jstr("OpenJDK"))
+				pkt := make([]byte, 11+body.Len())
+				binary.BigEndian.PutUint32(pkt[0:4], uint32(len(pkt)))
+				binary.BigEndian.PutUint32(pkt[4:8], 1)
+				pkt[8] = 0x80
+				copy(pkt[11:], body.Bytes())
+				_, _ = conn.Write(pkt)
+			},
+		},
+		{
+			id: "mqtt-subscribe", obsType: "boolean", obsField: "connection_accepted", wantVal: true,
+			serve: func(t *testing.T, conn net.Conn) {
+				req1, err := readExactBytes(conn, 14)
+				if err != nil || !bytes.Equal(req1, mustHex("100c00044d5154540402001e0000")) {
+					t.Errorf("mqtt connect = %x err=%v", req1, err)
+					return
+				}
+				_, _ = conn.Write([]byte{0x20, 0x02, 0x00, 0x00})
+				req2, err := readExactBytes(conn, 26)
+				if err != nil || !bytes.Equal(req2, mustHex("821800010013245359532f62726f6b65722f76657273696f6e00")) {
+					t.Errorf("mqtt sub = %x err=%v", req2, err)
+					return
+				}
+				var pub bytes.Buffer
+				topic := "$SYS/broker/version"
+				ver := "mosquitto 2.0"
+				pub.WriteByte(0x30)
+				pub.WriteByte(byte(2 + len(topic) + len(ver)))
+				pub.Write([]byte{0, byte(len(topic))})
+				pub.WriteString(topic)
+				pub.WriteString(ver)
+				_, _ = conn.Write(append([]byte{0x90, 0x03, 0x00, 0x01, 0x00}, pub.Bytes()...))
+				req3, err := readExactBytes(conn, 2)
+				if err != nil || !bytes.Equal(req3, []byte{0xe0, 0x00}) {
+					t.Errorf("mqtt disconnect = %x err=%v", req3, err)
+				}
+			},
+		},
+		{
+			id: "ajp-auth", obsType: "boolean", obsField: "auth_required", wantVal: true,
+			serve: func(t *testing.T, conn net.Conn) {
+				head, err := readExactBytes(conn, 4)
+				if err != nil || head[0] != 0x12 || head[1] != 0x34 {
+					t.Errorf("ajp head = %x err=%v", head, err)
+					return
+				}
+				n := int(binary.BigEndian.Uint16(head[2:4]))
+				body, err := readExactBytes(conn, n)
+				if err != nil || len(body) < 16 || body[0] != 0x02 || body[1] != 0x02 {
+					t.Errorf("ajp forward = %x err=%v", body, err)
+					return
+				}
+				ajpStr := func(s string) []byte {
+					b := make([]byte, 3+len(s))
+					binary.BigEndian.PutUint16(b[:2], uint16(len(s)))
+					copy(b[2:], s)
+					return b
+				}
+				var sh bytes.Buffer
+				sh.WriteByte(0x04)
+				sh.Write([]byte{0x01, 0x91}) // 401
+				sh.Write(ajpStr("Unauthorized"))
+				sh.Write([]byte{0x00, 0x01})
+				sh.Write([]byte{0xA0, 0x0B})
+				sh.Write(ajpStr(`Basic realm="ajp"`))
+				pkt := make([]byte, 4+sh.Len())
+				copy(pkt[:2], "AB")
+				binary.BigEndian.PutUint16(pkt[2:4], uint16(sh.Len()))
+				copy(pkt[4:], sh.Bytes())
+				_, _ = conn.Write(append(pkt, []byte("AB\x00\x02\x05\x01")...))
+			},
+		},
+		{
+			id: "smb-security-mode", obsType: "integer", obsField: "smb1_security_mode", wantVal: int64(15),
+			serve: func(t *testing.T, conn net.Conn) {
+				want := mustHex("00000031ff534d4272000000001845600000000000000000000000000000495300000100000e00024e54204c4d20302e3132000200")
+				got, err := readExactBytes(conn, len(want))
+				if err != nil || !bytes.Equal(got, want) {
+					t.Errorf("smb req = %x err=%v", got, err)
+					return
+				}
+				body := make([]byte, 69)
+				copy(body[0:4], "\xffSMB")
+				body[4] = 0x72
+				body[9] = 0x98
+				binary.LittleEndian.PutUint16(body[10:12], 0x6045)
+				binary.LittleEndian.PutUint16(body[24:26], 0x5349)
+				binary.LittleEndian.PutUint16(body[28:30], 1)
+				body[32] = 17
+				body[35] = 0x0f
+				resp := make([]byte, 4+len(body))
+				resp[3] = byte(len(body))
+				copy(resp[4:], body)
+				_, _ = conn.Write(resp)
+			},
+		},
+		{
+			id: "dicom-ping", obsType: "boolean", obsField: "dicom_association_accepted", wantVal: true,
+			policyArgs: map[string]json.RawMessage{
+				"calling_aet": json.RawMessage(`"ECHOSCU"`),
+				"called_aet":  json.RawMessage(`"ANY-SCP"`),
+			},
+			serve: func(t *testing.T, conn net.Conn) {
+				req, err := readExactBytes(conn, 211)
+				if err != nil || req[0] != 0x01 || !bytes.Equal(req[10:26], []byte("ANY-SCP         ")) ||
+					!bytes.Equal(req[26:42], []byte("ECHOSCU         ")) {
+					t.Errorf("dicom req = %x err=%v", req, err)
+					return
+				}
+				ac := make([]byte, 74)
+				ac[0] = 0x02
+				binary.BigEndian.PutUint32(ac[2:6], 68)
+				_, _ = conn.Write(ac)
+			},
+		},
+		{
+			id: "modbus-discover", obsType: "integer", obsField: "modbus_device_id_objects", wantVal: int64(2),
+			policyArgs: map[string]json.RawMessage{"unit_id": json.RawMessage(`7`)},
+			serve: func(t *testing.T, conn net.Conn) {
+				req, err := readExactBytes(conn, 11)
+				if err != nil || !bytes.Equal(req, mustHex("000000000005072b0e0100")) {
+					t.Errorf("modbus req = %x err=%v", req, err)
+					return
+				}
+				objs := []byte{0x00, 4, 'A', 'C', 'M', 'E', 0x01, 5, 'P', 'M', '7', '1', '0'}
+				pdu := append([]byte{0x07, 0x2b, 0x0e, 0x01, 0x01, 0x00, 0x00, 0x02}, objs...)
+				out := make([]byte, 6+len(pdu))
+				binary.BigEndian.PutUint16(out[4:6], uint16(len(pdu)))
+				copy(out[6:], pdu)
+				_, _ = conn.Write(out)
+			},
+		},
+		{
+			id: "hartip-info", obsType: "integer", obsField: "hart_protocol_major_revision", wantVal: int64(7),
+			serve: func(t *testing.T, conn net.Conn) {
+				r1, err := readExactBytes(conn, 13)
+				if err != nil || !bytes.Equal(r1, mustHex("010000000001000d0100004e20")) {
+					t.Errorf("hart init = %x err=%v", r1, err)
+					return
+				}
+				_, _ = conn.Write(mustHex("010100000001000d0100004e20"))
+				r2, err := readExactBytes(conn, 13)
+				if err != nil || !bytes.Equal(r2, mustHex("010003000002000d0280000082")) {
+					t.Errorf("hart cmd0 = %x err=%v", r2, err)
+					return
+				}
+				frame := make([]byte, 29)
+				frame[0], frame[1], frame[2], frame[3], frame[6] = 0x06, 0x80, 0x00, 24, 0xFE
+				binary.BigEndian.PutUint16(frame[7:9], 45075)
+				frame[10], frame[11], frame[12] = 7, 1, 2
+				binary.BigEndian.PutUint16(frame[23:25], 176)
+				var lrc byte
+				for _, b := range frame[:28] {
+					lrc ^= b
+				}
+				frame[28] = lrc
+				_, _ = conn.Write(append(mustHex("0101030000020025"), frame...))
+			},
+		},
+		{
+			id: "mongodb-databases", obsType: "integer", obsField: "mongodb_database_count", wantVal: int64(2),
+			serve: func(t *testing.T, conn net.Conn) {
+				want := mustHex("3f00000039300000ffffffffd40700000000000061646d696e2e24636d640000000000ffffffff18000000106c697374446174616261736573000100000000")
+				got, err := readExactBytes(conn, len(want))
+				if err != nil || !bytes.Equal(got, want) {
+					t.Errorf("mongo req = %x err=%v", got, err)
+					return
+				}
+				bsonDoc := func(elems []byte) []byte {
+					d := make([]byte, 5+len(elems))
+					binary.LittleEndian.PutUint32(d[:4], uint32(len(d)))
+					copy(d[4:], elems)
+					return d
+				}
+				sub := bsonDoc([]byte{0x10, 's', 0, 0, 0, 0, 0})
+				var arrElems bytes.Buffer
+				for i := range 2 {
+					arrElems.WriteByte(0x03)
+					arrElems.WriteString(strconv.Itoa(i))
+					arrElems.WriteByte(0)
+					arrElems.Write(sub)
+				}
+				arr := bsonDoc(arrElems.Bytes())
+				var docElems bytes.Buffer
+				docElems.WriteByte(0x04)
+				docElems.WriteString("databases\x00")
+				docElems.Write(arr)
+				docElems.Write([]byte{0x10, 'o', 'k', 0, 1, 0, 0, 0})
+				fullDoc := bsonDoc(docElems.Bytes())
+				reply := make([]byte, 36+len(fullDoc))
+				binary.LittleEndian.PutUint32(reply[0:4], uint32(len(reply)))
+				binary.LittleEndian.PutUint32(reply[8:12], 12345)
+				binary.LittleEndian.PutUint32(reply[12:16], 1)
+				binary.LittleEndian.PutUint32(reply[32:36], 1)
+				copy(reply[36:], fullDoc)
+				_, _ = conn.Write(reply)
+			},
+		},
+	}
+
+	for _, tc := range tcpCases {
+		t.Run("tcp_"+tc.id, func(t *testing.T) {
+			listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				conn, err := listener.AcceptTCP()
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+				_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+				tc.serve(t, conn)
+			}()
+			t.Cleanup(func() {
+				listener.Close()
+				<-done
+			})
+			runBinaryModule(t, tc.id, "tcp", tc.policyArgs, listener.Addr(), false, tc.obsType, tc.obsField, tc.wantVal)
+		})
+	}
+
+	t.Run("mqtt_TLS", func(t *testing.T) {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tmpl := &x509.Certificate{
+			SerialNumber: big.NewInt(1),
+			NotBefore:    time.Now().Add(-time.Hour),
+			NotAfter:     time.Now().Add(time.Hour),
+			IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1)},
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+		rawListener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		listener := tls.NewListener(rawListener, &tls.Config{Certificates: []tls.Certificate{cert}})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+			tcpCases[2].serve(t, conn)
+		}()
+		t.Cleanup(func() {
+			listener.Close()
+			<-done
+		})
+		runBinaryModule(t, "mqtt-subscribe", "tcp", nil, listener.Addr(), true, "boolean", "connection_accepted", true)
+	})
 }

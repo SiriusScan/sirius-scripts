@@ -45,9 +45,14 @@
       "min_api_version": 1,
       "title": "NemesIIS (CVE-2026-142748) ASP.NET Carrier Probe",
       "description": "Active marker probe and passive classic ASP.NET triage for NemesIIS (CVE-2026-142748) on IIS endpoints.",
-      "cve": ["CVE-2026-142748"],
+      "cve": [
+        "CVE-2026-142748"
+      ],
       "severity": "critical",
-      "capabilities": ["http.get", "tcp.exchange"],
+      "capabilities": [
+        "http.get",
+        "tcp.exchange"
+      ],
       "enabled_by_default": true,
       "references": [
         "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748",
@@ -55,8 +60,17 @@
         "https://www.slcyber.io/research/nemesiis-writeup"
       ],
       "target_hints": {
-        "protocols": ["tcp"],
-        "ports": [80, 443, 8080, 8443, 8530, 8531]
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          80,
+          443,
+          8080,
+          8443,
+          8530,
+          8531
+        ]
       },
       "review": {
         "path": "confidence.stack.score",
@@ -1488,6 +1502,381 @@
           "min": 1,
           "max": 65535
         }
+      }
+    },
+    "coap-resources": {
+      "id": "coap-resources",
+      "path": "scribe/coap-resources.lua",
+      "sha256": "f795465080fe9d2ebcbbdd90fcaa5725dda0bcaa4818dced17c39950e1d50ab8",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "CoAP Well-Known Core Resource Count",
+      "description": "Queries /.well-known/core over cleartext unicast UDP using Block2 pagination up to 16 blocks and reports resource_count from a complete CoRE Link Format payload while omitting resource URIs and attributes.",
+      "capabilities": [
+        "udp.exchange"
+      ],
+      "endpoint_observation": "resource_count",
+      "endpoint_observation_type": "integer",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "udp"
+        ]
+      }
+    },
+    "ubiquiti-discovery": {
+      "id": "ubiquiti-discovery",
+      "path": "scribe/ubiquiti-discovery.lua",
+      "sha256": "cac008d4fffcec7f38d5653fdc25abc2123ddb091961dec69b310340ad4d5c8e",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Ubiquiti Discovery Responder Observation",
+      "description": "Sends bounded unicast Ubiquiti v1/v2 discovery probes over cleartext UDP and reports validated model and firmware strings while omitting MACs, IPs, hostnames, ESSIDs, uptime, and auth tags.",
+      "capabilities": [
+        "udp.exchange"
+      ],
+      "endpoint_observation": "discovery_reply_observed",
+      "endpoint_observation_type": "boolean",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "udp"
+        ]
+      }
+    },
+    "db2-das-info": {
+      "id": "db2-das-info",
+      "path": "scribe/db2-das-info.lua",
+      "sha256": "757dddc34fadeb42f37b6f9e7b9c34b2870131118871882018a3ec59406fd795",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "DB2 DAS Release and Platform Observation",
+      "description": "Runs the unauthenticated DB2 DAS exchange over cleartext TCP and reports validated DB2 release and platform codes while omitting server names, IPs, instance names, drive paths, and raw profile text.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "endpoint_observation": "das_profile_observed",
+      "endpoint_observation_type": "boolean",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "jdwp-version": {
+      "id": "jdwp-version",
+      "path": "scribe/jdwp-version.lua",
+      "sha256": "e89ff86c536b91594b088a6e8e8f2d3da311c89afb071da2d07d0ee4bb1524cd",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "JDWP Handshake and Version Observation",
+      "description": "Sends only the JDWP handshake and Version command over cleartext TCP, rejecting echo replies, and reports JDWP/JVM version fields.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "endpoint_observation": "jdwp_detected",
+      "endpoint_observation_type": "boolean",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "mqtt-subscribe": {
+      "id": "mqtt-subscribe",
+      "path": "scribe/mqtt-subscribe.lua",
+      "sha256": "f4230397eb742d69ef0b758477a1a13356a15a780a2e10da3dd83ac613deb9ef",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "MQTT Clean-Session $SYS/broker/version Observation",
+      "description": "Connects with a clean session and zero credentials over cleartext or TLS TCP, subscribes solely to $SYS/broker/version, and reports connection/refusal status and broker version while discarding other topics.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "endpoint_observation": "connection_accepted",
+      "endpoint_observation_type": "boolean",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "ajp-auth": {
+      "id": "ajp-auth",
+      "path": "scribe/ajp-auth.lua",
+      "sha256": "25019f095a7a99e95bf384fb0689d6f061545607280054898a30c35ff68db6d3",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "AJP13 Root Authentication Challenge Observation",
+      "description": "Sends one unauthenticated AJP13 GET / request over cleartext TCP and reports safe WWW-Authenticate challenge schemes and parameters while omitting nonces, opaque values, tokens, cookies, and body chunks.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "endpoint_observation": "auth_required",
+      "endpoint_observation_type": "boolean",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "nbstat": {
+      "id": "nbstat",
+      "path": "scribe/nbstat.lua",
+      "sha256": "b5ed9daac63b9af23b38cdaf5737edcb48e20efeb6f5f5a2a06668a0bd59f9a3",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "NetBIOS Node Status Name Count",
+      "description": "Sends one NBSTAT wildcard query over cleartext UDP and reports registered_name_count while omitting all NetBIOS names, suffixes, MAC addresses, and statistics.",
+      "capabilities": [
+        "udp.exchange"
+      ],
+      "endpoint_observation": "registered_name_count",
+      "endpoint_observation_type": "integer",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "udp"
+        ]
+      }
+    },
+    "nbns-interfaces": {
+      "id": "nbns-interfaces",
+      "path": "scribe/nbns-interfaces.lua",
+      "sha256": "a6f470fbb04feb8c54146b71aa1ef02a57d8850e28095c306aa76707c9394a8a",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "NetBIOS Advertised Interface Address Count",
+      "description": "Queries the unique 0x20 server name over cleartext IPv4 UDP and counts advertised interface addresses via NB query while omitting hostnames and IP addresses.",
+      "capabilities": [
+        "udp.exchange"
+      ],
+      "endpoint_observation": "advertised_address_count",
+      "endpoint_observation_type": "integer",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "udp"
+        ]
+      }
+    },
+    "vuze-dht-info": {
+      "id": "vuze-dht-info",
+      "path": "scribe/vuze-dht-info.lua",
+      "sha256": "e23ec2710a5cab3423e28141efdab2fe955ea924c4f5349f1ad1ec708d422a96",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Vuze DHT Protocol Version Observation",
+      "description": "Sends one deterministic Vuze DHT PING (with at most one wrong-address retry) over cleartext IPv4 UDP and reports protocol_version, vendor_id, and network_id while omitting instance IDs and contact addresses.",
+      "capabilities": [
+        "udp.exchange"
+      ],
+      "endpoint_observation": "protocol_version",
+      "endpoint_observation_type": "integer",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "udp"
+        ]
+      }
+    },
+    "dns-service-discovery": {
+      "id": "dns-service-discovery",
+      "path": "scribe/dns-service-discovery.lua",
+      "sha256": "9987b90bb389f7066a77270e5edaa465a57f6075bb9d5c2af5dd0f37714e7e01",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "DNS-SD Unicast Service Type Count",
+      "description": "Sends one unicast PTR query for _services._dns-sd._udp.local over cleartext UDP and reports distinct service_type_count and validated tokens while omitting instances, SRV hosts, addresses, and TXT pairs.",
+      "capabilities": [
+        "udp.exchange"
+      ],
+      "endpoint_observation": "service_type_count",
+      "endpoint_observation_type": "integer",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "udp"
+        ]
+      }
+    },
+    "lexmark-config": {
+      "id": "lexmark-config",
+      "path": "scribe/lexmark-config.lua",
+      "sha256": "d4b23172934f59486c6126826920a6a1a37a854b8fcb463ccf89c57bf9d1b227",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Lexmark UDP Config Record Count",
+      "description": "Sends one DNS-format root PTR query over cleartext UDP and reports txt_record_count and PRINTERVIDPID presence while strictly omitting all TXT configuration keys and values.",
+      "capabilities": [
+        "udp.exchange"
+      ],
+      "endpoint_observation": "txt_record_count",
+      "endpoint_observation_type": "integer",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "udp"
+        ]
+      }
+    },
+    "broadcast-bjnp-discover": {
+      "id": "broadcast-bjnp-discover",
+      "path": "scribe/broadcast-bjnp-discover.lua",
+      "sha256": "e7586774c1427fb053e8ec68835dcf9be96085fd64fe4c2692638d77357f6c52",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Canon BJNP Unicast Identity Attribute Count",
+      "description": "Sends directed unicast BJNP identity queries (0x81 printer / 0x82 scanner response validation) over cleartext UDP and reports known attribute count and device class while omitting identity values.",
+      "capabilities": [
+        "udp.exchange"
+      ],
+      "endpoint_observation": "bjnp_identity_attribute_count",
+      "endpoint_observation_type": "integer",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "udp"
+        ]
+      }
+    },
+    "smb-security-mode": {
+      "id": "smb-security-mode",
+      "path": "scribe/smb-security-mode.lua",
+      "sha256": "3d72de66a7fa75cadd42330b46f18eb5299568d4ebb10e368fe7d8badd1534da",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "SMB1 Negotiate Security Mode Observation",
+      "description": "Sends one SMB1 NT LM 0.12 Negotiate request over cleartext TCP (direct-hosted SMB) and reports the four decoded security_mode flags while rejecting SMB2 and omitting GUIDs, domains, and challenges.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "endpoint_observation": "smb1_security_mode",
+      "endpoint_observation_type": "integer",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "dicom-ping": {
+      "id": "dicom-ping",
+      "path": "scribe/dicom-ping.lua",
+      "sha256": "af95990bb1ed34bfb43f606457cafb56bdffd7ef136c22ef1c7ba7c331941088",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "DICOM Association Acceptance Observation",
+      "description": "Sends one DICOM A-ASSOCIATE-RQ for explicit calling_aet and called_aet policy arguments over cleartext TCP without C-ECHO and reports accept/reject state while omitting AE titles and UIDs.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "endpoint_observation": "dicom_association_accepted",
+      "endpoint_observation_type": "boolean",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "calling_aet": {
+          "type": "identifier"
+        },
+        "called_aet": {
+          "type": "identifier"
+        }
+      }
+    },
+    "wdb-version": {
+      "id": "wdb-version",
+      "path": "scribe/wdb-version.lua",
+      "sha256": "21549a44ab451a73399e2115065592b2669c25e8774ecf643825b440bdad7223",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Wind River WDB Target Connect Observation",
+      "description": "Sends one ONC RPC WDB_TARGET_CONNECT datagram over cleartext UDP without disconnect or memory reads and reports connection acceptance and optional sanitized version strings while omitting bootline and BSP metadata.",
+      "capabilities": [
+        "udp.exchange"
+      ],
+      "endpoint_observation": "wdb_connect_accepted",
+      "endpoint_observation_type": "boolean",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "udp"
+        ]
+      }
+    },
+    "modbus-discover": {
+      "id": "modbus-discover",
+      "path": "scribe/modbus-discover.lua",
+      "sha256": "fc195815470cfd1572221b47b096a449c2e9247503a02fc8c657ff2f1204af74",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Modbus Basic Device Identification Count",
+      "description": "Queries MEI Read Device Identification for one explicit unit_id policy argument over cleartext TCP without unit enumeration and reports basic objects 0x00-0x02 or exception codes.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "endpoint_observation": "modbus_device_id_objects",
+      "endpoint_observation_type": "integer",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "unit_id": {
+          "type": "integer",
+          "min": 1,
+          "max": 246
+        }
+      }
+    },
+    "hartip-info": {
+      "id": "hartip-info",
+      "path": "scribe/hartip-info.lua",
+      "sha256": "8fa4ad835db358ed19bb87ef301b7ecbe6e45b5f9056169da42a1c55365aec4e",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HART-IP Command 0 Numeric Device Codes",
+      "description": "Runs Session Initiate and HART-IP Command 0 over cleartext TCP without Command 20/84 and reports only numeric HART/device/manufacturer/revision codes while omitting device IDs and tags.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "endpoint_observation": "hart_protocol_major_revision",
+      "endpoint_observation_type": "integer",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "mongodb-databases": {
+      "id": "mongodb-databases",
+      "path": "scribe/mongodb-databases.lua",
+      "sha256": "e2ce81cd36291029d8263f3afa17d1bb80f23cb2aa703c47d3e8a8cd36071aed",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "MongoDB Unauthenticated Database Count",
+      "description": "Sends one unauthenticated legacy OP_QUERY listDatabases request over cleartext TCP and reports mongodb_database_count when permitted while omitting database names, sizes, and errors.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "endpoint_observation": "mongodb_database_count",
+      "endpoint_observation_type": "integer",
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
       }
     }
   }
