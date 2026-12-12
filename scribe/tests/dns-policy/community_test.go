@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,7 +58,10 @@ func TestPublishedDNSPolicyDNSSECExpired(t *testing.T) {
 	if !ok || entry.Path != "scribe/dns-policy.lua" || entry.Hash != hex.EncodeToString(digest[:]) {
 		t.Fatalf("registration path or hash does not match admitted module: %+v", entry)
 	}
-	if len(entry.Capabilities) != 1 || entry.Capabilities[0] != "dns.dnssec_rrset" {
+	// dns.dnssec_rrset serves the default dnssec_expired check; the others serve
+	// the opt-in checks selected by the `check` policy argument.
+	wantCaps := []string{"dns.dnssec_rrset", "dns.recursion_probe", "dns.chaos_txt", "dns.axfr_summary", "dns.ds_check", "dns.zonemd_verify"}
+	if strings.Join(entry.Capabilities, ",") != strings.Join(wantCaps, ",") {
 		t.Fatalf("unexpected capabilities: %+v", entry.Capabilities)
 	}
 	if dsRule, ok := entry.PolicyArgs["trust_anchor_ds"].(map[string]any); !ok || dsRule["type"] != "dnssec-ds" {
@@ -904,4 +908,63 @@ func TestPublishedDNSPolicyDNSSECExpired(t *testing.T) {
 			t.Fatalf("expected skipped with 0 queries, got status=%s hits=%d", result.Status, hits.Load())
 		}
 	})
+
+	// A scanner without the opt-in capabilities grants only what it registers
+	// (here: dns.dnssec_rrset). Each opt-in check must then fail closed before
+	// any I/O, leave the verdict unknown and map to zero records, while the
+	// default DNSSEC check above keeps working with the same grants.
+	for _, tc := range []struct {
+		check string
+		proto string
+		deny  string
+		args  map[string]any
+	}{
+		{check: "open_recursion", proto: "udp", deny: "dns.recursion_probe", args: map[string]any{"policy_id": "dns-boundary-policy", "vantage_class": "external"}},
+		{check: "dns_version", proto: "tcp", deny: "dns.chaos_txt", args: map[string]any{"policy_id": "dns-boundary-policy", "vantage_class": "external"}},
+		{check: "open_recursion_and_dns_version", proto: "udp", deny: "dns.recursion_probe", args: map[string]any{"policy_id": "dns-boundary-policy", "vantage_class": "external"}},
+		{check: "transfer", proto: "tcp", deny: "dns.axfr_summary", args: map[string]any{"zone_name": zone, "vantage_class": "external", "disallow_axfr": true}},
+		{check: "dnssec_ds_mismatch", proto: "udp", deny: "dns.ds_check", args: map[string]any{"zone_name": zone, "vantage_class": "external", "trust_anchor_ds": dsWrong, "ds_validated": true}},
+		{check: "zonemd_failure", proto: "tcp", deny: "dns.zonemd_verify", args: map[string]any{"zone_name": zone, "vantage_class": "internal", "zonemd_authenticated": true}},
+	} {
+		t.Run("opt-in "+tc.check+" fails closed without its capability", func(t *testing.T) {
+			handler := func(req dnsmessage.Message, _ []byte) []byte {
+				t.Errorf("check %s sent a DNS query without its capability", tc.check)
+				return nil
+			}
+			var ip string
+			var port uint16
+			var hits interface{ Load() int32 }
+			if tc.proto == "tcp" {
+				ip, port, hits = startLoopbackTCPDNS(t, handler)
+			} else {
+				ip, port, hits = startLoopbackUDPDNS(t, handler)
+			}
+			args := map[string]any{"check": tc.check, "endpoint_ip": ip, "endpoint_port": int64(port)}
+			for k, v := range tc.args {
+				args[k] = v
+			}
+			task := sdk.Task{
+				Target:       sdk.Target{IP: ip, Host: ip, Port: port, Protocol: tc.proto, State: "open", Service: "domain"},
+				Script:       sdk.Script{ID: id, Dialect: sdk.Sirius, Source: module.Source, Args: args},
+				Capabilities: []string{"dns.dnssec_rrset"},
+			}
+			var result sdk.Result
+			if err := runner.engine.Run(ctx, []sdk.Task{task}, func(out sdk.Result) error {
+				result = out
+				return nil
+			}); err == nil {
+				t.Fatal("expected the engine to report the denied capability")
+			}
+			if result.Status != sdk.Failed || result.Verdict != sdk.Unknown ||
+				!strings.Contains(result.Error, fmt.Sprintf("capability %q denied", tc.deny)) {
+				t.Fatalf("status=%s verdict=%s error=%q", result.Status, result.Verdict, result.Error)
+			}
+			if hits.Load() != 0 {
+				t.Fatalf("fail-closed check sent %d DNS queries", hits.Load())
+			}
+			if records := MapResult(module, result); len(records) != 0 {
+				t.Fatalf("fail-closed check mapped records: %+v", records)
+			}
+		})
+	}
 }
