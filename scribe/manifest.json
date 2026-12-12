@@ -457,7 +457,7 @@
     "cve-2026-142748": {
       "id": "cve-2026-142748",
       "path": "scribe/cve-2026-142748.lua",
-      "sha256": "d651758fd4233b1808a72fc10e89572458347c26514ec876bffbf75ce92afb94",
+      "sha256": "1a573082fd6ab1eb63e59045b851902da7eda8d8b49d28d67103fb32d55efd73",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "NemesIIS (CVE-2026-142748) ASP.NET Carrier Probe",
@@ -468,11 +468,15 @@
       "severity": "critical",
       "capabilities": [
         "http.get",
-        "tcp.exchange"
+        "tcp.exchange",
+        "clock.millis"
       ],
       "enabled_by_default": false,
       "policy_args": {
         "force_probe": {
+          "type": "boolean"
+        },
+        "timing": {
           "type": "boolean"
         }
       },
