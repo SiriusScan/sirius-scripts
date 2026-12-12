@@ -450,13 +450,14 @@
     "email-domain-policy": {
       "id": "email-domain-policy",
       "path": "scribe/email-domain-policy.lua",
-      "sha256": "c8f5c3f0a782f3fb840a1f8ae4364bce77a5164f9fa05ffd2a2c77482fbb548a",
+      "sha256": "3066d5a2bbcc640b9a2b173c69e675a7baf211c0b207073f5c3d2a9a58fdc6e2",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Email Domain Policy",
-      "description": "Evaluates authoritative non-recursive TXT (SPF duplicate, reachable +all, configured-sender absence), _dmarc TXT (monitoring-only and RFC 9989 policy discovery), <selector>._domainkey TXT (DKIM RSA key length), and MX (null MX conflict) RRsets for an operator-designated mail domain.",
+      "description": "Evaluates authoritative non-recursive TXT (SPF duplicate, reachable +all, configured-sender absence), _dmarc TXT (monitoring-only and RFC 9989 policy discovery), <selector>._domainkey TXT (DKIM RSA key length), and MX (null MX conflict) RRsets for an operator-designated mail domain. With check_dane=true it also compares operator-supplied DNSSEC-validated RFC 6698/7672 TLSA associations with the certificate chain presented during SMTP STARTTLS on one pinned endpoint, without retaining certificate payloads.",
       "capabilities": [
-        "dns.query"
+        "dns.query",
+        "dns.dane_smtp_check"
       ],
       "enabled_by_default": false,
       "policy_args": {
@@ -491,6 +492,29 @@
         },
         "dkim_selector": {
           "type": "identifier"
+        },
+        "check_dane": {
+          "type": "boolean"
+        },
+        "dane_endpoint_ip": {
+          "type": "host"
+        },
+        "dane_endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "dane_mail_host": {
+          "type": "host"
+        },
+        "dane_tlsa_record": {
+          "type": "identifier"
+        },
+        "dane_tlsa_record_rollover": {
+          "type": "identifier"
+        },
+        "dane_tlsa_dnssec_validated": {
+          "type": "boolean"
         }
       },
       "target_hints": {

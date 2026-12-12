@@ -83,7 +83,9 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 	if !ok || entry.Path != "scribe/email-domain-policy.lua" || entry.Hash != hex.EncodeToString(digest[:]) {
 		t.Fatalf("registration path or hash does not match admitted module: %+v", entry)
 	}
-	if len(entry.Capabilities) != 1 || entry.Capabilities[0] != "dns.query" {
+	// dns.dane_smtp_check backs only the opt-in check_dane SMTP endpoint; the
+	// DNS checks exercised here use dns.query alone.
+	if len(entry.Capabilities) != 2 || entry.Capabilities[0] != "dns.query" || entry.Capabilities[1] != "dns.dane_smtp_check" {
 		t.Fatalf("unexpected capabilities: %+v", entry.Capabilities)
 	}
 	for _, check := range []struct {
@@ -97,6 +99,13 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 		{"require_spf", "boolean"},
 		{"require_dmarc_enforcement", "boolean"},
 		{"dkim_selector", "identifier"},
+		{"check_dane", "boolean"},
+		{"dane_endpoint_ip", "host"},
+		{"dane_endpoint_port", "integer"},
+		{"dane_mail_host", "host"},
+		{"dane_tlsa_record", "identifier"},
+		{"dane_tlsa_record_rollover", "identifier"},
+		{"dane_tlsa_dnssec_validated", "boolean"},
 	} {
 		rule, ok := entry.PolicyArgs[check.key].(map[string]any)
 		if !ok || rule["type"] != check.typ {
@@ -1130,6 +1139,81 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 		conds := data["assessment"].(map[string]any)["observations"].(map[string]any)["conditions"].(map[string]any)
 		if conds["mta_sts_invalid"] != "unknown" || conds["mta_sts_testing"] != "unknown" {
 			t.Fatalf("expected mta_sts_invalid and mta_sts_testing unknown, got %#v", conds)
+		}
+	})
+
+	t.Run("check_dane leaves DNS endpoint request count and verdict unchanged and sends no DANE traffic", func(t *testing.T) {
+		ip, port, hits := startLoopbackUDPDNS(t, func(req dnsmessage.Message, _ []byte) []byte {
+			return buildAnswer(t, req, "example.test", "", dnsFixture{authoritative: true, soaOwner: "example.test."})
+		})
+		daneArgs := map[string]any{
+			"check_dane":                 true,
+			"dane_endpoint_ip":           ip,
+			"dane_endpoint_port":         int64(port) + 1,
+			"dane_mail_host":             "mx1.example.test",
+			"dane_tlsa_record":           "3-1-1-" + strings.Repeat("ab", 32),
+			"dane_tlsa_dnssec_validated": true,
+		}
+		run := func(args map[string]any) (sdk.Result, int32) {
+			hits.Store(0)
+			var result sdk.Result
+			task := sdk.Task{
+				Target:       sdk.Target{IP: ip, Host: "ns1.fixture.invalid", Port: port, Protocol: "udp", State: "open", Service: "dns"},
+				Script:       sdk.Script{ID: id, Dialect: sdk.Sirius, Source: module.Source, Args: args},
+				Capabilities: module.Capabilities,
+			}
+			if err := runner.engine.Run(ctx, []sdk.Task{task}, func(out sdk.Result) error {
+				result = out
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			return result, hits.Load()
+		}
+		observations := func(res sdk.Result) map[string]any {
+			return res.Output.Data.(map[string]any)["assessment"].(map[string]any)["observations"].(map[string]any)
+		}
+
+		baseline, baseQueries := run(basePolicy)
+		if baseline.Status != sdk.Completed || baseline.Verdict != sdk.NotVulnerable || baseQueries != 2 {
+			t.Fatalf("baseline status=%s verdict=%s queries=%d", baseline.Status, baseline.Verdict, baseQueries)
+		}
+		if _, ok := observations(baseline)["dane"]; ok {
+			t.Fatalf("default output gained a dane observation: %#v", observations(baseline))
+		}
+		if _, ok := observations(baseline)["conditions"].(map[string]any)["dane_bogus"]; ok {
+			t.Fatalf("default output gained a dane_bogus condition: %#v", observations(baseline))
+		}
+
+		combined := map[string]any{}
+		for k, v := range basePolicy {
+			combined[k] = v
+		}
+		for k, v := range daneArgs {
+			combined[k] = v
+		}
+		withDANE, daneQueries := run(combined)
+		if withDANE.Status != sdk.Completed || withDANE.Verdict != baseline.Verdict || daneQueries != baseQueries ||
+			len(MapResult(module, withDANE)) != 0 {
+			t.Fatalf("check_dane changed DNS endpoint: status=%s verdict=%s queries=%d", withDANE.Status, withDANE.Verdict, daneQueries)
+		}
+		dane, _ := observations(withDANE)["dane"].(map[string]any)
+		if dane["state"] != "not_evaluated" || dane["detail_code"] != "dane_endpoint_not_selected" {
+			t.Fatalf("unexpected dane observation on DNS endpoint: %#v", dane)
+		}
+		baseIO, _ := json.Marshal(baseline.Output.Data.(map[string]any)["io"])
+		daneIO, _ := json.Marshal(withDANE.Output.Data.(map[string]any)["io"])
+		if string(baseIO) != string(daneIO) {
+			t.Fatalf("io accounting changed: %s vs %s", baseIO, daneIO)
+		}
+
+		daneOnly := map[string]any{"mail_domain": "example.test"}
+		for k, v := range daneArgs {
+			daneOnly[k] = v
+		}
+		skipped, skipQueries := run(daneOnly)
+		if skipped.Status != sdk.Skipped || skipQueries != 0 || len(MapResult(module, skipped)) != 0 {
+			t.Fatalf("DANE-only selection must skip a non-pinned DNS endpoint: status=%s queries=%d", skipped.Status, skipQueries)
 		}
 	})
 }
