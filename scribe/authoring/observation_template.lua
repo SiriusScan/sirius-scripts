@@ -903,6 +903,8 @@ local function build_http_view(response, limits)
     origin_class = origin.host_class == "dns" and "dns" or origin.host_class == "ip" and "ip" or nil,
     headers_complete = type(response.headers) == "table" and origin.headers_complete == true,
     body_bytes = body_bytes,
+    password_form_action = response.password_form_action == "http" and "http"
+      or response.password_form_action == "absent" and "absent" or nil,
     body_available = type(response.body) == "string",
     body_truncated = body_truncated,
     body_slice = body_slice,
@@ -1239,7 +1241,7 @@ local function make_context(cfg, target, args, mode)
     end
     local ok, response
     if selected_origin then
-      ok, response = pcall(sirius.call, cap_name, path, "selected-origin")
+      ok, response = pcall(sirius.call, cap_name, path, selected_origin)
     elseif clean_headers then
       ok, response = pcall(sirius.call, cap_name, path, clean_headers)
     else
@@ -1325,8 +1327,9 @@ local function make_context(cfg, target, args, mode)
     http_get = function(path, headers)
       return do_http("http.get", path, headers)
     end,
-    http_get_selected_origin = function(path)
-      return do_http("http.get", path, nil, true)
+    http_get_selected_origin = function(path, analysis)
+      local mode_arg = analysis == "password-form" and "selected-origin-password-form" or "selected-origin"
+      return do_http("http.get", path, nil, mode_arg)
     end,
     http_head = function(path, headers)
       return do_http("http.head", path, headers)

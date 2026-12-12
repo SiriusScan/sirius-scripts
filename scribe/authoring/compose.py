@@ -71,6 +71,16 @@ def _infer_transport(spec_source: str, explicit_transport: str | None) -> str:
     )
 
 
+def expand_fragment(match: re.Match[str]) -> str:
+    """Use policy-only lines when the including hook opts into parser facts."""
+    source = (FRAGMENT_DIR / match[1]).read_text(encoding="utf-8")
+    return re.sub(
+        r"(?m)^-- scribe-fragment-policy: (.*)\n",
+        (lambda line: line[1] + "\n") if match[2] else "",
+        source,
+    ).rstrip()
+
+
 def compose_source(
     spec_source: str,
     *,
@@ -83,8 +93,8 @@ def compose_source(
     core_block = extract_core(template_path)
     scribe_line, body = _extract_scribe_metadata(spec_source)
     body = re.sub(
-        r"(?m)^-- scribe-include: ([a-z0-9-]+\.lua)$",
-        lambda match: (FRAGMENT_DIR / match[1]).read_text(encoding="utf-8").rstrip(),
+        r"(?m)^-- scribe-include: ([a-z0-9-]+\.lua)( policy)?$",
+        expand_fragment,
         body,
     )
     if scribe_line is None:
