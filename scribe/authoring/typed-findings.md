@@ -20,7 +20,7 @@ Use a stable lowercase finding ID per condition and one spelling for each key. P
 
 ## 2. Implement the catalog hook
 
-A catalog module has two source layers. The author edits a `*.spec.lua` file, usually beside the module’s fixtures. The composer combines it with the shared core into one loadable descriptor. `ObservationCore.compose(MODULE_SPEC)` supplies the descriptor’s `rule(target, args)` and `action(target, args)`. The action calls `MODULE_SPEC.observe(ctx)` and builds the native result. The composer supplies the final `return ObservationCore.compose(MODULE_SPEC)` if the spec omits it. [Core and default limits](observation_template.lua) · [Composer](compose.py)
+A catalog module has two source layers. The author edits a `*.spec.lua` file, usually beside the module’s fixtures. The composer combines it with the shared core into one loadable descriptor. `ObservationCore.compose(MODULE_SPEC)` supplies the descriptor’s `rule(target, args)` and `action(target, args)`. The action calls `MODULE_SPEC.observe(ctx)` and builds the native result. The composer supplies the final `return ObservationCore.compose(MODULE_SPEC)` if the spec omits it. A spec whose last line is its own top-level `return`, such as one that wraps the composed descriptor, keeps that return. [Core and default limits](observation_template.lua) · [Composer](compose.py)
 
 The executable **retention policy** example reads a synthetic integer from its caller. It performs zero network requests. It returns one finding below the threshold, an observation at or above the threshold, and an inconclusive result if the measurement is absent. Invalid input fails validation. The example is kept outside the published module directory. [Complete hook](examples/retention-policy.spec.lua)
 
@@ -92,8 +92,7 @@ The native engine produces an `sdk.Result` with independent `status` and `verdic
 | --- | --- |
 | Completed, affirmative findings present | One per finding. A `vulnerable` verdict maps to confidence 0.9. A completed `unknown` with findings still maps them, with confidence 0.5. |
 | Completed, `vulnerable`, zero findings | One fallback record based on the manifest title, description, severity and first CVE, or `SCRIBE-<MODULE>`. |
-| Completed, `unknown`, zero findings, review rule matches | One informational `SIRIUS-REVIEW-<CVE or MODULE>` with confidence 0.3, score 0 and no CVE ID on the record. The trigger is boolean `data.patch_review_candidate == true` or the manifest’s dotted `review.path` matching boolean true or a numeric threshold `review.min`. |
-| Completed, ordinary `unknown` inventory or `not_vulnerable`, zero findings | Zero. The CLI/SDK result can still carry observations. The vulnerability ingestion path does not archive every inventory run. |
+| Completed, `unknown` or `not_vulnerable`, zero findings | Zero. The CLI/SDK result can still carry observations. The vulnerability ingestion path does not archive every inventory run. |
 | Skipped, failed or cancelled | Zero. A clean verdict requires the engine’s declared product identification when its identification gate applies. Returning `not_vulnerable` together with findings is an error. |
 
 A human-readable summary or `assessment.outcome = "matched"` alone creates no vulnerability row. To find out why a record is missing, inspect the CLI’s terminal `status` and `output.findings`, scanner selection and `records` count, then API submission and the database. A scan summary in Valkey can update even after source-aware submission fails.
@@ -108,7 +107,7 @@ A human-readable summary or `assessment.outcome = "matched"` alone creates no vu
 | `evidence`, `references` | `metadata.evidence` (trimmed and bounded), `metadata.references` (manifest references if the finding supplies none). |
 | `metadata` | `metadata.finding_metadata` when nonempty. Type and nesting are preserved up to the size limit. |
 | `output.data` | `metadata.data` on each mapped record. For a composed hook, the run facts are under `metadata.data.assessment.observations`. |
-| Runtime provenance and endpoint | The scanner adds `metadata.module_id`, `module_sha256`, `verdict`, `engine`, `script`, `review`, `related_cve` and available port, protocol, service and service information. An explicit finding carries the `scribe` tag. |
+| Runtime provenance and endpoint | The scanner adds `metadata.module_id`, `module_sha256`, `verdict`, `engine`, `script`, `related_cve` and available port, protocol, service and service information. An explicit finding carries the `scribe` tag. |
 
 `assessment.confidence` and observed identity confidence describe the hook’s evidence. The mapper assigns its own numeric record confidence from the mapping case above.
 
@@ -154,9 +153,11 @@ For an API consumer, the Community `GET /host/<IP>/sources` response exposes the
 
 | Layer | Relevant bounds |
 | --- | --- |
-| Observation core | Defaults of 8 findings, 8 references per finding, 256 bytes per string, 24 items per list, 200 output nodes, depth 6 and 8,192 budgeted output bytes. Hard configuration ceilings are 32 findings, 16 references, 512 bytes per string, 64 items per list, 512 nodes, depth 8 and 16,384 budgeted output bytes. The normalizer shares its traversal budget across observations and finding metadata. Finding IDs are sanitized to 96 bytes. |
+| Observation core | Defaults of 8 findings, 8 references per finding, 256 bytes per string, 24 items per list, 200 output nodes, depth 6 and 8,192 budgeted output bytes. Hard configuration ceilings are 256 findings, 16 references, 512 bytes per string, 64 items per list, 4,096 nodes, depth 8 and 131,072 budgeted output bytes. The normalizer shares its traversal budget across observations and finding metadata. Finding IDs are sanitized to 96 bytes. |
 | Native bridge | Maximum 256 findings, 64 references per finding, depth 32, 10,000 conversion nodes, 1 MiB conversion byte limit and a final 1 MiB encoded-output check. |
 | Community mapper | Independently measures the **encoded JSON** of run `data` and each finding’s `metadata`. Values over 8,192 bytes become `{"omitted":true,"reason":"size limit","bytes":N}` in that slot. An unencodable value gets an omission marker. Other fields still map. |
+
+A category module may report one finding per unique supported condition. Set `max_findings` to the size of the condition family, not to an expected match count, and raise `max_output_nodes` and `max_output_bytes` so every finding's metadata fits; the normalizer charges metadata against the same budget as observations. A result over any bound fails as a whole: the run reports status `error` with no findings and an `unknown` verdict, so neither a partial set nor a clean verdict reaches the mapper. The `findings exceed maximum N entries (M returned); result incomplete` message names the overflow. Title, evidence and references are bounded per string but not charged to the byte budget, so the native bridge's 1 MiB conversion check and the VM's 32 MiB memory limit remain the final atomic gate. Modules already in the catalog embed the core they were composed with and keep their previous ceilings until recomposed. [Capacity fixture](examples/condition-family.spec.lua)
 
 Budget the fields your consumer needs first. Prefer a count, normalized category and a few validated values over full response copies. The core blocks sensitive keys and sanitizes strings, but a permitted key name can still carry a sensitive value. Fixture tests should check actual emitted values. [Core limits](observation_template.lua) · [Scanner bounds](https://github.com/SiriusScan/app-scanner/blob/68fbaa435b2b99af8f52883793819b952f48002f/internal/scribe/mapping.go)
 
@@ -198,7 +199,7 @@ For a production module, compose to `scribe/<id>.lua`. Add the member under `mod
 }
 ```
 
-Select an explicitly registered module as `scribe:<id>` in a Community scan profile. `enabled_by_default` controls default selection. An explicit `review` rule can refer to a per-run field, for example `{"path":"assessment.observations.needs_review"}` for a boolean or a numeric `path` plus `min`. The catalog loader at `68fbaa4` warns and substitutes the actual digest on a hash mismatch. Check the expected digest in release verification. With a valid manifest, only its entries are registered. A direct CLI run can therefore pass while Community drops the same module at admission. [Catalog manifest](../manifest.json) · [Catalog loader](https://github.com/SiriusScan/app-scanner/blob/68fbaa435b2b99af8f52883793819b952f48002f/internal/scribe/catalog.go) · [Community module channel](https://github.com/SiriusScan/Sirius/blob/46d85f010fd9edb3a7e5563bcff14b89971f8e49/documentation/dev/architecture/README.module-channel.md)
+Select an explicitly registered module as `scribe:<id>` in a Community scan profile. `enabled_by_default` controls default selection. The catalog loader at `68fbaa4` warns and substitutes the actual digest on a hash mismatch. Check the expected digest in release verification. With a valid manifest, only its entries are registered. A direct CLI run can therefore pass while Community drops the same module at admission. [Catalog manifest](../manifest.json) · [Catalog loader](https://github.com/SiriusScan/app-scanner/blob/68fbaa435b2b99af8f52883793819b952f48002f/internal/scribe/catalog.go) · [Community module channel](https://github.com/SiriusScan/Sirius/blob/46d85f010fd9edb3a7e5563bcff14b89971f8e49/documentation/dev/architecture/README.module-channel.md)
 
 At catalog `3473fd9` the valid manifest contains one entry, and the Community profile fixture drops all 22 requested observation IDs. The separate registration revision `9c0d801` contains 27 entries. Its profile fixture admitted and completed all 26 selected observations, with zero vulnerability records on its inventory fixtures. These are revision-specific checks. [Registration PR](https://github.com/SiriusScan/sirius-scripts/pull/7)
 

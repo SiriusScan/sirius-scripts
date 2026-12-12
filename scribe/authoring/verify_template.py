@@ -686,6 +686,53 @@ assert(not http.body_truncated)
             check("http-host-metadata", rc == 0 and recs[0]["status"] == "completed",
                   "preserve host truncation and expose only complete bounded certificate names")
 
+            cert_view_assertions = """
+local sha = string.rep("a", 64)
+local spki = string.rep("b", 64)
+local cert_view = build_certificate_chain_view({
+  observation_complete = true,
+  observed_at_unix = 1750000000,
+  tls_version = "TLS 1.3",
+  tls_version_code = 772,
+  cipher_suite = "TLS_AES_128_GCM_SHA256",
+  sni = "fixture.example.test",
+  expected_name = "fixture.example.test",
+  expected_name_type = "dns",
+  chain_length = 1,
+  chain_truncated = false,
+  trust = { store_id = "custom", store_available = true, evaluated = true, verified = true, path_trusted = true },
+  name_check = { evaluated = true, matched = true, error = "" },
+  chain_order = { ordered = true, first_bad_position = -1 },
+  extra_certs = { evaluated = true, has_extra = false, first_extra_position = -1, extra_count = 0 },
+  constraints = { violated = false, first_position = -1, reasons = {} },
+  ocsp = { must_staple_required = false, staple_present = false, staple_verified = false, staple_fresh = false, staple_status = "none", revocation_time_unix = 0 },
+  certificates = {{
+    chain_position = 0, subject_dn = "CN=fixture.example.test", issuer_dn = "CN=Fixture CA",
+    sha256 = sha, spki_sha256 = spki, serial_hex = "01",
+    not_before_unix = 1740000000, not_after_unix = 1760000000,
+    key_algorithm = "ECDSA", key_bits = 256, signature_algorithm = "ECDSA-SHA256", weak_signature_hash = "",
+    is_ca = false, basic_constraints_valid = true, self_issued = false, self_signed = false,
+    is_trust_anchor = false, has_eku = true, eku_allows_server_auth = true,
+    dns_san_count = 1, ip_san_count = 0, embedded_nul_in_cn = false, roca_vulnerable = false,
+  }},
+})
+assert(cert_view.ok and cert_view.complete and cert_view.certificate_count() == 1)
+assert(cert_view.leaf().sha256 == sha and cert_view.leaf().spki_sha256 == spki)
+assert(cert_view.certificate(2) == nil)
+local bad_view = build_certificate_chain_view({ observation_complete = true, observed_at_unix = 1750000000, chain_truncated = true, certificates = {} })
+assert(bad_view.ok and not bad_view.complete and bad_view.leaf() == nil)
+local ok_bad_opt = pcall(validate_tls_chain_options, { certificate = {} })
+assert(not ok_bad_opt)
+local ok_good_opt, cleaned = pcall(validate_tls_chain_options, { trust_store_mode = "none", sni = "fixture.example.test", known_shared_key_record_id = "vendor-rec-1" })
+assert(ok_good_opt and cleaned.trust_store_mode == "none" and cleaned.sni == "fixture.example.test" and cleaned.known_shared_key_record_id == "vendor-rec-1")
+assert(cert_view.known_shared_key.evaluated == false and cert_view.known_shared_key.status == "no_trusted_records")
+"""
+            cert_view_fixture = write_fixture("cert-chain-view.lua", cert_view_assertions + fact_spec)
+            rc, recs, _ = run_scribe(scribe_cli, ["--script", str(cert_view_fixture), "--dialect", "sirius",
+                                                  *endpoint, "--protocol", "tcp"])
+            check("tls-cert-chain-accessor", rc == 0 and recs[0]["status"] == "completed",
+                  "validate bounded tls.certificate_chain view and reject forged options")
+
             # --- 5. Guardrail & clear-failure fixtures ---
             bad_post = write_fixture(
                 "bad-post.lua",
@@ -994,6 +1041,102 @@ local MODULE_SPEC = {
                 "oversized output rejected clearly by max_output_bytes bound",
             )
 
+            # A category module publishes every unique match or fails as a whole.
+            family = write_fixture(
+                "condition-family.lua",
+                (AUTHORING_DIR / "examples" / "condition-family.spec.lua").read_text(encoding="utf-8"),
+            )
+
+            def run_family(args: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+                rc, recs, _ = run_scribe(scribe_cli, ["--dialect", "sirius", "--script", str(family), "--host", "127.0.0.1", "--port", str(http_srv.port), "--protocol", "tcp", "--args", json.dumps(args)])
+                return rc, recs[0]
+
+            http_srv.reset()
+            for n in (0, 1, 8, 32, 33, 100, 179):
+                rc, rec = run_family({"matched": n})
+                ids = [f["id"] for f in rec["output"].get("findings", [])]
+                check(
+                    f"G15.{n}",
+                    rc == 0 and rec["status"] == "completed" and len(ids) == n == len(set(ids))
+                    and rec["verdict"] == ("vulnerable" if n else "unknown"),
+                    f"{n} matched conditions publish {n} unique findings",
+                )
+            for label, args, needle in (
+                ("over", {"matched": 180}, "findings exceed maximum 179 entries (180 returned); result incomplete"),
+                ("repeat", {"matched": 179, "repeat_last": True}, "duplicate finding id"),
+            ):
+                rc, rec = run_family(args)
+                check(
+                    f"G16.{label}",
+                    rc != 0 and rec["status"] == "error" and needle in rec.get("error", "")
+                    and not rec["output"].get("findings") and rec["verdict"] == "unknown",
+                    f"{label} result fails atomically with no findings and no clean verdict",
+                )
+            rc, rec = run_family({"matched": 1, "field_bytes": 1 << 20})
+            check(
+                "G17",
+                rc == 0 and len(rec["output"]["findings"][0]["title"]) <= 256,
+                "a 1 MiB finding field is bounded to max_string_bytes",
+            )
+            check("G18", http_srv.get_count() == 0, "capacity fixtures send zero requests")
+
+            # Exercise raw response framing with in-memory bytes and no network requests.
+            trace_assertions = r"""
+local function chunk(payload, trailers)
+  return string.format("%x\r\n", #payload) .. payload .. "\r\n0\r\n" .. trailers
+end
+local function expect_view(label, fields, body, complete, expected, truncated)
+  local raw = "HTTP/1.1 200 OK\r\n" .. fields .. "\r\n" .. body
+  local parsed = assert(parse_raw_http_response(raw, complete))
+  local view = build_http_view(parsed, { max_read_bytes = 512 })
+  assert(view.body_truncated == truncated, label .. ": wrong truncation state")
+  assert(view.body_bytes == #expected and view.body_slice == expected, label .. ": wrong body")
+end
+local te = "Transfer-Encoding: chunked\r\n"
+expect_view("no trailers", te, chunk("fixture", "\r\n"), true, "fixture", false)
+expect_view("valid trailers", "Transfer-Encoding: ChUnKeD\r\n",
+  chunk("fixture", "X-Fixture: one\r\nX-Other: two\r\n\r\n"), true, "fixture", false)
+expect_view("128 trailers", te,
+  chunk("fixture", string.rep("X-Fixture: a\r\n", 128) .. "\r\n"), true, "fixture", false)
+expect_view("split codings, TE wins", "Transfer-Encoding: custom\r\n" .. te .. "Content-Length: 1\r\n",
+  chunk("fixture", "\r\n"), true, "fixture", false)
+expect_view("comma-separated codings", "Transfer-Encoding: custom, cHuNkEd\r\n",
+  chunk("fixture", "\r\n"), true, "fixture", false)
+expect_view("empty chunked body", te, "0\r\n\r\n", true, "", false)
+expect_view("content length", "Content-Length: 7\r\n", "fixture", true, "fixture", false)
+expect_view("close-delimited at EOF", "Connection: close\r\n", "fixture", true, "fixture", false)
+expect_view("unframed, no EOF", "Connection: close\r\n", "fixture", false, "", true)
+expect_view("chunked, no EOF", te, chunk("fixture", "\r\n"), false, "fixture", true)
+expect_view("missing final chunk", te, "7\r\nfixture\r\n", true, "", true)
+expect_view("empty last chunk missing final CRLF", te, "0\r\n", true, "", true)
+local bad_trailers = {
+  "", "X-Fixture: one\r\n", "No-Colon\r\n\r\n", "Bad Name: one\r\n\r\n",
+  "X-Fixture: " .. string.char(1) .. "\r\n\r\n", "\r\nextra",
+  string.rep("X-Fixture: a\r\n", 129) .. "\r\n",
+}
+for i, trailers in ipairs(bad_trailers) do
+  expect_view("bad trailer " .. i, te, chunk("fixture", trailers), true, "", true)
+end
+local bad_codings = {
+  "notchunked", "chunked-x", "chunked, gzip", "bad token, chunked", "chunked,",
+  ",chunked", "chunked,,identity", "chunked;param=value", "identity",
+}
+for _, coding in ipairs(bad_codings) do
+  expect_view("bad coding " .. coding, "Transfer-Encoding: " .. coding .. "\r\nContent-Length: 7\r\n",
+    chunk("fixture", "\r\n"), true, "", true)
+end
+local _, reason = parse_raw_http_response("HTTP/1.1 200 OK\r\nBad Name: value\r\n\r\n", true)
+assert(reason == "malformed_header_line")
+"""
+            trace_fixture = write_fixture("trace-parser.lua", trace_assertions + fact_spec)
+            http_srv.reset()
+            rc, recs, err = run_scribe(scribe_cli, ["--script", str(trace_fixture), "--dialect", "sirius",
+                                                  *endpoint, "--protocol", "tcp"])
+            detail = recs[0].get("error", err) if recs else err
+            check("TRACE-parser", rc == 0 and bool(recs) and recs[0]["status"] == "completed"
+                  and http_srv.get_count() == 0,
+                  detail or "TRACE accepts complete framing and suppresses malformed or unframed partial bodies")
+
             # Verify compose.py CLI end-to-end with --check-with
             spec_file = tmp_dir / "cli-spec.lua"
             out_file = tmp_dir / "cli-composed.lua"
@@ -1001,6 +1144,7 @@ local MODULE_SPEC = {
             cli_proc = subprocess.run(
                 [
                     sys.executable,
+                    "-B",
                     str(AUTHORING_DIR / "compose.py"),
                     "--spec", str(spec_file),
                     "--output", str(out_file),

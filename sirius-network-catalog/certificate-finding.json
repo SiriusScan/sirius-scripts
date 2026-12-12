@@ -73,7 +73,6 @@
     "port": 443,
     "protocol": "tcp",
     "related_cve": "",
-    "review": false,
     "script": "certificate-chain",
     "verdict": "vulnerable"
   }
