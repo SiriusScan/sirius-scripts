@@ -188,77 +188,6 @@ class TestHttpServerReleaseApache(unittest.TestCase):
             sys.dont_write_bytecode = prev_bytecode
         self.assertEqual(MODULE_PATH.read_text(encoding="utf-8"), expected)
 
-    def test_02_upstream_2449_unix_emits_distinct_review_signals_not_canonical_cves(self) -> None:
-        with LoopbackFixtureServer(200, [("Server", "Apache/2.4.49 (Unix) OpenSSL/1.1.1l")]) as srv:
-            rec = self._exec(srv, service="http")
-            self.assertEqual(srv.requests, [("HEAD", "/")])
-            self.assertEqual(srv.auth_headers_seen, [])
-            self.assertEqual(rec["status"], "completed")
-            self.assertEqual(rec["verdict"], "unknown")
-            out = rec["output"]
-            data = out["data"]
-            self.assertEqual(data["assessment"]["outcome"], "matched")
-            self.assertEqual(data["reason"]["code"], "affected_release_observed")
-            self.assertEqual(data["identity"]["observed"]["product"], "Apache HTTP Server")
-            self.assertEqual(data["identity"]["observed"]["version"], "2.4.49")
-            obs = data["assessment"]["observations"]
-            self.assertEqual(obs["matcher_engine"], "scribe.release")
-            self.assertEqual(obs["platform"], "unix")
-            self.assertEqual(obs["backport_risk"], False)
-            self.assertGreaterEqual(obs["prerequisite_gated_in_range"], 1)
-
-            expected_cves = [
-                "CVE-2021-41773",
-                "CVE-2021-42013",
-                "CVE-2022-22720",
-                "CVE-2023-38709",
-                "CVE-2024-38476",
-                "CVE-2024-42516",
-            ]
-            ids = [f["id"] for f in out["findings"]]
-            self.assertEqual(ids, ["review-" + c.lower() for c in expected_cves])
-            for finding, cve in zip(out["findings"], expected_cves):
-                # Never emit a canonical CVE ID or non-zero severity for a bare version signal.
-                self.assertFalse(finding["id"].upper().startswith("CVE-"))
-                self.assertEqual(finding["severity"], "info")
-                self.assertIn("needs review", finding["title"].lower())
-                meta = finding["metadata"]
-                self.assertEqual(meta["schema_version"], 1)
-                self.assertEqual(meta["evidence_class"], "affected_release")
-                self.assertEqual(meta["review"], True)
-                self.assertEqual(meta["related_cve"], cve)
-                self.assertEqual(meta["advisory_id"], cve)
-                self.assertEqual(meta["decision_scope"], "affected_release_review_signal")
-                self.assertEqual(meta["product"], "Apache HTTP Server")
-                self.assertEqual(meta["release"], "2.4.49")
-                self.assertEqual(meta["release_in_range"], True)
-                self.assertEqual(meta["prerequisites_verified"], False)
-                self.assertEqual(meta["exploitation_verified"], False)
-                self.assertEqual(meta["impact_verified"], False)
-
-    def test_03_windows_platform_gating_and_2468_prerequisites(self) -> None:
-        with LoopbackFixtureServer(200, [("Server", "Apache/2.4.68 (Win64)")]) as srv:
-            rec = self._exec(srv)
-            self.assertEqual(srv.requests, [("HEAD", "/")])
-            ids = [f["id"] for f in rec["output"]["findings"]]
-            self.assertEqual(ids, ["review-cve-2026-59685"])
-            self.assertEqual(rec["output"]["findings"][0]["metadata"]["related_cve"], "CVE-2026-59685")
-            self.assertEqual(rec["output"]["data"]["assessment"]["observations"]["platform"], "windows")
-
-        with LoopbackFixtureServer(200, [("Server", "Apache/2.4.68 (Unix)")]) as srv:
-            rec = self._exec(srv)
-            self.assertEqual(srv.requests, [("HEAD", "/")])
-            self.assertEqual(rec["verdict"], "unknown")
-            self.assertEqual(rec["output"]["data"]["assessment"]["outcome"], "inconclusive")
-            self.assertEqual(rec["output"]["data"]["reason"]["code"], "prerequisites_unverified")
-            self.assertEqual(rec["output"].get("findings") or [], [])
-
-        with LoopbackFixtureServer(200, [("Server", "Apache/2.4.68")]) as srv:
-            rec = self._exec(srv)
-            self.assertEqual(srv.requests, [("HEAD", "/")])
-            self.assertEqual(rec["verdict"], "unknown")
-            self.assertEqual(rec["output"].get("findings") or [], [])
-
     def test_04_upstream_eol_branches_keep_lifecycle_identity_and_never_fire_24_cves(self) -> None:
         for header, expected_date, expected_branch in [
             ("Apache/2.2.34 (Unix)", "2017-07-11", "2.2"),
@@ -278,22 +207,6 @@ class TestHttpServerReleaseApache(unittest.TestCase):
                 self.assertEqual(meta["branch"], expected_branch)
                 self.assertEqual(meta["prerequisites_verified"], False)
                 self.assertEqual(meta["exploitation_verified"], False)
-
-    def test_05_patched_release_and_exact_2461_slice(self) -> None:
-        with LoopbackFixtureServer(200, [("Server", "Apache/2.4.72 (Unix)")]) as srv:
-            rec = self._exec(srv)
-            self.assertEqual(srv.requests, [("HEAD", "/")])
-            self.assertEqual(rec["verdict"], "unknown")
-            self.assertEqual(rec["output"]["data"]["assessment"]["outcome"], "not_matched")
-            self.assertEqual(rec["output"].get("findings") or [], [])
-
-        with LoopbackFixtureServer(200, [("Server", "Apache/2.4.61 (Unix)")]) as srv:
-            rec = self._exec(srv)
-            self.assertEqual(srv.requests, [("HEAD", "/")])
-            self.assertEqual(
-                [f["id"] for f in rec["output"]["findings"]],
-                ["review-cve-2024-40725", "review-cve-2024-42516"],
-            )
 
     def test_06_hidden_redacted_ambiguous_and_vendor_backports_emit_zero_findings(self) -> None:
         unknown_cases = [
@@ -380,7 +293,7 @@ class TestHttpServerReleaseApache(unittest.TestCase):
             self.assertEqual(rec["output"]["data"]["assessment"]["outcome"], "not_matched")
             self.assertEqual(rec["output"].get("findings") or [], [])
 
-        with LoopbackFixtureServer(200, [("Server", "Apache/2.4.49 (Unix)")]) as srv:
+        with LoopbackFixtureServer(200, [("Server", "Apache/2.2.34 (Unix)")]) as srv:
             rec = self._exec(
                 srv,
                 facts_override={
@@ -397,13 +310,13 @@ class TestHttpServerReleaseApache(unittest.TestCase):
             self.assertEqual(srv.requests, [("HEAD", "/")])
             self.assertEqual(rec["output"]["data"]["identity"]["supplied"]["product"], "nginx")
             self.assertEqual(rec["output"]["data"]["identity"]["observed"]["product"], "Apache HTTP Server")
-            self.assertIn("review-cve-2021-41773", [f["id"] for f in rec["output"]["findings"]])
+            self.assertIn("apache-http-server-eol", [f["id"] for f in rec["output"]["findings"]])
 
     def test_08_routing_policy_args_and_forbidden_fact_injection_rejected(self) -> None:
-        with LoopbackFixtureServer(200, [("Server", "Apache/2.4.49 (Unix)")]) as srv:
+        with LoopbackFixtureServer(200, [("Server", "Apache/2.2.34 (Unix)")]) as srv:
             rec = self._exec(srv, args_obj={"method": "GET", "path": "/health"})
             self.assertEqual(srv.requests, [("GET", "/health")])
-            self.assertIn("review-cve-2021-41773", [f["id"] for f in rec["output"]["findings"]])
+            self.assertIn("apache-http-server-eol", [f["id"] for f in rec["output"]["findings"]])
 
         for bad_args in [
             {"version": "2.4.49"},
@@ -598,196 +511,6 @@ class TestHttpServerReleaseApache(unittest.TestCase):
             self.assertEqual(rec["output"].get("findings") or [], [])
 
 
-    # ===== Opt-in NGINX Open Source / lighttpd affected-release review =====
-    # Ported from the former standalone nginx-lighttpd-release module (PR #54).
-    # Selected with args.affected_release_review = "all"; it reuses the single
-    # lifecycle response and keeps the source module's finding IDs exactly.
-
-    REVIEW_ALL = {"affected_release_review": "all"}
-
-    def _review_ids(self, rec: dict) -> list[str]:
-        return [f["id"] for f in (rec["output"].get("findings") or []) if f["id"].startswith("review-")]
-
-    def test_14_review_all_reuses_single_response_and_keeps_nginx_eol_identity(self) -> None:
-        with LoopbackFixtureServer(200, [("Server", "nginx/1.25.3")]) as srv:
-            rec = self._exec(srv, args_obj=self.REVIEW_ALL)
-            self.assertEqual(srv.requests, [("HEAD", "/")])
-            self.assertEqual(srv.auth_headers_seen, [])
-            self.assertEqual(rec["status"], "completed")
-            self.assertEqual(rec["verdict"], "unknown")
-            data = rec["output"]["data"]
-            self.assertEqual(data["io"]["requests_attempted"], 1)
-            findings = rec["output"]["findings"]
-            # Catalog-bound lifecycle fact stays first and unchanged.
-            self.assertEqual(findings[0]["id"], "nginx-eol")
-            self.assertEqual(findings[0]["metadata"]["catalog_condition_id"], "SCRIBE-HTTP-SERVER-RELEASE-NGINX-EOL")
-            self.assertEqual(findings[0]["metadata"]["evidence_class"], "lifecycle")
-            want = [
-                "CVE-2026-113425", "CVE-2026-15176", "CVE-2026-42055", "CVE-2026-42533",
-                "CVE-2026-42945", "CVE-2026-48142", "CVE-2026-56434", "CVE-2026-60005",
-                "CVE-2025-53859", "CVE-2026-123007", "CVE-2026-123633", "CVE-2026-123634",
-                "CVE-2026-1642", "CVE-2026-121810", "CVE-2026-27651", "CVE-2026-27654",
-                "CVE-2026-28753", "CVE-2024-24989", "CVE-2024-24990",
-            ]
-            self.assertEqual(self._review_ids(rec), ["review-" + c.lower() for c in want])
-            matched = {"CVE-2026-15176", "CVE-2026-1642"}
-            for f in findings[1:]:
-                meta = f["metadata"]
-                cve = meta["related_cve"]
-                self.assertEqual(f["severity"], "info")
-                self.assertFalse(f["id"].upper().startswith("CVE-"))
-                self.assertEqual(meta["evidence_class"], "affected_release")
-                self.assertEqual(meta["review"], True)
-                self.assertEqual(meta["advisory_id"], cve)
-                self.assertEqual(meta["product"], "nginx")
-                self.assertEqual(meta["observed_release"], "1.25.3")
-                self.assertEqual(meta["match_outcome"], "matched" if cve in matched else "unknown")
-                self.assertEqual(meta["match_reason"], "release_in_range" if cve in matched else "prerequisites_unverified")
-                self.assertEqual(meta["exploitation_verified"], False)
-                self.assertEqual(meta["prerequisites_verified"], False)
-                self.assertEqual(meta["backport_risk"], False)
-            summary = data["assessment"]["observations"]["affected_release_review"]
-            self.assertEqual(summary["scope"], "all")
-            self.assertEqual(summary["evaluated_rules"], 21)
-            self.assertEqual(summary["matched_count"], 19)
-
-    def test_15_review_all_positive_boundaries_cover_every_ported_row(self) -> None:
-        cases = [
-            ("nginx/1.30.6", {"path": "/healthz"}, [
-                "CVE-2026-113425", "CVE-2026-123007", "CVE-2026-123633", "CVE-2026-123634", "CVE-2026-121810",
-            ]),
-            ("nginx/1.31.1", {}, [
-                "CVE-2026-113425", "CVE-2026-15176", "CVE-2026-42055", "CVE-2026-42530",
-                "CVE-2026-42533", "CVE-2026-48142", "CVE-2026-56434", "CVE-2026-60005",
-                "CVE-2026-123007", "CVE-2026-123633", "CVE-2026-123634", "CVE-2026-121810",
-            ]),
-            ("nginx/1.31.2", {}, [
-                "CVE-2026-113425", "CVE-2026-15176", "CVE-2026-42533", "CVE-2026-56434",
-                "CVE-2026-60005", "CVE-2026-123007", "CVE-2026-123633", "CVE-2026-123634",
-                "CVE-2026-121810",
-            ]),
-            ("nginx/1.20.0", {}, [
-                "CVE-2026-113425", "CVE-2026-15176", "CVE-2026-42055", "CVE-2026-42533",
-                "CVE-2026-42945", "CVE-2026-48142", "CVE-2026-56434", "CVE-2026-60005",
-                "CVE-2025-53859", "CVE-2026-123007", "CVE-2026-123633", "CVE-2026-123634",
-                "CVE-2026-1642", "CVE-2026-27651", "CVE-2026-27654", "CVE-2026-28753",
-                "CVE-2021-23017",
-            ]),
-            ("lighttpd/1.4.33", {}, ["CVE-2018-19052", "CVE-2015-3200", "CVE-2014-2323", "CVE-2013-4508"]),
-            ("lighttpd/1.4.35", {}, ["CVE-2018-19052", "CVE-2015-3200"]),
-        ]
-        covered: set[str] = set()
-        for header, extra, want in cases:
-            with self.subTest(header=header), LoopbackFixtureServer(200, [("Server", header)]) as srv:
-                rec = self._exec(srv, args_obj={**self.REVIEW_ALL, **extra})
-                self.assertEqual(srv.requests, [("HEAD", extra.get("path", "/"))])
-                self.assertEqual(rec["verdict"], "unknown")
-                self.assertEqual(sorted(self._review_ids(rec)), sorted("review-" + c.lower() for c in want))
-                product, release = header.split("/")
-                for f in rec["output"]["findings"]:
-                    if f["id"].startswith("review-"):
-                        self.assertEqual(f["metadata"]["product"], product)
-                        self.assertEqual(f["metadata"]["observed_release"], release)
-                observed = rec["output"]["data"]["identity"]["observed"]
-                self.assertEqual(observed["product"], product)
-                self.assertEqual(observed["version"], release)
-                covered.update(want)
-        # Together with test_14 (nginx/1.25.3, incl. CVE-2024-24989/24990), every
-        # one of the 25 ported catalog rows has a positive case.
-        self.assertEqual(len(covered | {"CVE-2024-24989", "CVE-2024-24990"}), 25)
-
-    def test_16_review_all_patched_backport_non_oss_and_incomplete_emit_zero_findings(self) -> None:
-        cases = [
-            ("patched_stable", [("Server", "nginx/1.30.7")]),
-            ("patched_mainline", [("Server", "nginx/1.31.9")]),
-            ("patched_lighttpd", [("Server", "lighttpd/1.4.50")]),
-            ("backport_ubuntu", [("Server", "nginx/1.18.0 (Ubuntu)")]),
-            ("backport_debian", [("Server", "nginx/1.24.0 (Debian)")]),
-            ("backport_red_hat", [("Server", "nginx/1.20.1 (Red Hat)")]),
-            ("backport_deb_suffix", [("Server", "nginx/1.22.1+deb12u1")]),
-            ("backport_el8_suffix", [("Server", "nginx/1.22.1-1.el8")]),
-            ("backport_lighttpd", [("Server", "lighttpd/1.4.49 (Debian)")]),
-            ("custom_build_comment", [("Server", "nginx/1.25.3 (CustomBuild)")]),
-            ("prerelease", [("Server", "nginx/1.25.3-rc1")]),
-            ("non_oss_openresty", [("Server", "openresty/1.25.3.1")]),
-            ("non_oss_nginx_plus", [("Server", "nginx-plus-r31")]),
-            ("non_oss_plus_comment", [("Server", "nginx/1.25.3 (nginx-plus-r34)")]),
-            ("non_oss_cloudflare", [("Server", "nginx/1.25.3 cloudflare")]),
-            ("bare_nginx", [("Server", "nginx")]),
-            ("two_component_nginx", [("Server", "nginx/1.24")]),
-            ("bare_lighttpd", [("Server", "lighttpd")]),
-            ("two_component_lighttpd", [("Server", "lighttpd/1.4")]),
-            ("leading_zero", [("Server", "nginx/1.025.3")]),
-            ("conflicting_dual_headers", [("Server", "nginx/1.25.3"), ("Server", "nginx/1.24.0")]),
-            ("hidden_server_header", []),
-        ]
-        for label, headers in cases:
-            with self.subTest(label=label), LoopbackFixtureServer(200, headers) as srv:
-                rec = self._exec(srv, args_obj=self.REVIEW_ALL, product="nginx")
-                self.assertEqual(srv.requests, [("HEAD", "/")])
-                self.assertEqual(rec["status"], "completed")
-                self.assertEqual(rec["verdict"], "unknown")
-                self.assertEqual(rec["output"].get("findings") or [], [], msg=f"{label} unexpectedly emitted findings")
-
-    def test_17_default_and_apache_scope_keep_original_behaviour(self) -> None:
-        for args_obj in (None, {"affected_release_review": "apache"}):
-            with self.subTest(args=args_obj), LoopbackFixtureServer(200, [("Server", "nginx/1.25.3")]) as srv:
-                rec = self._exec(srv, args_obj=args_obj)
-                self.assertEqual(srv.requests, [("HEAD", "/")])
-                self.assertEqual([f["id"] for f in rec["output"]["findings"]], ["nginx-eol"])
-                self.assertNotIn("affected_release_review", rec["output"]["data"]["assessment"]["observations"])
-            with self.subTest(args=args_obj, product="lighttpd"), LoopbackFixtureServer(200, [("Server", "lighttpd/1.4.33")]) as srv:
-                rec = self._exec(srv, args_obj=args_obj)
-                self.assertEqual(srv.requests, [("HEAD", "/")])
-                self.assertEqual(rec["output"]["data"]["reason"]["code"], "unsupported_http_server_product")
-                self.assertEqual(rec["output"].get("findings") or [], [])
-            with self.subTest(args=args_obj, product="apache"), LoopbackFixtureServer(200, [("Server", "Apache/2.4.49 (Unix)")]) as srv:
-                rec = self._exec(srv, args_obj=args_obj)
-                self.assertEqual(len(rec["output"]["findings"]), 6)
-
-        # Apache review is unchanged when the extended scope is selected.
-        with LoopbackFixtureServer(200, [("Server", "Apache/2.4.49 (Unix)")]) as srv:
-            rec = self._exec(srv, args_obj=self.REVIEW_ALL)
-            self.assertEqual(srv.requests, [("HEAD", "/")])
-            self.assertEqual(
-                [f["id"] for f in rec["output"]["findings"]],
-                ["review-cve-2021-41773", "review-cve-2021-42013", "review-cve-2022-22720",
-                 "review-cve-2023-38709", "review-cve-2024-38476", "review-cve-2024-42516"],
-            )
-            self.assertEqual(
-                rec["output"]["data"]["assessment"]["observations"]["affected_release_review"]["reason"],
-                "target_product_not_observed",
-            )
-
-        for bad in ({"affected_release_review": "nginx"}, {"affected_release_review": True}, {"product": "nginx"},
-                    {"endpoint_ip": "127.0.0.1"}, {"observed_release": "1.25.3"}):
-            with self.subTest(bad=bad), LoopbackFixtureServer(200, [("Server", "nginx/1.25.3")]) as srv:
-                rec = self._exec(srv, args_obj={**self.REVIEW_ALL, **bad}, allow_nonzero=True)
-                self.assertEqual(srv.requests, [])
-                self.assertEqual(rec["status"], "error")
-
-    def test_18_review_all_get_method_reuses_single_get(self) -> None:
-        with LoopbackFixtureServer(200, [("Server", "lighttpd/1.4.33")]) as srv:
-            rec = self._exec(srv, args_obj={**self.REVIEW_ALL, "method": "GET", "path": "/health"})
-            self.assertEqual(srv.requests, [("GET", "/health")])
-            self.assertEqual(len(self._review_ids(rec)), 4)
-            self.assertEqual(rec["output"]["data"]["io"]["requests_attempted"], 1)
-
-    def test_19_review_all_fails_closed_before_any_dial_without_release_library(self) -> None:
-        if not SCRIBE_OLD_CLI:
-            self.skipTest("SCRIBE_OLD_CLI not set")
-        old_cli = pathlib.Path(SCRIBE_OLD_CLI)
-        for header in ["nginx/1.25.3", "lighttpd/1.4.33", "Apache/2.4.49 (Unix)"]:
-            with self.subTest(header=header), LoopbackFixtureServer(200, [("Server", header)]) as srv:
-                rec = self._exec(srv, args_obj=self.REVIEW_ALL, cli_override=old_cli)
-                self.assertEqual(srv.requests, [])
-                self.assertEqual(rec["status"], "completed")
-                self.assertEqual(rec["verdict"], "unknown")
-                data = rec["output"]["data"]
-                self.assertEqual(data["assessment"]["outcome"], "unavailable")
-                self.assertEqual(data["reason"]["code"], "release_matcher_unavailable")
-                self.assertEqual(data["io"]["requests_attempted"], 0)
-                self.assertEqual(rec["output"].get("findings") or [], [])
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    unittest.main()

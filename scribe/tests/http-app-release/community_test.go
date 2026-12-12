@@ -80,18 +80,6 @@ func TestPublishedHTTPAppRelease(t *testing.T) {
 	}
 	old := rootInfo("7.17.29", oldHash, "2025-06-19T01:37:57.847711500Z", "8.11.3")
 	recent := rootInfo("9.6.0", recentHash, "2026-12-01T21:35:14.664057884Z", "10.5.2")
-	// The no-session Splunk Web shell exposes a distinct static asset ID.
-	const splunkLogin = `<!doctype html><html><head>
-<meta name="author" content="Splunk Inc." />
-<script type="text/json" id="splunkd-partials">
-{"/services/session":{"entry":[{"content":{"hasLoggedIn":false,"lang":"en-US"}}]},
- "/services/server/info":{"entry":[{"content":{"product_type":"enterprise","instance_type":"",
-   "staticAssetId":"305ee211181f","isFree":false,"isTrial":false,"licenseState":"OK"}}]},
- "/configs/conf-web":{"entry":[{"content":{"login_content":"Splunk Enterprise 9.3.9"}}]}}
-</script></head><body>Splunk Web</body></html>`
-	const coldFusionPage = `<!doctype html><html><head>
-<script src="/cf_scripts/scripts/ajax/messages/cfmessage.js"></script></head>
-<body>Adobe ColdFusion Enterprise 2021,0,23,330864</body></html>`
 	const maintenanceOnlyHash = "93788a8c2882eb5b606510680fac214cff1c7a22"
 	olderMinor := rootInfo("8.18.0", "04e979aa50b657bebd4a0937389308de82c2bdad", "2025-04-10T10:09:16.444104780Z", "9.12.1")
 	maintained := rootInfo("8.19.0", maintenanceOnlyHash, "2025-07-23T22:10:18.138212839Z", "9.12.2")
@@ -101,9 +89,9 @@ func TestPublishedHTTPAppRelease(t *testing.T) {
 	}
 	var requests atomic.Int64
 	tests := []struct {
-		name, body, header, value, release, build, cutoff, supportDate, contentType string
-		status                                                                      int
-		tls, noProduct                                                              bool
+		name, body, header, value, release, build, cutoff, supportDate string
+		status                                                         int
+		tls, noProduct                                                 bool
 	}{
 		{name: "expired", body: old, release: "7.17.29", build: oldHash, cutoff: "2025-04-15", supportDate: "2026-01-15", tls: true},
 		{name: "expired minor during major support term", body: olderMinor, release: "8.18.0",
@@ -116,12 +104,6 @@ func TestPublishedHTTPAppRelease(t *testing.T) {
 		{name: "compatible API stub", body: `{"version":{"number":"7.17.29"},"tagline":"You Know, for Search"}`},
 		{name: "proxy", body: old, header: "Server", value: "nginx"},
 		{name: "forwarded response", body: old, header: "Via", value: "1.1 fixture"},
-		{name: "Splunk public login and matching asset hash", body: splunkLogin, header: "Server",
-			value: "Splunkd", contentType: "text/html; charset=UTF-8", noProduct: true},
-		{name: "Splunk Cloud shell", body: strings.Replace(splunkLogin, `"instance_type":""`, `"instance_type":"cloud"`, 1),
-			contentType: "text/html; charset=UTF-8", noProduct: true},
-		{name: "Adobe ColdFusion page text and browser asset", body: coldFusionPage, header: "X-Powered-By",
-			value: "ColdFusion", contentType: "text/html; charset=UTF-8", noProduct: true},
 		{name: "wrong service", body: "<html>Elasticsearch 7.17.29</html>", noProduct: true},
 		{name: "missing product header", body: old, noProduct: true},
 		{name: "duplicate release", body: strings.Replace(old, `"number": "7.17.29"`, `"number": "7.17.29", "number": "9.6.0"`, 1)},
@@ -138,11 +120,7 @@ func TestPublishedHTTPAppRelease(t *testing.T) {
 					r.Header.Get("Authorization") != "" || r.Header.Get("Proxy-Authorization") != "" {
 					t.Errorf("unexpected request: %s %s for %s", r.Method, r.URL, r.Host)
 				}
-				mediaType := tc.contentType
-				if mediaType == "" {
-					mediaType = "application/json"
-				}
-				w.Header().Set("Content-Type", mediaType)
+				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("X-Private", sentinel)
 				if !tc.noProduct {
 					w.Header().Set("X-Elastic-Product", "Elasticsearch")

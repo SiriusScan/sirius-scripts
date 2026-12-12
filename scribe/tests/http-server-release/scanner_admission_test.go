@@ -12,7 +12,6 @@ import (
 	"os"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -151,48 +150,12 @@ func TestHttpServerReleaseScannerAdmissionAndMapping(t *testing.T) {
 		return runPhaseWithClock(t, hdrs, portFact, nil)
 	}
 
-	t.Run("upstream Apache 2.4.49 emits distinct zero-risk SIRIUS-REVIEW records and zero canonical CVEs", func(t *testing.T) {
-		reqs, vulns, summaries, port := runPhase(t, "Apache/2.4.49 (Unix)", sirius.Port{
+	t.Run("upstream Apache 2.4.49 active branch emits zero records", func(t *testing.T) {
+		reqs, vulns, summaries, _ := runPhase(t, "Apache/2.4.49 (Unix)", sirius.Port{
 			ServiceName: "http", ServiceProduct: "nginx", ServiceVersion: "1.24.0",
 		})
-		if reqs != 1 {
-			t.Fatalf("requests = %d, want 1", reqs)
-		}
-		wantCVEs := []string{"CVE-2021-41773", "CVE-2021-42013", "CVE-2022-22720", "CVE-2023-38709", "CVE-2024-38476", "CVE-2024-42516"}
-		if len(vulns) != len(wantCVEs) || len(summaries) != len(wantCVEs) {
-			t.Fatalf("vulns=%d summaries=%d want=%d", len(vulns), len(summaries), len(wantCVEs))
-		}
-		for i, cve := range wantCVEs {
-			wantVID := "SIRIUS-REVIEW-" + cve
-			v := vulns[i]
-			if v.VID != wantVID || v.CVEID != "" || strings.HasPrefix(v.VID, "CVE-") {
-				t.Fatalf("record %d canonical CVE leaked or wrong VID: %+v", i, v)
-			}
-			if v.RiskScore != 0 || v.CVSSScore != 0 || v.Severity != "informational" || v.Confidence != 0.3 {
-				t.Fatalf("record %d non-zero risk or wrong confidence: %+v", i, v)
-			}
-			if !slices.Equal(v.Tags, []string{"scribe", "patch-review"}) {
-				t.Fatalf("record %d tags = %v", i, v.Tags)
-			}
-			if v.Metadata["review"] != true || v.Metadata["related_cve"] != cve || v.Metadata["evidence_class"] != "affected_release" ||
-				v.Metadata["protocol"] != "tcp" || v.Metadata["service"] != "http" || v.Metadata["port"] != float64(port) {
-				t.Fatalf("record %d metadata = %#v", i, v.Metadata)
-			}
-			fm := v.Metadata["finding_metadata"].(map[string]any)
-			if fm["evidence_class"] != "affected_release" || fm["exploitation_verified"] != false || fm["impact_verified"] != false || fm["prerequisites_verified"] != false {
-				t.Fatalf("record %d finding_metadata = %#v", i, fm)
-			}
-			dataObj := v.Metadata["data"].(map[string]any)
-			if dataObj["omitted"] == true {
-				t.Fatalf("record %d run data omitted", i)
-			}
-			obs := dataObj["assessment"].(map[string]any)["observations"].(map[string]any)
-			if obs["matcher_engine"] != "scribe.release" {
-				t.Fatalf("expected pure Go scribe.release matcher, got %v", obs["matcher_engine"])
-			}
-			if summaries[i].ID != wantVID || summaries[i].Port != port {
-				t.Fatalf("summary %d = %+v, want VID=%s port=%d", i, summaries[i], wantVID, port)
-			}
+		if reqs != 1 || len(vulns) != 0 || len(summaries) != 0 {
+			t.Fatalf("reqs=%d vulns=%+v summaries=%+v, want 1 req and 0 records", reqs, vulns, summaries)
 		}
 	})
 
@@ -202,7 +165,7 @@ func TestHttpServerReleaseScannerAdmissionAndMapping(t *testing.T) {
 		if reqs != 1 || len(vulns) != 1 || vulns[0].VID != wantVID || vulns[0].CVEID != "" || vulns[0].RiskScore != 0 {
 			t.Fatalf("reqs=%d vulns=%+v", reqs, vulns)
 		}
-		if vulns[0].Metadata["review"] != false || vulns[0].Metadata["related_cve"] != "" || vulns[0].Metadata["evidence_class"] != "lifecycle" {
+		if vulns[0].Metadata["related_cve"] != "" || vulns[0].Metadata["evidence_class"] != "lifecycle" {
 			t.Fatalf("eol metadata = %#v", vulns[0].Metadata)
 		}
 		if len(summaries) != 1 || summaries[0].ID != wantVID || summaries[0].Port != port {
@@ -259,7 +222,7 @@ func TestHttpServerReleaseScannerAdmissionAndMapping(t *testing.T) {
 		if v.VID != wantVID || v.CVEID != "" || v.RiskScore != 0 || v.CVSSScore != 0 {
 			t.Fatalf("unexpected nginx EOL vuln: %+v", v)
 		}
-		if v.Metadata["review"] != false || v.Metadata["related_cve"] != "" || v.Metadata["evidence_class"] != "lifecycle" {
+		if v.Metadata["related_cve"] != "" || v.Metadata["evidence_class"] != "lifecycle" {
 			t.Fatalf("nginx EOL metadata = %#v", v.Metadata)
 		}
 		fm := v.Metadata["finding_metadata"].(map[string]any)

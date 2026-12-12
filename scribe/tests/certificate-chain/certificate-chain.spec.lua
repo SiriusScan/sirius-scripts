@@ -1,5 +1,5 @@
 -- Composed with scribe/authoring/compose.py against observation_template.lua.
--- Evaluates all 22 certificate-chain catalog conditions locally from ONE ordinary
+-- Evaluates certificate-chain catalog conditions locally from ONE ordinary
 -- live TLS handshake to the selected TCP endpoint via tls.certificate_chain.
 -- Zero inventory input or fallback: args accept only dispatch and explicit
 -- policy/trust configuration; missing wire, clock, name, trust, revocation, or
@@ -619,29 +619,7 @@ local function observe(ctx)
     )
   end
 
-  -- 11. CVE-2017-15361 (ROCA RSA modulus residue-fingerprint prerequisite -> per-finding review)
-  -- Reports only an offline public-key residue prerequisite; maps to zero-risk
-  -- SIRIUS-REVIEW-CVE-2017-15361 under app-scanner#36 even alongside confirmed findings.
-  for i = 1, cert_count do
-    local cert = view.certificate(i)
-    if cert and cert.roca_vulnerable then
-      local meta = build_base_meta(view, leaf, cert.chain_position, "prerequisite")
-      meta.review = true
-      meta.related_cve = "CVE-2017-15361"
-      meta.rsa_bits = cert.key_bits
-      add_finding(
-        "review-cve-2017-15361",
-        "Certificate RSA public key exhibits the ROCA fingerprint",
-        "info",
-        "Offline modulus check matched the published CVE-2017-15361 (ROCA) residue fingerprint prerequisite.",
-        { "https://crocs.fi.muni.cz/public/papers/rsa_ccs17" },
-        meta
-      )
-      break
-    end
-  end
-
-  -- 12. SCRIBE-CERTIFICATE-CHAIN-KNOWN-SHARED-KEY (evidence-limited without curated host records)
+  -- 11. SCRIBE-CERTIFICATE-CHAIN-KNOWN-SHARED-KEY (evidence-limited without curated host records)
   -- Evaluated strictly by the host tlscap library against host-owned trusted
   -- SharedKeyRecord entries and ONLY for the presented leaf (chain_position = 0).
   -- Callers cannot invent provenance labels or inject untrusted digests.
@@ -891,16 +869,7 @@ local function observe(ctx)
     basis = "Completed one live TLS handshake and inspected the presented X.509 chain.",
   }
 
-  local has_confirmed_finding = false
-  for i = 1, #findings do
-    local meta = findings[i].metadata
-    if not (type(meta) == "table" and meta.review == true) then
-      has_confirmed_finding = true
-      break
-    end
-  end
-
-  if has_confirmed_finding then
+  if #findings > 0 then
     return {
       identity = observed_identity,
       assessment = {
@@ -909,24 +878,6 @@ local function observe(ctx)
         confidence = "high",
         summary = "One or more certificate-chain conditions matched on the live presented chain.",
         observations = observations,
-      },
-      findings = findings,
-    }
-  end
-
-  if #findings > 0 then
-    return {
-      identity = observed_identity,
-      assessment = {
-        verdict = "unknown",
-        outcome = "observed",
-        confidence = "high",
-        summary = "Only prerequisite review signals matched; no confirmed vulnerability verdict asserted.",
-        observations = observations,
-      },
-      reason = {
-        code = "review_signal_only",
-        detail = "Prerequisite review signal recorded without asserting a confirmed vulnerability verdict.",
       },
       findings = findings,
     }

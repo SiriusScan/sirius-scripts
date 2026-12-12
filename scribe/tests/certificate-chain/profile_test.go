@@ -230,27 +230,19 @@ func TestCertificateChainSavedProfileRegression(t *testing.T) {
 		for i, r := range records {
 			byVID[r.VID] = i
 		}
-		// Confirmed sibling expiry keeps normal risk score (5.0) and review=false.
+		// Confirmed sibling expiry keeps normal risk score (5.0).
 		expIdx, ok := byVID["SCRIBE-CERTIFICATE-CHAIN-EXPIRED"]
 		if !ok {
 			t.Fatalf("missing SCRIBE-CERTIFICATE-CHAIN-EXPIRED in %+v", records)
 		}
-		if records[expIdx].RiskScore != 5.0 || records[expIdx].Metadata["review"] != false {
+		if records[expIdx].RiskScore != 5.0 {
 			t.Fatalf("unexpected expired record: %+v", records[expIdx])
 		}
-		// ROCA prerequisite maps to zero-risk SIRIUS-REVIEW-CVE-2017-15361 under app-scanner#36 even alongside confirmed expiry!
-		revIdx, ok := byVID["SIRIUS-REVIEW-CVE-2017-15361"]
-		if !ok {
-			t.Fatalf("missing SIRIUS-REVIEW-CVE-2017-15361 in %+v", records)
-		}
-		rev := records[revIdx]
-		if rev.CVEID != "" || rev.RiskScore != 0 || rev.CVSSScore != 0 || rev.Severity != "informational" ||
-			rev.Metadata["review"] != true || rev.Metadata["related_cve"] != "CVE-2017-15361" || rev.Metadata["evidence_class"] != "prerequisite" {
-			t.Fatalf("unexpected ROCA review record: %+v", rev)
-		}
-		// Ensure canonical CVE-2017-15361 was NEVER persisted.
-		if _, hasCanonical := byVID["CVE-2017-15361"]; hasCanonical {
-			t.Fatal("canonical CVE-2017-15361 was emitted instead of SIRIUS-REVIEW-CVE-2017-15361")
+		// Ensure neither canonical CVE-2017-15361 nor any synthetic SIRIUS-REVIEW record is emitted.
+		for _, forbidden := range []string{"CVE-2017-15361", "SIRIUS-REVIEW-CVE-2017-15361"} {
+			if _, has := byVID[forbidden]; has {
+				t.Fatalf("unexpected record %s emitted in %+v", forbidden, records)
+			}
 		}
 		// Verify host-bound shared key, distrusted anchor, and blocked leaf SPKI mapped cleanly.
 		for _, want := range []string{

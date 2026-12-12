@@ -17,7 +17,6 @@
 --   - SCRIBE-SSH-ALGORITHMS-SSH-DSS      (policy)
 --   - SCRIBE-SSH-ALGORITHMS-SSH-RSA-SHA1 (policy)
 --   - SCRIBE-SSH-ALGORITHMS-SHORT-RSA    (policy)
---   - CVE-2023-48795                     (prerequisite -> SIRIUS-REVIEW-CVE-2023-48795; review=true, zero risk, never canonical confirmed CVE)
 --
 -- Gap:
 --   - SCRIBE-SSH-ALGORITHMS-SSH1 requires confirmed SSHv1 negotiation. Dual-
@@ -768,7 +767,6 @@ return {
 
     local findings = {}
     local has_confirmed_finding = false
-    local has_prerequisite_finding = false
 
     -- 1. SCRIBE-SSH-ALGORITHMS-CBC (observed)
     local cbc_c2s = filter_list(enc_c2s, is_cbc_cipher)
@@ -985,90 +983,6 @@ return {
       has_confirmed_finding = true
     end
 
-    -- 8. CVE-2023-48795 (prerequisite: Terrapin transport prerequisites)
-    -- Distinguish advertised offer combination from negotiated context, and
-    -- distinguish strict KEX mitigation from attack confirmation.
-    local offer_has_chacha_c2s = has_any_pred(enc_c2s, is_chacha20)
-    local offer_has_chacha_s2c = has_any_pred(enc_s2c, is_chacha20)
-    local offer_has_cbc_etm_c2s = (#cbc_c2s > 0) and has_any_pred(mac_c2s, is_etm_mac)
-    local offer_has_cbc_etm_s2c = (#cbc_s2c > 0) and has_any_pred(mac_s2c, is_etm_mac)
-    local terrapin_offer_combination = offer_has_chacha_c2s or offer_has_chacha_s2c or offer_has_cbc_etm_c2s or offer_has_cbc_etm_s2c
-
-    local neg_c2s_affected = false
-    local neg_s2c_affected = false
-    local neg_c2s_desc = nil
-    local neg_s2c_desc = nil
-    if kex_completed and neg then
-      if is_chacha20(neg.cipher_c2s) then
-        neg_c2s_affected = true
-        neg_c2s_desc = neg.cipher_c2s
-      elseif is_cbc_cipher(neg.cipher_c2s) and is_etm_mac(neg.mac_c2s) then
-        neg_c2s_affected = true
-        neg_c2s_desc = neg.cipher_c2s .. "+" .. neg.mac_c2s
-      end
-
-      if is_chacha20(neg.cipher_s2c) then
-        neg_s2c_affected = true
-        neg_s2c_desc = neg.cipher_s2c
-      elseif is_cbc_cipher(neg.cipher_s2c) and is_etm_mac(neg.mac_s2c) then
-        neg_s2c_affected = true
-        neg_s2c_desc = neg.cipher_s2c .. "+" .. neg.mac_s2c
-      end
-    end
-
-    local terrapin_negotiated_affected = neg_c2s_affected or neg_s2c_affected
-    if terrapin_negotiated_affected and not strict_kex_negotiated then
-      local dir = direction_label(neg_c2s_affected, neg_s2c_affected)
-      local affected_offer = {}
-      if offer_has_chacha_c2s or offer_has_chacha_s2c then
-        affected_offer[#affected_offer + 1] = "chacha20-poly1305@openssh.com"
-      end
-      if offer_has_cbc_etm_c2s or offer_has_cbc_etm_s2c then
-        for i = 1, #cbc_c2s do
-          affected_offer[#affected_offer + 1] = cbc_c2s[i]
-        end
-        for i = 1, #cbc_s2c do
-          affected_offer[#affected_offer + 1] = cbc_s2c[i]
-        end
-        local etm_all = merge_lists(filter_list(mac_c2s, is_etm_mac), filter_list(mac_s2c, is_etm_mac))
-        for i = 1, #etm_all do
-          affected_offer[#affected_offer + 1] = etm_all[i]
-        end
-      end
-      affected_offer = dedupe_sorted(affected_offer)
-
-      local selected_desc = neg_c2s_desc or neg_s2c_desc
-      if neg_c2s_desc and neg_s2c_desc and neg_c2s_desc ~= neg_s2c_desc then
-        selected_desc = neg_c2s_desc .. " / " .. neg_s2c_desc
-      end
-
-      local meta = attach_common_ssh_fields({
-        review = true,
-        evidence_class = "prerequisite",
-        related_cve = "CVE-2023-48795",
-        catalog_condition_id = "CVE-2023-48795",
-        server_offer = affected_offer,
-        direction = dir,
-        selected_algorithm = selected_desc,
-        server_strict_kex_offered = strict_kex_server_offered,
-        first_packet_kexinit = first_packet_kexinit,
-        prerequisite_met = true,
-        impact_demonstrated = false,
-      }, false, host_key_bits)
-      findings[#findings + 1] = {
-        id = "review-cve-2023-48795",
-        title = "SSH Terrapin transport prerequisites present (CVE-2023-48795): needs review",
-        severity = "info",
-        evidence = "Negotiated SSH transport used " .. tostring(selected_desc) .. " (direction " .. dir .. ") without strict KEX mitigation. This observes the CVE-2023-48795 prerequisite only and does not confirm prefix-truncation exploitability.",
-        references = {
-          "https://terrapin-attack.com/",
-          "https://nvd.nist.gov/vuln/detail/CVE-2023-48795",
-        },
-        metadata = meta,
-      }
-      has_prerequisite_finding = true
-    end
-
     local obs = {
       banner_observed = true,
       protocol_version = proto_version,
@@ -1079,8 +993,6 @@ return {
       kex_completed = kex_completed,
       strict_kex = strict_kex_negotiated,
       server_strict_kex_offered = strict_kex_server_offered,
-      terrapin_offer_combination = terrapin_offer_combination,
-      terrapin_negotiated_affected = terrapin_negotiated_affected,
       observation_complete = true,
       finding_count = #findings,
     }
@@ -1129,7 +1041,7 @@ return {
     local verdict = "unknown"
     local outcome = "not_matched"
     local confidence = "high"
-    local summary = "SSHv2 transport handshake completed with no matching weak-algorithm, policy, or Terrapin prerequisite conditions."
+    local summary = "SSHv2 transport handshake completed with no matching weak-algorithm or policy conditions."
     local reason = {
       status = "unknown",
       code = "no_conditions_matched",
@@ -1144,17 +1056,6 @@ return {
         status = "none",
         code = "assessed",
         detail = "One or more observed or policy SSH transport conditions matched live handshake evidence.",
-      }
-    elseif has_prerequisite_finding then
-      -- Never claim verdict="vulnerable" from an observed prerequisite alone.
-      verdict = "unknown"
-      outcome = "matched"
-      confidence = "medium"
-      summary = "Observed SSH Terrapin (CVE-2023-48795) unmitigated transport prerequisites without exploit confirmation."
-      reason = {
-        status = "unknown",
-        code = "prerequisite_observed",
-        detail = "Transport prerequisite observed without strict KEX; exploitability is not confirmed by a handshake.",
       }
     end
 
