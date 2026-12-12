@@ -1416,11 +1416,11 @@
     "http-container-release": {
       "id": "http-container-release",
       "path": "scribe/http-container-release.lua",
-      "sha256": "74d79ada4e2634f09900c7f03db8a20aadd560c2ea25f2783a55501cb5631487",
+      "sha256": "c303c60e067167b2acc5e72f754ab5d7fd178682cf3d6471021b4bc119796371",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Container Release",
-      "description": "Evaluates dated upstream Tomcat and Jetty lifecycle rules from one selected HTTP resource.",
+      "description": "Evaluates dated upstream Tomcat and Jetty lifecycle rules from one selected HTTP resource. With review_affected_releases, the same response is also checked for an explicit upstream Apache Tomcat release and matched against 73 affected-release advisories as informational SIRIUS-REVIEW patch-review findings, pinned to one endpoint and without an extra request.",
       "capabilities": [
         "http.get"
       ],
@@ -1429,6 +1429,29 @@
         "path": {
           "type": "path",
           "description": "Origin-form resource path. Defaults to /."
+        },
+        "review_affected_releases": {
+          "type": "boolean",
+          "description": "Also review the observed Apache Tomcat release against affected-release advisories. Requires endpoint_ip and endpoint_port."
+        },
+        "endpoint_ip": {
+          "type": "host",
+          "description": "Endpoint IP the affected-release review is pinned to. Only with review_affected_releases."
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535,
+          "description": "Endpoint port the affected-release review is pinned to. Only with review_affected_releases."
+        },
+        "platform": {
+          "type": "enum",
+          "values": [
+            "windows",
+            "linux",
+            "unknown"
+          ],
+          "description": "Operator-asserted host platform for platform-gated advisories. Defaults to unknown. Only with review_affected_releases."
         }
       },
       "target_hints": {

@@ -103,7 +103,14 @@ def compose_source(
         scribe_line = "-- scribe: " + json.dumps(metadata, separators=(",", ":"))
 
     stripped_body = body.strip()
-    if auto_return and not re.search(r"(?m)^\s*return\s+ObservationCore\.compose\s*\(", stripped_body):
+    # A spec may end with its own chunk-level return, for example to wrap the
+    # composed descriptor. Appending a second return would not load.
+    ends_with_return = re.search(r"(?:\A|\n)return\b[^\n]*\Z", stripped_body) is not None
+    if (
+        auto_return
+        and not ends_with_return
+        and not re.search(r"(?m)^\s*return\s+ObservationCore\.compose\s*\(", stripped_body)
+    ):
         stripped_body = f"{stripped_body}\n\nreturn ObservationCore.compose(MODULE_SPEC)"
 
     parts = [

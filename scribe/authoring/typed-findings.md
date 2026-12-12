@@ -20,7 +20,7 @@ Use a stable lowercase finding ID per condition and one spelling for each key. P
 
 ## 2. Implement the catalog hook
 
-A catalog module has two source layers. The author edits a `*.spec.lua` file, usually beside the module’s fixtures. The composer combines it with the shared core into one loadable descriptor. `ObservationCore.compose(MODULE_SPEC)` supplies the descriptor’s `rule(target, args)` and `action(target, args)`. The action calls `MODULE_SPEC.observe(ctx)` and builds the native result. The composer supplies the final `return ObservationCore.compose(MODULE_SPEC)` if the spec omits it. [Core and default limits](observation_template.lua) · [Composer](compose.py)
+A catalog module has two source layers. The author edits a `*.spec.lua` file, usually beside the module’s fixtures. The composer combines it with the shared core into one loadable descriptor. `ObservationCore.compose(MODULE_SPEC)` supplies the descriptor’s `rule(target, args)` and `action(target, args)`. The action calls `MODULE_SPEC.observe(ctx)` and builds the native result. The composer supplies the final `return ObservationCore.compose(MODULE_SPEC)` if the spec omits it. A spec whose last line is its own top-level `return`, such as one that wraps the composed descriptor, keeps that return. [Core and default limits](observation_template.lua) · [Composer](compose.py)
 
 The executable **retention policy** example reads a synthetic integer from its caller. It performs zero network requests. It returns one finding below the threshold, an observation at or above the threshold, and an inconclusive result if the measurement is absent. Invalid input fails validation. The example is kept outside the published module directory. [Complete hook](examples/retention-policy.spec.lua)
 
