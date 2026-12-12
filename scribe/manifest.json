@@ -3,30 +3,573 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
+    "management-read-policy": {
+      "id": "management-read-policy",
+      "path": "scribe/management-read-policy.lua",
+      "sha256": "b4bad98c91448890fb8a9f36cb097dc8f4e3c1f3d628278f539547def0ecd2d0",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Management Interface Read-Access Policy",
+      "description": "Evaluates unauthenticated management API read exposure across Kubernetes, Kubelet, Docker, etcd, Prometheus, Consul, RabbitMQ, Spring Boot Actuator, HDFS NameNode, and HBase Master without retaining resource names, secrets, or hostnames.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "boundary_policy": {
+          "type": "identifier"
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "kubelet_metrics",
+            "k8s_workloads",
+            "docker_inventory",
+            "etcd_members",
+            "etcd_no_peer_tls",
+            "etcd_all",
+            "prometheus_targets",
+            "consul_catalog",
+            "rabbitmq_overview",
+            "spring_env",
+            "spring_mappings",
+            "spring_threads",
+            "spring_all",
+            "hadoop_nodes",
+            "hbase_master"
+          ]
+        },
+        "enforce_policy": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "data-service-policy": {
+      "id": "data-service-policy",
+      "path": "scribe/data-service-policy.lua",
+      "sha256": "5968d510645739ca7e9d37855fe803619694b25a5efbc7a84e674cc2485823d9",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Data Service Exposure Policy",
+      "description": "Evaluates credential-free Redis INFO, MongoDB REST, Elasticsearch _cat/indices, CouchDB _all_dbs, Memcached TCP stats, and Memcached UDP transport exposure without retaining database names, index names, UUIDs, or file paths.",
+      "capabilities": [
+        "http.get",
+        "tcp.exchange",
+        "udp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "redis_info",
+            "mongo_rest",
+            "elastic_indices",
+            "couchdb_inventory",
+            "memcached_stats",
+            "memcached_udp"
+          ]
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "require_authentication": {
+          "type": "boolean"
+        },
+        "restrict_access": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp",
+          "udp"
+        ]
+      }
+    },
+    "http-content-exposure": {
+      "id": "http-content-exposure",
+      "path": "scribe/http-content-exposure.lua",
+      "sha256": "071d3dc8cd7c7da38a42ed690d7957201fb655ea41136b86c210e61b59e9f744",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Content Exposure Policy",
+      "description": "Evaluates a single endpoint-bound HTTP GET for directory autoindex, Apache mod_status, phpinfo, or nginx stub_status exposure without retaining file names, request rows, or configuration values.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "autoindex",
+            "apache_status",
+            "phpinfo",
+            "nginx_status"
+          ]
+        },
+        "path": {
+          "type": "path"
+        },
+        "public_by_policy": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "restrict_metrics": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "service-exposure": {
+      "id": "service-exposure",
+      "path": "scribe/service-exposure.lua",
+      "sha256": "de1d27501ae9f1afa4688ccea59a5afffd90f9c8d156bf1155acff0a8b20c377",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Legacy Small-Service Exposure Policy",
+      "description": "Checks cleartext TCP or UDP endpoints for legacy echo (RFC 862) and bounded QOTD (RFC 865) exposure under operator policy.",
+      "capabilities": [
+        "tcp.exchange",
+        "udp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "echo",
+            "qotd"
+          ]
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "disallow_legacy_small_services": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp",
+          "udp"
+        ]
+      }
+    },
+    "file-service-policy": {
+      "id": "file-service-policy",
+      "path": "scribe/file-service-policy.lua",
+      "sha256": "ccee71bbd66255415b784f913cdca5535697dd5d971dfedcd165c5ffbf7c071b",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "File Service Exposure Policy",
+      "description": "Checks a cleartext rsync daemon for unauthenticated module-list disclosure disallowed by policy, retaining module counts only.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_public_module_list": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "ftp-capabilities": {
+      "id": "ftp-capabilities",
+      "path": "scribe/ftp-capabilities.lua",
+      "sha256": "3d3c16f89126809859c336a18ba4f2079bf9721af57d4d1d7dcf373be69556a8",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "FTP Cleartext Authentication Capabilities",
+      "description": "Checks a cleartext FTP endpoint via greeting and USER command without sending PASS to determine whether plaintext password exchange is offered.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "check_cleartext_auth": {
+          "type": "boolean"
+        },
+        "probe_username": {
+          "type": "identifier"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "mqtt-policy": {
+      "id": "mqtt-policy",
+      "path": "scribe/mqtt-policy.lua",
+      "sha256": "6479e4713d7a11b9e1c1e79d742cafd8fd509293ca6b452dd52528ac1319c014",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "MQTT Anonymous Connection Policy",
+      "description": "Checks an MQTT endpoint for credentialless CONNECT acceptance when deployment policy requires client authentication.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "require_authentication": {
+          "type": "boolean"
+        },
+        "protocol_level": {
+          "type": "integer",
+          "min": 4,
+          "max": 5
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "directory-policy": {
+      "id": "directory-policy",
+      "path": "scribe/directory-policy.lua",
+      "sha256": "47caf9ef94f91575feda084a7887e6ed6eeb13670d36774470d2b22bf23cbf3d",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "LDAP Directory Policy",
+      "description": "Checks the selected cleartext LDAP Root DSE for a SASL PLAIN advertisement disallowed by policy.",
+      "capabilities": [
+        "ldap.rootdse"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "disallow_plain_sasl": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "cve-2026-142748": {
       "id": "cve-2026-142748",
       "path": "scribe/cve-2026-142748.lua",
-      "sha256": "7e86c2f91bc608c7a5749a54fdef5910a177b73a85f607475e17d1cc2ce135cb",
+      "sha256": "3a0a97fb5d8e92da288da5547ec55c4cdf2ab18c75eb2eaf6de8b922d68e9292",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "NemesIIS (CVE-2026-142748) ASP.NET Carrier Probe",
       "description": "Active marker probe and passive classic ASP.NET triage for NemesIIS (CVE-2026-142748) on IIS endpoints.",
-      "cve": ["CVE-2026-142748"],
+      "cve": [
+        "CVE-2026-142748"
+      ],
       "severity": "critical",
-      "capabilities": ["http.get", "tcp.exchange"],
-      "enabled_by_default": true,
+      "capabilities": [
+        "http.get",
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "force_probe": {
+          "type": "boolean"
+        }
+      },
       "references": [
         "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748",
         "https://www.vulncheck.com/blog/cve-2026-142748-nemesiis",
         "https://www.slcyber.io/research/nemesiis-writeup"
       ],
       "target_hints": {
-        "protocols": ["tcp"],
-        "ports": [80, 443, 8080, 8443, 8530, 8531]
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          80,
+          443,
+          8080,
+          8443,
+          8530,
+          8531
+        ]
       },
       "review": {
         "path": "confidence.stack.score",
         "min": 1
+      }
+    },
+    "email-domain-policy": {
+      "id": "email-domain-policy",
+      "path": "scribe/email-domain-policy.lua",
+      "sha256": "c8f5c3f0a782f3fb840a1f8ae4364bce77a5164f9fa05ffd2a2c77482fbb548a",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Email Domain Policy",
+      "description": "Evaluates authoritative non-recursive TXT (SPF duplicate, reachable +all, configured-sender absence), _dmarc TXT (monitoring-only and RFC 9989 policy discovery), <selector>._domainkey TXT (DKIM RSA key length), and MX (null MX conflict) RRsets for an operator-designated mail domain.",
+      "capabilities": [
+        "dns.query"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "mail_domain": {
+          "type": "host"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "check_spf": {
+          "type": "boolean"
+        },
+        "check_mx": {
+          "type": "boolean"
+        },
+        "require_spf": {
+          "type": "boolean"
+        },
+        "require_dmarc": {
+          "type": "boolean"
+        },
+        "require_dmarc_enforcement": {
+          "type": "boolean"
+        },
+        "dkim_selector": {
+          "type": "identifier"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "udp",
+          "tcp"
+        ]
+      }
+    },
+    "http-response-extras": {
+      "id": "http-response-extras",
+      "path": "scribe/http-response-extras.lua",
+      "sha256": "01f3cf70ebc1d7f6ad9bb29b4c987906c1da21f179b377267b2cfc0f88111be1",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Response Extras Policy",
+      "description": "Evaluates server-generated HTTP response headers for internal RFC1918 IPv4 disclosure and verifies whether HTTP TRACE returns an affirmative message/http echo of the request.",
+      "capabilities": [
+        "http.get",
+        "http.head",
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "path": {
+          "type": "path"
+        },
+        "check_internal_ip": {
+          "type": "boolean"
+        },
+        "check_trace": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "rfb-security": {
+      "id": "rfb-security",
+      "path": "scribe/rfb-security.lua",
+      "sha256": "b0619512df2550bce7fc7d1a50c28aebb13bf6a599d2a214dc90a7356fa0671d",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "RFB/VNC Security Offer Policy",
+      "description": "Evaluates pre-auth RFB 3.7/3.8 security-type offers for None authentication and unencrypted security types on non-TLS transports.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "disallow_none_auth": {
+          "type": "boolean"
+        },
+        "disallow_cleartext": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
       }
     },
     "mysql-greeting": {
@@ -45,547 +588,6 @@
       "target_hints": {
         "protocols": [
           "tcp"
-        ]
-      }
-    },
-    "cups-info": {
-      "id": "cups-info",
-      "path": "scribe/cups-info.lua",
-      "sha256": "e82dbb822ce82cff99f3c415ac8a8e8287bfbb25894c4a5376e51543ccbb4cd4",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "CUPS Printer Page Inventory",
-      "description": "Counts queue states displayed on the first English CUPS printer listing page. Sends one GET /printers/ and omits per-queue details.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "flume-master-info": {
-      "id": "flume-master-info",
-      "path": "scribe/flume-master-info.lua",
-      "sha256": "21a6d2b0a8d5cc0e02329e8f89a99ce3f57677915f14f54c13b2f49c642e94be",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "Apache Flume Master HTTP Status Observation",
-      "description": "Legacy Flume Master role and public numeric version. Environment and configuration pages are omitted.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "hadoop-datanode-info": {
-      "id": "hadoop-datanode-info",
-      "path": "scribe/hadoop-datanode-info.lua",
-      "sha256": "8bfe1b3ffe5f1204f6839c6e66cee329bd73fa44b432af22dd7d16035e06a6bc",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "Apache Hadoop DataNode HTTP Status Observer",
-      "description": "Legacy DataNode page, with schema and summary counts.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "hadoop-jobtracker-info": {
-      "id": "hadoop-jobtracker-info",
-      "path": "scribe/hadoop-jobtracker-info.lua",
-      "sha256": "7b09af91904f989446a88529de22cd9cbec92c54229fc66cfa27763e47506b3d",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "Apache Hadoop JobTracker HTTP Status Observation",
-      "description": "Legacy JobTracker status page, omitting job and peer lists.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "hadoop-namenode-info": {
-      "id": "hadoop-namenode-info",
-      "path": "scribe/hadoop-namenode-info.lua",
-      "sha256": "fe2c071886116af21524a6ed2777293684c48daddd85f4044f9d4d399a829b95",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "Apache Hadoop NameNode HTTP Status Observer",
-      "description": "Legacy NameNode health summary, omitting peer addresses.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "hadoop-secondary-namenode-info": {
-      "id": "hadoop-secondary-namenode-info",
-      "path": "scribe/hadoop-secondary-namenode-info.lua",
-      "sha256": "34397e429ac568bd73d1712766f94674529b010fe3d41382693ca99e6ff93c9a",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "Apache Hadoop Secondary NameNode HTTP Status Observer",
-      "description": "Secondary role and checkpoint statistics from /status.jsp. Directory paths and peer addresses are omitted.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "hadoop-tasktracker-info": {
-      "id": "hadoop-tasktracker-info",
-      "path": "scribe/hadoop-tasktracker-info.lua",
-      "sha256": "827146e69555780e4df0d653747ee7a9c9f6701aab08015655e23c2b1ec4a979",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "Apache Hadoop TaskTracker HTTP Status Observation",
-      "description": "Legacy TaskTracker version and section indicators, omitting job contents.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "hbase-master-info": {
-      "id": "hbase-master-info",
-      "path": "scribe/hbase-master-info.lua",
-      "sha256": "9e470c25be023902c9bc54ed4af11857220ded7cdcf288298f85f6686131d011",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "Apache HBase Master HTTP Status Observation",
-      "description": "Legacy Master role and public versions on /master.jsp.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "hbase-region-info": {
-      "id": "hbase-region-info",
-      "path": "scribe/hbase-region-info.lua",
-      "sha256": "6e4080ef9d5620dab84a24cf0eb1a9d87aaf6b5cdc6400de7e264c08334c6a13",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "Apache HBase RegionServer HTTP Status Observer",
-      "description": "RegionServer role and aggregate metrics from /rs-status. Region names and peer addresses are omitted.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-apache-negotiation": {
-      "id": "http-apache-negotiation",
-      "path": "scribe/http-apache-negotiation.lua",
-      "sha256": "8077c350bb384ecf53b8658f08ba4b01444e64bb657e769ef391f1af3d24183f",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP Content Negotiation Metadata Observer",
-      "description": "Negotiation declarations from HEAD /. Resource guessing and Apache module attribution are omitted.",
-      "capabilities": [
-        "http.head"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-apache-server-status": {
-      "id": "http-apache-server-status",
-      "path": "scribe/http-apache-server-status.lua",
-      "sha256": "e0eced4a6ed3cc980b6451ed7eb5aa969f36635f090d34940226d3b5e39d6dc7",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "Apache HTTP Server mod_status Exposure Observation",
-      "description": "Apache status schema. Optional private-status policy finding.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-auth": {
-      "id": "http-auth",
-      "path": "scribe/http-auth.lua",
-      "sha256": "a2e1d14244a05b4a92a18c5bb9800ffd2060867c18a09d7aa3db54ba7ebfb021",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP Authentication Challenge Observer",
-      "description": "Advertised authentication challenges on one response.",
-      "capabilities": [
-        "http.get",
-        "http.head"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-auth-finder": {
-      "id": "http-auth-finder",
-      "path": "scribe/http-auth-finder.lua",
-      "sha256": "c5431b5d9886edbb6fc19d340501ccbd3f6386e833b3f7f96d6e9e75f858cb48",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP Root Password-Input Form and Challenge Observer",
-      "description": "Root-page password-form counts and HTTP challenge presence. The page is never crawled and forms are never submitted.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-bigip-cookie": {
-      "id": "http-bigip-cookie",
-      "path": "scribe/http-bigip-cookie.lua",
-      "sha256": "630916351c38d91fd42fcacad945edeb4cef32e59f13296d85589f75fb8199a4",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "F5 BIG-IP Persistence Cookie Passive Observer",
-      "description": "Persistence cookie format and address scope counts. Backend endpoints are omitted.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-comments-displayer": {
-      "id": "http-comments-displayer",
-      "path": "scribe/http-comments-displayer.lua",
-      "sha256": "13f2a6730046a664d9c70d4435504747b458cab063ce1813255129cbf6f2a6c2",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP HTML Markup Comment Inventory",
-      "description": "Counts complete HTML markup comments in the root page. Reports a lower bound for partial scans and omits comment contents.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-cors": {
-      "id": "http-cors",
-      "path": "scribe/http-cors.lua",
-      "sha256": "401ccb5975c033dd8a919af9c60d868ce7fabad55ead196be9eb559a79e7d34d",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP CORS Response Metadata Observer",
-      "description": "CORS headers from an ordinary response. Preflight behavior is outside the native observation.",
-      "capabilities": [
-        "http.get",
-        "http.head"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-cross-domain-policy": {
-      "id": "http-cross-domain-policy",
-      "path": "scribe/http-cross-domain-policy.lua",
-      "sha256": "7f29e67b4ac57c07557e654415d66d03653950787532574569f0f692ef1f9157",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP Cross-Domain Policy Collector",
-      "description": "Declared legacy browser policies from two documents, without third-party lookup.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-devframework": {
-      "id": "http-devframework",
-      "path": "scribe/http-devframework.lua",
-      "sha256": "389854528439244bf8d05c91e1a2d2126a4cdea2655e3618644c210a1b431bd9",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP Declared Generator Metadata Observer",
-      "description": "Self-declared generator families in root-page HTML metadata. No fingerprint callbacks or extra paths.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-errors": {
-      "id": "http-errors",
-      "path": "scribe/http-errors.lua",
-      "sha256": "8db26f0ce16f7175f14d3f4a03a054fde940fbb7813c5a4a7a561b6ed7cff1da",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP Root Status Inventory",
-      "description": "Records the status and class of one GET of the root resource. Other paths and application errors encoded in a 200 response are outside its scope.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-gitweb-projects-enum": {
-      "id": "http-gitweb-projects-enum",
-      "path": "scribe/http-gitweb-projects-enum.lua",
-      "sha256": "bd9bdef6c150d1149b35c23f8f6bfb116bf70e6bf39491f9de9113866e1367c8",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP Gitweb Project List Inventory",
-      "description": "Counts identifiable Gitweb project rows on the root index. Repository and owner details are omitted.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-internal-ip-disclosure": {
-      "id": "http-internal-ip-disclosure",
-      "path": "scribe/http-internal-ip-disclosure.lua",
-      "sha256": "5b30326ecf6325cd94699b5707ebd695dec6a7fc75d27b158b609ce4c5339de5",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP Redirect RFC1918 IPv4 Literal Observer",
-      "description": "Address scope in an ordinary HEAD or GET redirect. Omits the original missing-Host trigger and fallback path.",
-      "capabilities": [
-        "http.head",
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-ls": {
-      "id": "http-ls",
-      "path": "scribe/http-ls.lua",
-      "sha256": "369f9e84eb487b7e7f6b0903390803e854855b3f4e9edc043733a082f83f487c",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP Directory Index Configuration Observer",
-      "description": "Directory index schema and counts on one supplied path.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-methods": {
-      "id": "http-methods",
-      "path": "scribe/http-methods.lua",
-      "sha256": "ab2973a3248bbdcd2472a6dc90d2eaab04ece7f94c6b08a74116dbb3a9ef56c6",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP Advertised Allow Metadata Observer",
-      "description": "Allow metadata from one HEAD or GET. Methods are never exercised or inferred from response codes.",
-      "capabilities": [
-        "http.head",
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-referer-checker": {
-      "id": "http-referer-checker",
-      "path": "scribe/http-referer-checker.lua",
-      "sha256": "ffbb5d8ba0c2af46bc8f23c678e908e4d8684d43d9282dc4d79f374428abc78d",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP External Script Reference Observer",
-      "description": "Counts cross-origin script references in the root page. No referenced script is fetched.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-robots-txt": {
-      "id": "http-robots-txt",
-      "path": "scribe/http-robots-txt.lua",
-      "sha256": "626c8da5c8c1a2e988b09eae2e8af9b972383b246e1c3608d857e6e38527b28f",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP /robots.txt Bounded Inventory Observer",
-      "description": "Directive inventory from /robots.txt. Listed resources are never fetched.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-sitemap-generator": {
-      "id": "http-sitemap-generator",
-      "path": "scribe/http-sitemap-generator.lua",
-      "sha256": "9e5da208ca935cd9cce2f4ffce929bfaed97d0b6458cc29b5180cc42e868bf9a",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP Declared Sitemap Inventory",
-      "description": "Counts structurally complete entries in the Sitemaps 0.9 document at /sitemap.xml. Reads one document and omits all locations.",
-      "capabilities": [
-        "http.get"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "http-webdav-scan": {
-      "id": "http-webdav-scan",
-      "path": "scribe/http-webdav-scan.lua",
-      "sha256": "1e0313c46f811da0fcd8c11a37f584e9b66da8c174e2b3a3896114af1f7faf1f",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP Advertised WebDAV Metadata Observer",
-      "description": "DAV compliance classes volunteered on HEAD /. Directory listings and write access are outside this observation.",
-      "capabilities": [
-        "http.head"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "smtp-strangeport": {
-      "id": "smtp-strangeport",
-      "path": "scribe/smtp-strangeport.lua",
-      "sha256": "d557e38d68a053be2f2020bb677eb80ebf7b38deb476018ce4405b1647acf559",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "SMTP Supplied-Label Port Comparison",
-      "description": "Compares a supplied SMTP-family service label against the three conventional mail ports on open TCP. Sends zero requests.",
-      "capabilities": [],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "ssl-cert-intaddr": {
-      "id": "ssl-cert-intaddr",
-      "path": "scribe/ssl-cert-intaddr.lua",
-      "sha256": "692651ca2a97fd19b517e924a8f58efca4b25c9edbc2127a88e3627536311c7e",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "Leaf Certificate RFC1918 IPv4 Name Observer",
-      "description": "Counts complete RFC1918 IPv4 literals in named leaf subject and issuer attributes supplied by the HTTP host. Missing certificate metadata is inconclusive.",
-      "capabilities": [
-        "http.head"
-      ],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "unusual-port": {
-      "id": "unusual-port",
-      "path": "scribe/unusual-port.lua",
-      "sha256": "fb817345064bd7e3d3fae3669470634f90623754ac757b65fd86b42f6f2978a1",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "Unusual Service-to-Port Mapping Observer",
-      "description": "Compares supplied TCP or UDP service facts with a limited common-port map. Requires a supplied confidence of at least 0.7 and sends zero requests.",
-      "capabilities": [],
-      "enabled_by_default": false,
-      "target_hints": {
-        "protocols": [
-          "tcp",
-          "udp"
         ]
       }
     }
