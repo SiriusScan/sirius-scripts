@@ -1,4 +1,6 @@
-# Elasticsearch upstream lifecycle
+# HTTP application release lifecycle and review
+
+## Elasticsearch upstream lifecycle
 
 Select `scribe:http-app-release` in a Community profile. The module makes one credential-free `GET /` to the selected TCP origin using its selected scheme. It requires the Elastic product header, a complete root-info response for a default release build, and the build hash of the corresponding published Elastic release. It treats unsupported response shapes, visible intermediary indicators, unknown distributions, and missing response timestamps as inconclusive. A transparent intermediary that reproduces the entire upstream response is indistinguishable from the origin on this exchange.
 
@@ -6,14 +8,35 @@ The local calendar covers 7.17, 8.17–8.19, and 9.0–9.6 releases and build ha
 
 The Community finding `SCRIBE-HTTP-APP-RELEASE-ELASTICSEARCH-EOL` means upstream security maintenance has ended for this release train. Elastic's published Support Term is a separate run observation and can extend beyond the maintenance cutoff. Deployment support remains unknown because contractual entitlement and downstream maintenance cannot be measured from the root response.
 
-Run the Community profile and mapper fixtures from this repository with:
+## Affected-release review
+
+Profiles without policy arguments get only the lifecycle observation above. Setting `review_product` together with `endpoint_ip` and `endpoint_port` adds an affected-release review of that one endpoint. Every other endpoint keeps the default lifecycle request. Each invocation still makes at most one request. For `elasticsearch` on the default path, the review reuses the lifecycle's root response, so the EOL row and the CVE review come from the same `GET /`. Other products make one selected-origin `GET` to their product path instead of the lifecycle request. Matches are informational `SIRIUS-REVIEW-CVE-*` records with `metadata.evidence_class = "affected_release"`. A clean release produces no records.
+
+| `review_product` | Default path (`review_path` overrides) | Credential-free release signal | Catalog ranks |
+| --- | --- | --- | --- |
+| `elasticsearch` | `/` | JSON `version.number` with `tagline == "You Know, for Search"` and `lucene_version` or `cluster_name` attribution. A non-Elasticsearch `X-Elastic-Product` is rejected. | 419 (`CVE-2026-78605`) |
+| `couchdb` | `/` | JSON `"couchdb": "Welcome"` and `"version"` | 607 (`CVE-2022-24706`), 703 (`CVE-2020-1955`) |
+| `solr` | `/solr/admin/info/system` (sent with `?wt=json`) | JSON `lucene["solr-spec-version"]` with `responseHeader` or Lucene attribution | 505, 556, 570, 582, 711, 747, 764, 780 (`CVE-2020-13957`, `CVE-2021-27905`, `CVE-2021-29943`, `CVE-2021-44548`, `CVE-2017-12629`, `CVE-2021-29262`, `CVE-2019-0192`, `CVE-2019-12409`) |
+| `grafana` | `/api/health` (or `/login`) | Health JSON `version` with `database` and `commit`, or the login page `grafanaBootData` `buildInfo.version` | 416 (`CVE-2026-27880`), 482 (`CVE-2025-41115`) |
+| `kibana` | `/api/status` (or `/login`) | Status JSON `version.number` with Kibana attribution, or HTML with `kbn-name` and `kbn-version` headers | 363 (`CVE-2026-33463`), 594 (`CVE-2018-17246`) |
+| `ofbiz` | `/webtools/control/main` | The footer `Apache OFBiz` link followed by a three-part release | 637 (`CVE-2024-45195`) |
+
+The review ignores supplied product, version and CPE facts. It returns no findings for `401` and `403` responses, other non-`200` statuses, responses larger than 256 KiB, distribution or custom builds, and prereleases. A matching range is a review signal, because component, configuration and backport prerequisites remain unverified. The review needs the scanner's release helper. Without it, the pinned endpoint gets no request and no findings.
+
+The 17 Apache ActiveMQ Classic rows (183, 417, 432, 442, 455, 466, 478, 584, 601, 622, 784, 811, 836, 861, 875, 888, 905) stay evidence-limited. Stock ActiveMQ Classic serves only static branding on `GET /`, puts `/admin/` and `/api/jolokia/` behind HTTP Basic authentication, and reports its broker version only during OpenWire negotiation on `tcp:61616`.
+
+## Verification
+
+Run the Community profile, mapper and review fixtures from this repository with:
 
 ```sh
 python3 scribe/tests/http-app-release/verify_community.py /path/to/app-scanner
+python3 scribe/tests/http-app-release/verify_community.py --fail-closed /path/to/app-scanner-without-release-helper
 lua scribe/tests/http-app-release/clock_test.lua
+lua scribe/tests/http-app-release/review_args_test.lua
 ```
 
-The scanner checkout needs the selected-origin GET and its receipt timestamp, plus the Go release helper Lua binding. Verification used a combined scanner checkout at `4e5ce1a` with Scribe `3f7096026a88`. [Selected origin](https://github.com/SiriusScan/app-scanner/pull/32) · [Receipt timestamp](https://github.com/SiriusScan/app-scanner/pull/44) · [Scanner helper pin](https://github.com/SiriusScan/app-scanner/pull/36) · [Release helper](https://github.com/SiriusScan/scribe/pull/29)
+The scanner checkout needs the selected-origin GET and its receipt timestamp, plus the Go release helper Lua binding and the affected-release review mapping. [Selected origin](https://github.com/SiriusScan/app-scanner/pull/32) · [Receipt timestamp](https://github.com/SiriusScan/app-scanner/pull/44) · [Scanner helper pin and review mapping](https://github.com/SiriusScan/app-scanner/pull/36) · [Release helper](https://github.com/SiriusScan/scribe/pull/29)
 
 ## Other http-app-release catalog rows
 

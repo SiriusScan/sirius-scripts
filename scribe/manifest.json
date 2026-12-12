@@ -575,15 +575,39 @@
     "http-app-release": {
       "id": "http-app-release",
       "path": "scribe/http-app-release.lua",
-      "sha256": "6c474a333a4f9903d2879e1827b6db5efa6e6aadb2f437631f1277aa15bc0772",
+      "sha256": "45fbe9b5d8f81d38acd1a4457f3e3c68a2bb8782962c1ca588f1ff8780bb0d8b",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Application Release Lifecycle",
-      "description": "Evaluates Elasticsearch upstream security maintenance from one selected-origin root response.",
+      "description": "Evaluates Elasticsearch upstream security maintenance from one selected-origin root response. Optionally reviews one pinned endpoint's Elasticsearch, Apache CouchDB, Apache Solr, Grafana, Kibana or Apache OFBiz release against advisory ranges as prerequisite-only SIRIUS-REVIEW findings, rejecting distro backports, prereleases and authentication-gated responses.",
       "capabilities": [
         "http.get"
       ],
       "enabled_by_default": false,
+      "policy_args": {
+        "review_product": {
+          "type": "enum",
+          "values": [
+            "elasticsearch",
+            "couchdb",
+            "solr",
+            "grafana",
+            "kibana",
+            "ofbiz"
+          ]
+        },
+        "review_path": {
+          "type": "path"
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
       "target_hints": {
         "protocols": [
           "tcp"
