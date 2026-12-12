@@ -932,6 +932,33 @@
           ]
         }
       }
+    },
+    "ssh-algorithms": {
+      "id": "ssh-algorithms",
+      "path": "scribe/ssh-algorithms.lua",
+      "sha256": "0c5b6329ea104f57756a018702f1e15bdc0bfab504f18479a43cc0d5e63377b1",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "SSH Transport Algorithm and Host-Key Observation",
+      "description": "Initiates one bounded, zero-authentication SSHv2 transport handshake and evaluates the live server algorithm offer, strict KEX negotiation state, negotiated transport algorithms, and exchanged host public key size.",
+      "severity": "medium",
+      "capabilities": [
+        "ssh.handshake"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc4344.html",
+        "https://www.rfc-editor.org/rfc/rfc6668.html",
+        "https://www.rfc-editor.org/rfc/rfc8332.html",
+        "https://www.rfc-editor.org/rfc/rfc8758.html",
+        "https://www.rfc-editor.org/rfc/rfc9142.html",
+        "https://terrapin-attack.com/"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
