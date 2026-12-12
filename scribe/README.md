@@ -1,52 +1,59 @@
 # Scribe
 
-Native Sirius modules live directly in this directory. The following HTTP observations use the [shared authoring template](authoring/README.md). All requests are credential-free and stay on the selected endpoint. The cross-domain policy module can request two documents. Each other HTTP observation makes at most one GET or HEAD call. The host HTTP transport can retry a request if a reused connection drops. Their default dispatch mode includes endpoints with missing or conflicting service labels and endpoints on nonstandard ports.
+Native Sirius modules live directly in this directory and are indexed in [manifest.json](manifest.json).
 
-| Module | Evidence and interpretation |
-| --- | --- |
-| [http-auth](http-auth.lua) | Records the authentication schemes advertised by a 401 or 407 response. Accepts GET or HEAD. Incomplete challenges are inconclusive. |
-| [http-robots-txt](http-robots-txt.lua) | Summarizes directives from one GET of `/robots.txt`. Listed paths and sitemaps are never fetched. |
-| [http-apache-server-status](http-apache-server-status.lua) | Identifies Apache status pages using corroborating fields. Reports an observation by default. Set `require_private_status=true` to report confirmed unauthenticated access as a policy finding. |
-| [http-bigip-cookie](http-bigip-cookie.lua) | Identifies the cleartext IPv4 persistence-cookie format. Reports address scopes and counts. Backend endpoints, pool names and cookie values are omitted. |
-| [http-cross-domain-policy](http-cross-domain-policy.lua) | Reads the Flash and Silverlight policy documents at their standard paths. Reports declared wildcards and scoped rules without fetching external resources. |
-| [hadoop-datanode-info](hadoop-datanode-info.lua) | Recognizes a legacy Hadoop DataNode status page. Records whether it links to a local log directory. |
-| [hadoop-tasktracker-info](hadoop-tasktracker-info.lua) | Recognizes a legacy MapReduce TaskTracker status page and records corroborated version and build information. Worker names and task details are omitted. |
-| [http-cors](http-cors.lua) | Classifies CORS response headers on an ordinary GET or HEAD. A response without CORS headers leaves origin-specific and preflight behavior unresolved. |
-| [http-ls](http-ls.lua) | Identifies common directory index pages and counts entries in the inspected response. Listed files are never fetched. |
-| [hadoop-jobtracker-info](hadoop-jobtracker-info.lua) | Corroborates a legacy JobTracker status page. Reports its version and aggregate section indicators without reading job history. |
-| [hadoop-namenode-info](hadoop-namenode-info.lua) | Reads the legacy NameNode health page. Records version and aggregate storage and node counts without following links to peers. |
-| [hbase-master-info](hbase-master-info.lua) | Identifies the HBase Master role from the legacy `/master.jsp` page and reports validated HBase and Hadoop versions. |
-| [hbase-region-info](hbase-region-info.lua) | Reads `/rs-status` for the RegionServer role, software versions and aggregate metrics. Region names and peer addresses are omitted. |
-| [hadoop-secondary-namenode-info](hadoop-secondary-namenode-info.lua) | Reads `/status.jsp` for the secondary NameNode role, build information and checkpoint statistics. Directory lists contribute counts only. |
-| [http-methods](http-methods.lua) | Records standard methods advertised in `Allow` on a HEAD or GET of `/`. An absent field leaves the method policy unknown. |
-| [http-internal-ip-disclosure](http-internal-ip-disclosure.lua) | Classifies the address scope declared in an ordinary redirect from `/`. Only scope and comparison metadata are returned. The module sends HEAD by default and accepts GET. |
-| [http-webdav-scan](http-webdav-scan.lua) | Reads declared WebDAV compliance classes from the `DAV` header on HEAD `/`. A missing header leaves WebDAV support unknown. |
-| [http-apache-negotiation](http-apache-negotiation.lua) | Reads negotiation headers on HEAD `/`. A standard `TCN` response type declares transparent negotiation. `Vary: Negotiate` alone records only the cache key. |
-| [http-referer-checker](http-referer-checker.lua) | Counts cross-origin script references in the HTML returned by GET `/`. Counts describe static markup and cover only the inspected prefix when parsing reaches a limit. |
-| [flume-master-info](flume-master-info.lua) | Identifies the legacy Apache Flume Master role from `/flumemaster.jsp`. Reports the numeric version when available. Environment and configuration pages stay outside its scope. |
-| [http-auth-finder](http-auth-finder.lua) | Counts forms with password inputs on GET `/` and records whether a 401 or 407 includes a challenge. Login, registration and reset forms can all contain password inputs. |
-| [http-devframework](http-devframework.lua) | Records recognized software families named by a generator declaration in the root page’s HTML head. Versions are omitted and runtime identity stays unconfirmed. |
-| [http-errors](http-errors.lua) | Records the HTTP status and class of the root resource. A 4xx or 5xx on GET `/` records an HTTP error at that resource. |
-| [http-comments-displayer](http-comments-displayer.lua) | Counts complete HTML markup comments in the first 16 KiB returned by GET `/`. A partial count is a lower bound. Comment text stays private. |
-| [cups-info](cups-info.lua) | Counts idle, processing, stopped and unknown queues on the first English CUPS printer listing page. A recognized empty listing reports zero. |
-| [http-sitemap-generator](http-sitemap-generator.lua) | Counts declared URL or child-sitemap entries in the first 16 KiB of `/sitemap.xml`. Counts from truncated documents are lower bounds. Listed URLs are never fetched. |
-| [ssl-cert-intaddr](ssl-cert-intaddr.lua) | Counts named leaf subject and issuer attributes whose entire value is an RFC1918 IPv4 literal. The draft scanner supplies the certificate on HTTPS. Stock CLI responses omit it and yield an inconclusive result. |
-| [http-gitweb-projects-enum](http-gitweb-projects-enum.lua) | Counts project rows on a corroborated Gitweb root index. A truncated page can supply a lower bound. Repository and owner details are omitted. |
+All 13 published modules set `enabled_by_default: false`. The catalog follows an opt-in policy and verification architecture: modules run only when explicitly selected in a scan profile (`scribe:<id>`) and, for policy modules, configured with validated `policy_args`.
 
-The following modules compare existing endpoint facts and send zero requests.
+## Published modules
 
-| Module | Evidence and interpretation |
-| --- | --- |
-| [unusual-port](unusual-port.lua) | Compares a supplied service label with a versioned map of 29 TCP and 10 UDP ports. A recognized service and a supplied confidence of at least 0.7 are required for a match or difference. An unmapped port, unknown label or missing score is inconclusive. The draft Community runner supplies no measurement confidence. |
-| [smtp-strangeport](smtp-strangeport.lua) | Reports whether a supplied SMTP-family label on open TCP uses port 25, 465 or 587. This comparison describes the caller’s label. It does not establish that SMTP is running. |
+| Module | Capabilities | Scope and evidence |
+| --- | --- | --- |
+| [cve-2026-142748](cve-2026-142748.lua) | `http.get`, `tcp.exchange` | Active marker probe and passive classic ASP.NET triage for NemesIIS (`CVE-2026-142748`) on IIS endpoints. |
+| [data-service-policy](data-service-policy.lua) | `http.get`, `tcp.exchange`, `udp.exchange` | Evaluates credential-free Redis `INFO`, MongoDB REST, Elasticsearch `_cat/indices`, CouchDB `_all_dbs`, Memcached TCP stats, and Memcached UDP transport exposure without retaining database names, index names, UUIDs, or file paths. |
+| [directory-policy](directory-policy.lua) | `ldap.rootdse` | Checks the selected cleartext LDAP Root DSE for a SASL `PLAIN` advertisement disallowed by policy. |
+| [email-domain-policy](email-domain-policy.lua) | `dns.query` | Evaluates authoritative non-recursive `TXT` (SPF duplicate, reachable `+all`, configured-sender absence), `_dmarc` `TXT` (monitoring-only and RFC 9989 policy discovery), `<selector>._domainkey` `TXT` (DKIM RSA key length), and `MX` (null MX conflict) RRsets for an operator-designated mail domain. |
+| [file-service-policy](file-service-policy.lua) | `tcp.exchange` | Checks a cleartext rsync daemon for unauthenticated module-list disclosure disallowed by policy, retaining module counts only. |
+| [ftp-capabilities](ftp-capabilities.lua) | `tcp.exchange` | Checks a cleartext FTP endpoint via greeting and `USER` command without sending `PASS` to determine whether plaintext password exchange is offered. |
+| [http-content-exposure](http-content-exposure.lua) | `http.get` | Evaluates a single endpoint-bound HTTP GET for directory autoindex, Apache `mod_status`, `phpinfo`, or nginx `stub_status` exposure without retaining file names, request rows, or configuration values. |
+| [http-response-extras](http-response-extras.lua) | `http.get`, `http.head`, `tcp.exchange` | Evaluates server-generated HTTP response headers for internal RFC1918 IPv4 disclosure and verifies whether HTTP `TRACE` returns an affirmative `message/http` echo of the request. |
+| [http-server-release](http-server-release.lua) | `http.head`, `http.get` | Reads one bounded HTTP `Server` header and evaluates upstream Apache HTTP Server and NGINX Open Source lifecycle (`SCRIBE-HTTP-SERVER-RELEASE-*-EOL`) plus zero-risk Apache HTTP Server affected-release review signals (`SIRIUS-REVIEW-CVE-*`) through Scribe's pure Go `release` library. |
+| [management-read-policy](management-read-policy.lua) | `http.get` | Evaluates unauthenticated management API read exposure across Kubernetes, Kubelet, Docker, etcd, Prometheus, Consul, RabbitMQ, Spring Boot Actuator, HDFS NameNode, and HBase Master without retaining resource names, secrets, or hostnames. |
+| [mqtt-policy](mqtt-policy.lua) | `tcp.exchange` | Checks an MQTT endpoint for credentialless `CONNECT` acceptance when deployment policy requires client authentication. |
+| [rfb-security](rfb-security.lua) | `tcp.exchange` | Evaluates pre-auth RFB 3.7/3.8 security-type offers for `None` authentication and unencrypted security types on non-TLS transports. |
+| [service-exposure](service-exposure.lua) | `tcp.exchange`, `udp.exchange` | Checks cleartext TCP or UDP endpoints for legacy echo (RFC 862) and bounded QOTD (RFC 865) exposure under operator policy. |
 
-When invoking a module with Scribe, set `dispatch_mode` to `identity-filtered` to require matching service or product hints, or to `disabled` to skip before sending. Each module's [fixtures and authoring spec](tests/) document its evidence and limits.
+Each policy module's fixtures and verification harness live under [tests/](tests/), and shared authoring conventions are documented in [authoring/README.md](authoring/README.md).
 
-The [native port ledger](porting.csv) covers the 251 NSE originals added in this restoration. Each completed row links the native module to its original and describes the evidence it preserves. The remaining rows identify protocol and scope reviews, segment discovery, scan-fact requirements and separate profiles. The [retention ledger](../nse/retention.csv) records catalog membership for all 612 legacy IDs.
+## Removed legacy NSE inventory ports
 
-## Community profile verification
+30 legacy zero-finding NSE inventory ports were removed from the published Scribe catalog in favor of risk-carrying policy and verification modules:
 
-From this checkout, run the fixture against an app-scanner checkout with the Scribe phase. It admits an explicit Community profile and runs it on one ephemeral loopback endpoint with no service label. The fixture checks request counts and vulnerability record counts. Its local database socket is intentionally unused. This exercises the scan phase independently of profile storage, deployment, or a live network scan.
+### Superseded by policy modules (10 removed)
+
+| Removed legacy module | Superseding policy module | Status |
+| --- | --- | --- |
+| `http-internal-ip-disclosure` | [http-response-extras](http-response-extras.lua) (`SCRIBE-HTTP-RESPONSE-POLICY-INTERNAL-IP`) | Merged on `main` |
+| `http-ls` | [http-content-exposure](http-content-exposure.lua) (`check=autoindex`, `SCRIBE-HTTP-CONTENT-EXPOSURE-AUTOINDEX`) | Merged on `main` |
+| `http-apache-server-status` | [http-content-exposure](http-content-exposure.lua) (`check=apache_status`, `SCRIBE-HTTP-CONTENT-EXPOSURE-APACHE-STATUS`) | Merged on `main` |
+| `hadoop-namenode-info` | [management-read-policy](management-read-policy.lua) (`check=hadoop_nodes`, `SCRIBE-MANAGEMENT-READ-POLICY-HADOOP-NODES`) | Merged on `main` |
+| `hbase-master-info` | [management-read-policy](management-read-policy.lua) (`check=hbase_master`, `SCRIBE-MANAGEMENT-READ-POLICY-HBASE-MASTER`) | Merged on `main` |
+| `http-cross-domain-policy` | `http-cross-domain` (`SCRIBE-HTTP-CROSS-DOMAIN-FLASH-WILDCARD`, `SCRIBE-HTTP-CROSS-DOMAIN-SILVERLIGHT-WILDCARD`) | Catalog policy PR |
+| `http-auth` | `http-auth-policy` (`SCRIBE-HTTP-AUTH-POLICY-BASIC-OVER-HTTP`, `SCRIBE-HTTP-AUTH-POLICY-DIGEST-MD5`) | Catalog policy PR |
+| `http-auth-finder` | `http-auth-policy` (`SCRIBE-HTTP-AUTH-POLICY-PASSWORD-HTTP`) | Catalog policy PR |
+| `http-bigip-cookie` | `http-cookie-policy` (`SCRIBE-HTTP-COOKIE-POLICY-BIGIP-TOPOLOGY`) | Catalog policy PR |
+| `http-cors` | `web-origin-policy` (`SCRIBE-WEB-ORIGIN-POLICY-CORS-WILDCARD`, `SCRIBE-WEB-ORIGIN-POLICY-CORS-NULL`) | Catalog policy PR |
+
+### Removed zero-risk inventory ports (20 removed)
+
+`cups-info`, `flume-master-info`, `hadoop-datanode-info`, `hadoop-jobtracker-info`, `hadoop-secondary-namenode-info`, `hadoop-tasktracker-info`, `hbase-region-info`, `http-apache-negotiation`, `http-comments-displayer`, `http-devframework`, `http-errors`, `http-gitweb-projects-enum`, `http-methods`, `http-referer-checker`, `http-robots-txt`, `http-sitemap-generator`, `http-webdav-scan`, `smtp-strangeport`, `ssl-cert-intaddr`, `unusual-port`.
+
+## Ledgers
+
+The [native port ledger](porting.csv) tracks all 251 NSE originals from the legacy restoration, marking the 30 removed scripts as `removed (zero-risk inventory)` or `removed (superseded)` with empty native paths while retaining the remaining protocol, scope, segment-discovery, scan-fact, and separate-profile review entries. The [retention ledger](../nse/retention.csv) records catalog membership for all 612 legacy IDs.
+
+## Community catalog verification
+
+From this checkout, run the catalog verification fixture against a Community `app-scanner` checkout with the Scribe scan phase. It verifies manifest SHA-256 digests against disk, asserts exact membership of the 13 published modules with `enabled_by_default: false`, confirms none of the 30 removed legacy inventory IDs remain, and checks saved-profile admission with a live Scribe runner:
 
 ```sh
 python3 scribe/tests/community/verify_profile.py /path/to/app-scanner
