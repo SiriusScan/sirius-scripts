@@ -404,11 +404,11 @@
     "cve-2026-142748": {
       "id": "cve-2026-142748",
       "path": "scribe/cve-2026-142748.lua",
-      "sha256": "3a0a97fb5d8e92da288da5547ec55c4cdf2ab18c75eb2eaf6de8b922d68e9292",
+      "sha256": "0f588413a97af2f797fb1d1d2906d834b5a374adf35c154eda02248715bcfa6a",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "NemesIIS (CVE-2026-142748) ASP.NET Carrier Probe",
-      "description": "Active marker probe and passive classic ASP.NET triage for NemesIIS (CVE-2026-142748) on IIS endpoints.",
+      "description": "Active marker probe and passive classic ASP.NET triage for NemesIIS (CVE-2026-142748) on IIS endpoints; classifies a carrier that reaches the ASP.NET compile path without a marker as inconclusive (inconclusive_compile_blocked) so endpoint-protection compile blocking is never read as patched.",
       "cve": [
         "CVE-2026-142748"
       ],
