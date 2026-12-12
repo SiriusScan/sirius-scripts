@@ -47,11 +47,14 @@ func TestPublishedCoreCatalog(t *testing.T) {
 		"amqp-negotiation",
 		"amqp-server-properties",
 		"certificate-chain",
+		"cleartext-services",
 		"cve-2026-142748",
 		"data-service-policy",
 		"database-transport",
 		"debug-protocol-policy",
 		"directory-policy",
+		"dns-policy",
+		"dtls-negotiation",
 		"email-domain-policy",
 		"file-service-policy",
 		"ftp-capabilities",
@@ -59,24 +62,33 @@ func TestPublishedCoreCatalog(t *testing.T) {
 		"http-auth-policy",
 		"http-container-release",
 		"http-content-exposure",
+		"http-cookie-policy",
 		"http-cross-domain",
 		"http-proxy-policy",
 		"http-response-extras",
+		"http-response-policy",
 		"http-runtime-release",
 		"http-server-release",
+		"ipsec-negotiation",
 		"mail-capabilities",
 		"management-read-policy",
 		"mqtt-policy",
 		"mysql-greeting",
+		"nfs-policy",
+		"ntp-control",
 		"ot-clinical-exposure-policy",
 		"published-server-info",
+		"rdp-negotiation",
 		"rfb-security",
 		"service-exposure",
+		"smb-negotiate",
 		"ssh-algorithms",
 		"tds-prelogin-build",
+		"tls-negotiation",
 		"virtualization-public-build",
 		"web-origin-policy",
 		"web-published-release",
+		"xmpp-stream-policy",
 	}
 
 	removedIDs := []string{
@@ -123,8 +135,12 @@ func TestPublishedCoreCatalog(t *testing.T) {
 		// Retired standalone affected-release review modules (SIRIUS-REVIEW removed).
 		"atlassian-release", "ats-squid-release", "ftp-greeting", "jenkins-release",
 		"smtp-greeting", "ssh-identification",
-		// The separate HTTP response policy is outside this catalog.
-		"http-response-policy",
+		// Standalone IDs folded or dropped in Batch 4 and DNS VID alignment.
+		"dane-smtp-policy", "dns-policy-exposure", "dns-zone-integrity", "ipp-jobs-policy",
+		"ldap-anon-search", "ntp-mdns-exposure", "smb1-negotiate",
+		// Legacy affected-release modules from excluded PRs #65–#70.
+		"bind-dns-release", "enterprise-web-release", "gitlab-release", "splunk-release",
+		"vcenter-release", "websphere-release", "zimbra-connect-release",
 	}
 
 	// Parse manifest.json directly so stale or mismatched digests cannot be masked

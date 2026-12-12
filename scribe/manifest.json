@@ -761,7 +761,7 @@
     "http-cross-domain": {
       "id": "http-cross-domain",
       "path": "scribe/http-cross-domain.lua",
-      "sha256": "05fc799cf52cf43fa6ce76202e6a82bbe44edf9af4080f30a0494ac304974c0a",
+      "sha256": "ed57f4fe79d7f691ce2a73a6a609e9921aebd86641cf0372df9c997e89fbbd82",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Cross-Domain Policy Assessment",
@@ -795,7 +795,7 @@
     "http-proxy-policy": {
       "id": "http-proxy-policy",
       "path": "scribe/http-proxy-policy.lua",
-      "sha256": "c4b30b069103c460463bdd1ad860e8b3bc6f54b2e1ae400bc248eec83b2f700a",
+      "sha256": "f544843a8523bd4ac9756d1ac775de717bfe8b427ea699c148793c42ea5837b5",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP proxy requests Basic credentials on a cleartext client connection",
@@ -817,7 +817,7 @@
     "web-origin-policy": {
       "id": "web-origin-policy",
       "path": "scribe/web-origin-policy.lua",
-      "sha256": "19c7171f0a4611da0ee9a2c5301d33f8dc71785c24d3bb91b514c891ddc0ce37",
+      "sha256": "a0d64cd543cc2686f2079d49849a6e977ad8af712459a825a87b57c9b71c2598",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Protected Resource CORS Policy",
@@ -921,7 +921,7 @@
     "certificate-chain": {
       "id": "certificate-chain",
       "path": "scribe/certificate-chain.lua",
-      "sha256": "8d8655dc20cfdf3a1e0011f748976cb476e8c25394c106d0339ceba39c0b81d3",
+      "sha256": "e5caea520edbebfc2e643bd4c4dfa990ac3f413503ecda2bd3152a314e561f73",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "TLS Certificate Chain Observer",
@@ -1021,7 +1021,7 @@
     "http-auth-policy": {
       "id": "http-auth-policy",
       "path": "scribe/http-auth-policy.lua",
-      "sha256": "ab55f4bfff033fcf2762cd1a5b08de70df90682438238cd43a13329144c87632",
+      "sha256": "b6ae8e8a3d6304d98ac6e3acfb9ef8b109091da9523f10482eaf559601f2bc5b",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Origin Authentication Policy",
@@ -1252,7 +1252,7 @@
     "http-server-release": {
       "id": "http-server-release",
       "path": "scribe/http-server-release.lua",
-      "sha256": "1bdb7599537e22cce161645e6340b930bf19919074b9140450b4564730eec126",
+      "sha256": "0c3a4eb9d9676c03ac6e6c3ff54ff5e3ffe01387b94be8d192b87d4077dee679",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Server Lifecycle Observer",
@@ -1316,7 +1316,7 @@
     "http-container-release": {
       "id": "http-container-release",
       "path": "scribe/http-container-release.lua",
-      "sha256": "dbb590749b90d2429766f6add9d0a0cfdf3a235d170df75fd23513d9a0524815",
+      "sha256": "501582984bd94d31ff93540836dd06fe02f87685bc61bde208ff1a49d3f86f39",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Container Release",
@@ -1359,7 +1359,7 @@
     "http-runtime-release": {
       "id": "http-runtime-release",
       "path": "scribe/http-runtime-release.lua",
-      "sha256": "3ab66b610abcce3c1c67aaab60c361a41df919785f785e25a7ea663559468e11",
+      "sha256": "26ace2e67a4771fc9e781b0b3eae091acc92579b6a4ca0a4e6dba4a1d3723674",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP runtime release declarations and lifecycle",
@@ -1399,7 +1399,7 @@
     "http-app-release": {
       "id": "http-app-release",
       "path": "scribe/http-app-release.lua",
-      "sha256": "7d7be7deaa789b27d3ab493398034b5c3bbd8093d1ad758880fe15487710ff72",
+      "sha256": "29cd9d4a1fc0db8261a8bce87b2f5c2031526c3a2e8a70c450ed4e2d8549ff7d",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Application Release Lifecycle",
@@ -1417,7 +1417,7 @@
     "web-published-release": {
       "id": "web-published-release",
       "path": "scribe/web-published-release.lua",
-      "sha256": "630884865aa9f7191283ef0be57534074e11a8a8ed56f0bdb291bc1f15e7496e",
+      "sha256": "4aaa0e8ba697e5e33b264a46c7672721357d6682c27024540193495cb7591e35",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Web-published Release Lifecycle",
@@ -1825,6 +1825,305 @@
           "tcp",
           "udp"
         ]
+      }
+    },
+    "http-cookie-policy": {
+      "id": "http-cookie-policy",
+      "path": "scribe/http-cookie-policy.lua",
+      "sha256": "e49f19fdc014af6b948bb5ee5123016f305631d28cd8cb64e27e533f8b4701dd",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Cookie Policy",
+      "description": "Checks cookie attributes and recognizable BIG-IP persistence disclosure from a credential-free GET of the selected origin.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "session_cookie_name": {
+          "type": "cookie-name"
+        },
+        "require_httponly": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-response-policy": {
+      "id": "http-response-policy",
+      "path": "scribe/http-response-policy.lua",
+      "sha256": "cbdb46b7956a6f539b2f7d7205cc45903768d223ca5a19c9965f2b93a2f893dd",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Response Policy",
+      "description": "Evaluates response headers and active HTTP declarations from one ordinary GET of the selected HTTP origin. Opt-in checks classify private RFC1918 addresses in server-generated fields of that response and send one TRACE to confirm an echoed request.",
+      "capabilities": [
+        "http.get",
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "require_hsts": {
+          "type": "boolean"
+        },
+        "require_frame_restriction": {
+          "type": "boolean"
+        },
+        "require_nosniff": {
+          "type": "boolean"
+        },
+        "require_script_enforcement": {
+          "type": "boolean"
+        },
+        "require_no_mixed_active": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "path"
+        },
+        "check_internal_ip": {
+          "type": "boolean"
+        },
+        "check_trace": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "smb-negotiate": {
+      "id": "smb-negotiate",
+      "path": "scribe/smb-negotiate.lua",
+      "sha256": "167f484210d70bdccabcbaed304cc48b21892ab3b46259979e138a843f5d8681",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "SMB2/3 Pre-Session Negotiate Observation",
+      "description": "Collects one ordinary pre-session SMB2/3 NEGOTIATE response on the explicitly selected plaintext TCP endpoint and independently evaluates signing requirement and encryption-capable dialect support under policy. With check_smb1=true it first sends one pre-session SMBv1 COM_NEGOTIATE (NT LM 0.12) and reports whether SMBv1 is accepted.",
+      "severity": "medium",
+      "capabilities": [
+        "smb.negotiate",
+        "smb.negotiate_v1"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing-overview",
+        "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security",
+        "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/",
+        "https://learn.microsoft.com/en-us/windows-server/storage/file-server/troubleshoot/detect-enable-and-disable-smbv1-v2-v3",
+        "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb/"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          445
+        ],
+        "services": [
+          "microsoft-ds",
+          "smb",
+          "smbd",
+          "smb2",
+          "smb3",
+          "cifs"
+        ]
+      },
+      "policy_args": {
+        "require_signing": {
+          "type": "boolean"
+        },
+        "require_encryption": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "encryption_policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check_smb1": {
+          "type": "boolean"
+        }
+      }
+    },
+    "tls-negotiation": {
+      "id": "tls-negotiation",
+      "path": "scribe/tls-negotiation.lua",
+      "sha256": "afb712204cb86246775320c0e894bf7fbe278447bcdf7f3611741f3d86810b21",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "TLS Protocol Negotiation Observer",
+      "description": "Observes TLS/SSL protocol negotiation on an explicitly selected endpoint. The default check runs only on endpoints flagged as TLS and performs one ordinary standard-library TLS handshake under an operator minimum-version policy and records only the negotiated TLS protocol version (TLS 1.0/1.1). The opt-in wire_posture check sends at most 13 bounded read-only ClientHello wire probes for SSL 2.0/3.0, POODLE and SWEET32 prerequisites, RC4, medium-strength, NULL, anonymous and export-grade suites, short DHE moduli, pre-TLS-1.3 compression, and a minimum TLS 1.2 support policy; it also probes an explicitly selected endpoint that inventory did not flag as TLS, such as an SSL 2.0/3.0-only listener.",
+      "severity": "medium",
+      "capabilities": [
+        "tls.negotiation",
+        "tls.wire_probe"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc8996.html",
+        "https://www.rfc-editor.org/rfc/rfc7568.html",
+        "https://www.rfc-editor.org/rfc/rfc6176.html",
+        "https://www.rfc-editor.org/rfc/rfc7465.html",
+        "https://www.rfc-editor.org/rfc/rfc9325.html"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "external",
+            "internal",
+            "scanner",
+            "loopback"
+          ]
+        },
+        "min_tls_version": {
+          "type": "enum",
+          "values": [
+            "tls1.1",
+            "tls1.2",
+            "tls1.3"
+          ]
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "sni": {
+          "type": "host"
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "negotiation",
+            "wire_posture",
+            "all"
+          ]
+        },
+        "require_tls12_min": {
+          "type": "boolean"
+        }
+      }
+    },
+    "xmpp-stream-policy": {
+      "id": "xmpp-stream-policy",
+      "path": "scribe/xmpp-stream-policy.lua",
+      "sha256": "2bed1a77d4212e92dcb6fe7627f1df1168a617b4efb68b2d564c71e25d2dd609",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "XMPP Stream Policy",
+      "description": "Acquires live pre-authentication XMPP stream features to evaluate policy-required STARTTLS omission and unencrypted SASL PLAIN advertisement.",
+      "severity": "medium",
+      "capabilities": [
+        "xmpp.features"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc6120.html"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          5222,
+          5223,
+          5269,
+          5270
+        ],
+        "services": [
+          "xmpp",
+          "xmpp-client",
+          "xmpps-client",
+          "xmpp-server",
+          "xmpps-server",
+          "jabber",
+          "jabber-client",
+          "jabber-server"
+        ]
+      },
+      "policy_args": {
+        "require_starttls": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "stream_role": {
+          "type": "enum",
+          "values": [
+            "c2s",
+            "s2s"
+          ]
+        },
+        "xmpp_domain": {
+          "type": "host"
+        }
       }
     }
   }
