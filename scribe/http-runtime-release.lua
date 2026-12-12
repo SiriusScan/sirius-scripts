@@ -21,10 +21,16 @@ local VALID_TLS_POLICIES = {
   forbidden = true,
 }
 
+-- Hooks never receive a raw tcp.exchange. The core reaches it only through
+-- ctx.http_trace, which sends one fixed, credential-free TRACE request.
 local READ_ONLY_CAPABILITIES = {
   ["http.get"] = "tcp",
   ["http.head"] = "tcp",
+  ["tcp.exchange"] = "tcp",
 }
+
+local TRACE_PROBE_HEADER = "X-Sirius-Trace-Check"
+local TRACE_PROBE_VALUE = "sirius-trace-probe"
 
 local VALID_VERDICTS = {
   unknown = true,
@@ -384,6 +390,9 @@ local function validate_spec(spec)
   if spec.guard ~= nil and type(spec.guard) ~= "function" then
     error("observation spec.guard must be a function")
   end
+  if spec.request_budget ~= nil and type(spec.request_budget) ~= "function" then
+    error("observation spec.request_budget must be a function")
+  end
 
   local tls_policy = spec.tls_policy
   if tls_policy == nil then
@@ -543,8 +552,24 @@ local function validate_spec(spec)
     limits = limits,
     validate_args = spec.validate_args,
     guard = spec.guard,
+    request_budget = spec.request_budget,
     observe = spec.observe,
   }
+end
+
+-- An optional pure request_budget(args) hook lowers the per-invocation budget
+-- below limits.max_requests, so an opt-in check can raise the ceiling without
+-- changing the budget of invocations that do not select it.
+local function effective_request_budget(cfg, args)
+  local ceiling = cfg.limits.max_requests
+  if not cfg.request_budget then
+    return ceiling
+  end
+  local budget = cfg.request_budget(type(args) == "table" and args or {})
+  if not is_integer(budget) or budget < 0 or budget > ceiling then
+    error("request_budget hook must return an integer in 0.." .. tostring(ceiling))
+  end
+  return budget
 end
 
 local function is_valid_host(host)
@@ -877,6 +902,7 @@ end
 
 local function build_http_view(response, limits)
   local origin = type(response.origin) == "table" and response.origin or {}
+  local mixed = type(response.mixed_active) == "table" and response.mixed_active or {}
   local raw_headers = type(response.headers) == "table" and response.headers or {}
   local raw_body = type(response.body) == "string" and response.body or ""
   local body_bytes = #raw_body
@@ -896,6 +922,20 @@ local function build_http_view(response, limits)
     origin_class = origin.host_class == "dns" and "dns" or origin.host_class == "ip" and "ip" or nil,
     observed_at = type(origin.observed_at) == "string" and origin.observed_at or nil,
     headers_complete = type(response.headers) == "table" and origin.headers_complete == true,
+    mixed_active = function()
+      if mixed.state == "absent" or mixed.state == "upgraded" then return mixed.state end
+      if mixed.state ~= "declared" or type(mixed.counts) ~= "table" then return "unknown" end
+      local counts = {}
+      for _, category in ipairs({ "script", "stylesheet", "frame" }) do
+        local count = mixed.counts[category]
+        if count ~= nil then
+          if not is_integer(count) or count < 1 or count > 16384 then return "unknown" end
+          counts[category] = count
+        end
+      end
+      if next(counts) == nil then return "unknown" end
+      return "declared", counts
+    end,
     body_bytes = body_bytes,
     body_available = type(response.body) == "string",
     body_truncated = body_truncated,
@@ -942,6 +982,94 @@ local function build_http_view(response, limits)
   }
 end
 
+local MAX_RAW_HEADER_LINES = 128
+local MAX_RAW_CHUNKS = 128
+
+-- Decode a complete chunked body. Any framing error or missing terminal chunk
+-- returns nil so the caller can treat the body as incomplete.
+local function decode_chunked_body(raw)
+  local out = {}
+  local pos = 1
+  for _ = 1, MAX_RAW_CHUNKS do
+    -- Scribe's Lua runtime returns a plain find with an init offset relative
+    -- to that offset. A pattern find of the same literal reports the absolute index.
+    local line_end = raw:find("\r\n", pos)
+    if not line_end then return nil end
+    local size_text = trim((raw:sub(pos, line_end - 1):gsub(";.*$", "")))
+    if not size_text:match("^[0-9A-Fa-f]+$") or #size_text > 8 then return nil end
+    local size = tonumber(size_text, 16)
+    pos = line_end + 2
+    if size == 0 then return table.concat(out) end
+    if pos + size - 1 > #raw or raw:sub(pos + size, pos + size + 1) ~= "\r\n" then return nil end
+    out[#out + 1] = raw:sub(pos, pos + size - 1)
+    pos = pos + size + 2
+  end
+  return nil
+end
+
+-- Parse one raw HTTP/1.0 or HTTP/1.1 response into the table build_http_view
+-- accepts. Returns nil and a reason code when the status line or header block
+-- is absent or malformed.
+local function parse_raw_http_response(raw, complete)
+  if type(raw) ~= "string" or raw == "" then return nil, "empty_response" end
+  local head_end, body_start = raw:find("\r\n\r\n", 1, true)
+  if not head_end then return nil, "incomplete_headers" end
+  local head = raw:sub(1, head_end - 1)
+  local body = raw:sub(body_start + 1)
+  local status_line, rest = head:match("^([^\r\n]*)\r?\n?(.*)$")
+  local version, status, after = status_line:match("^HTTP/(1%.[01]) (%d%d%d)(.?)")
+  if not version or (after ~= "" and after ~= " ") then return nil, "non_http_status_line" end
+
+  local headers = {}
+  local lines = 0
+  for line in (rest .. "\r\n"):gmatch("(.-)\r\n") do
+    if line ~= "" then
+      lines = lines + 1
+      if lines > MAX_RAW_HEADER_LINES then return nil, "too_many_header_lines" end
+      if line:find("[\r\n]") then return nil, "malformed_header_line" end
+      local name, value = line:match("^([!#$%%&'*+%-.%^_`|~%w]+):(.*)$")
+      if not name then return nil, "malformed_header_line" end
+      name = name:lower()
+      headers[name] = headers[name] or {}
+      headers[name][#headers[name] + 1] = trim(value)
+    end
+  end
+
+  local incomplete = not complete
+  local encodings = headers["transfer-encoding"]
+  if encodings then
+    local chunked = false
+    for _, value in ipairs(encodings) do
+      if value:lower():find("chunked", 1, true) then chunked = true end
+    end
+    local decoded = chunked and decode_chunked_body(body) or nil
+    if decoded then body = decoded else incomplete = true end
+  elseif headers["content-length"] then
+    local declared = #headers["content-length"] == 1 and headers["content-length"][1]:match("^%d+$")
+    local length = declared and #declared <= 9 and tonumber(declared)
+    if not length or #body < length then
+      incomplete = true
+    else
+      body = body:sub(1, length)
+    end
+  end
+  return {
+    status = tonumber(status),
+    http_version = version,
+    headers = headers,
+    body = body,
+    truncated = incomplete,
+  }
+end
+
+local function trace_host_header(target)
+  local host = target.host
+  if host:find(":", 1, true) then host = "[" .. host .. "]" end
+  local default_port = target.tls == true and 443 or 80
+  if target.port ~= default_port then host = host .. ":" .. tostring(target.port) end
+  return host
+end
+
 local function make_context(cfg, target, args, mode)
   local limits = cfg.limits
   local io_state = {
@@ -949,7 +1077,7 @@ local function make_context(cfg, target, args, mode)
     requests_succeeded = 0,
     requests_failed = 0,
     bytes_received = 0,
-    max_requests = limits.max_requests,
+    max_requests = effective_request_budget(cfg, args),
   }
 
   local function require_cap(name)
@@ -959,14 +1087,64 @@ local function make_context(cfg, target, args, mode)
   end
 
   local function consume_budget()
-    if io_state.requests_attempted >= limits.max_requests then
+    if io_state.requests_attempted >= io_state.max_requests then
       return false
     end
     io_state.requests_attempted = io_state.requests_attempted + 1
     return true
   end
 
-  local function do_http(cap_name, path, headers, selected_origin)
+  local function budget_exceeded()
+    return {
+      ok = false,
+      error_code = "request_budget_exceeded",
+      error = "Invocation exceeded max_requests (" .. tostring(io_state.max_requests) .. ").",
+    }
+  end
+
+  -- One TRACE of an origin-form path on a fresh connection to the selected
+  -- endpoint. The request line, Host and a fixed probe field are the only
+  -- request data; hooks supply only the path and see a bounded response view.
+  local function do_trace(path)
+    require_cap("tcp.exchange")
+    if target.protocol ~= "tcp" or not is_integer(target.port) or target.port < 1 then
+      error("http_trace requires an explicit TCP endpoint")
+    end
+    validate_origin_path(path, limits.max_path_bytes)
+    if path:find("?", 1, true) then
+      error("HTTP TRACE path must not contain a query")
+    end
+    if not consume_budget() then
+      return budget_exceeded()
+    end
+    local request = "TRACE " .. path .. " HTTP/1.1\r\n"
+      .. "Host: " .. trace_host_header(target) .. "\r\n"
+      .. TRACE_PROBE_HEADER .. ": " .. TRACE_PROBE_VALUE .. "\r\n"
+      .. "Connection: close\r\n\r\n"
+    local ok, reply = pcall(sirius.call, "tcp.exchange", request, -1)
+    if not ok or type(reply) ~= "table" or type(reply.data) ~= "string" or reply.data == "" then
+      io_state.requests_failed = io_state.requests_failed + 1
+      local msg = (not ok and reply ~= nil) and tostring(reply) or "no TRACE response received"
+      return { ok = false, error_code = "transport_error", error = sanitize_text(msg, 160) }
+    end
+    io_state.requests_succeeded = io_state.requests_succeeded + 1
+    io_state.bytes_received = io_state.bytes_received + #reply.data
+    local parsed, reason = parse_raw_http_response(reply.data, reply.eof == true and reply.truncated ~= true)
+    if not parsed then
+      return { ok = false, error_code = reason, error = "TRACE reply is not a complete HTTP/1.x header block." }
+    end
+    local view = build_http_view(parsed, limits)
+    view.headers_complete = true
+    view.http_version = parsed.http_version
+    view.trace_probe = {
+      request_line = "TRACE " .. path .. " HTTP/1.1",
+      header = TRACE_PROBE_HEADER:lower(),
+      value = TRACE_PROBE_VALUE,
+    }
+    return view
+  end
+
+  local function do_http(cap_name, path, headers, mode)
     require_cap(cap_name)
     if target.protocol ~= "tcp" or not is_integer(target.port) or target.port < 1 then
       error(cap_name .. " requires an explicit TCP endpoint")
@@ -974,15 +1152,11 @@ local function make_context(cfg, target, args, mode)
     validate_origin_path(path, limits.max_path_bytes)
     local clean_headers = validate_request_headers(headers, limits)
     if not consume_budget() then
-      return {
-        ok = false,
-        error_code = "request_budget_exceeded",
-        error = "Invocation exceeded max_requests (" .. tostring(limits.max_requests) .. ").",
-      }
+      return budget_exceeded()
     end
     local ok, response
-    if selected_origin then
-      ok, response = pcall(sirius.call, cap_name, path, "selected-origin")
+    if mode then
+      ok, response = pcall(sirius.call, cap_name, path, mode)
     elseif clean_headers then
       ok, response = pcall(sirius.call, cap_name, path, clean_headers)
     else
@@ -1020,6 +1194,7 @@ local function make_context(cfg, target, args, mode)
   for k, v in pairs(limits) do
     limits_copy[k] = v
   end
+  limits_copy.max_requests = io_state.max_requests
 
   local ctx = {
     target = target_copy,
@@ -1030,10 +1205,16 @@ local function make_context(cfg, target, args, mode)
       return do_http("http.get", path, headers)
     end,
     http_get_selected_origin = function(path)
-      return do_http("http.get", path, nil, true)
+      return do_http("http.get", path, nil, "selected-origin")
+    end,
+    http_get_mixed_active = function(path)
+      return do_http("http.get", path, nil, "selected-origin-mixed-content")
     end,
     http_head = function(path, headers)
       return do_http("http.head", path, headers)
+    end,
+    http_trace = function(path)
+      return do_trace(path)
     end,
     sanitize_text = function(raw, max_len)
       local cap = max_len or limits.max_string_bytes
@@ -1504,7 +1685,7 @@ local function build_action_output(cfg, target, mode, raw_result, io_state)
   return output
 end
 
-local function build_skipped_action_output(cfg, target, decision)
+local function build_skipped_action_output(cfg, target, decision, args)
   local limits = cfg.limits
   return {
     verdict = "unknown",
@@ -1538,7 +1719,7 @@ local function build_skipped_action_output(cfg, target, decision)
         requests_succeeded = 0,
         requests_failed = 0,
         bytes_received = 0,
-        max_requests = limits.max_requests,
+        max_requests = effective_request_budget(cfg, args),
       },
     },
   }
@@ -1563,7 +1744,7 @@ function ObservationCore.compose(spec)
       admitted_mode = nil
       if not mode then
         local decision = evaluate_dispatch(cfg, target, args)
-        if not decision.allow then return build_skipped_action_output(cfg, target, decision) end
+        if not decision.allow then return build_skipped_action_output(cfg, target, decision, args) end
         mode = decision.mode
       end
       local ctx, io_state = make_context(cfg, target, args, mode)
@@ -1723,20 +1904,1035 @@ local function assessment(outcome, summary, observations, findings)
   }
 end
 
-local function observe(ctx)
-  local resp = ctx.http_get_selected_origin(ctx.args.path)
-  if not resp.ok then
-    return assessment("unavailable", "The selected application resource yielded no HTTP response.")
-  end
-  if not resp.headers_complete or not resp.origin_scheme or resp.status < 200 or resp.status >= 300
-      or resp.has_header("via") or resp.has_header("age") then
-    return assessment("inconclusive", "A complete, direct successful response is required.")
+-- Opt-in affected-release review (review_affected_releases = true). It reads the
+-- same selected-origin response as the lifecycle check, so it sends no extra
+-- request. Each finding is a zero-risk review record mapped by the scanner to
+-- SIRIUS-REVIEW-<CVE>; extension, SAPI, platform and vendor backport state stay
+-- unverified. Without the shared release helper the guard skips the endpoint
+-- before any request is sent.
+local PhpAffectedRelease = (function()
+  -- The scanner exposes the shared helper as the `release` global (the same
+  -- table `require("release")` returns) only when it is pinned.
+  local function available()
+    return type(release) == "table" and type(release.parse) == "function"
+      and type(release.match_rules) == "function"
   end
 
-  if ctx.args.runtime_role == "nodejs-application" then
-    return assessment("inconclusive", "The selected response cannot establish a Node.js runtime release.")
+  local function find_plain(s, needle)
+    return s:find(needle, 1, true)
   end
 
+  local function strip(s)
+    if type(s) ~= "string" then return "" end
+    return s:match("^%s*(.-)%s*$") or ""
+  end
+
+  local BACKPORT_SUBSTRINGS = {
+    "ubuntu",
+    "debian",
+    "red hat",
+    "redhat",
+    "centos",
+    "fedora",
+    "alpine",
+    "opensuse",
+    "sles",
+    "amazon linux",
+    "oracle linux",
+    "rocky",
+    "almalinux",
+    "mageia",
+    "gentoo",
+    "cloudlinux",
+    "raspbian",
+    "backport",
+    "dfsg",
+  }
+
+  local BACKPORT_PATTERNS = {
+    "[%+%-~%.]deb%d",
+    "[%+%-~%.]el%d",
+    "[%+%-~%.]fc%d",
+    "[%+%-~%.]mga%d",
+    "[%+%-~%.]lp%d",
+    "[%+%-~%.]amzn%d",
+    "[%s%(%+%-%.,;/]remi[%s%)%+%-%.,;/]",
+    "[%s%(%+%-%.,;/]rhel[%s%)%+%-%.,;/]",
+    "[%s%(%+%-%.,;/]suse[%s%)%+%-%.,;/]",
+    "[%s%(%+%-%.,;/]kali[%s%)%+%-%.,;/]",
+    "[%s%(%+%-%.,;/]el[6789][%s%)%+%-%.,;/]",
+    "[%s%(%+%-%.,;/]el10[%s%)%+%-%.,;/]",
+    "[%s%(%+%-%.,;/]amzn%d*[%s%)%+%-%.,;/]",
+  }
+
+  local function has_backport_marker(lower_text)
+    for _, sub in ipairs(BACKPORT_SUBSTRINGS) do
+      if find_plain(lower_text, sub) then
+        return true
+      end
+    end
+    local padded = " " .. lower_text .. " "
+    for _, pat in ipairs(BACKPORT_PATTERNS) do
+      if padded:find(pat) then
+        return true
+      end
+    end
+    return false
+  end
+
+  local function parse_strict_triplet(ver_str)
+    local a, b, c = ver_str:match("^(%d+)%.(%d+)%.(%d+)$")
+    if not a then return nil end
+    if (#a > 1 and a:sub(1, 1) == "0")
+      or (#b > 1 and b:sub(1, 1) == "0")
+      or (#c > 1 and c:sub(1, 1) == "0") then
+      return nil
+    end
+    return a .. "." .. b .. "." .. c
+  end
+
+  local PHP_RULES = {
+    {
+      id = "CVE-2026-7262",
+      ranges = {
+        { min = "8.2.0", max = "8.2.31", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.31", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.21", max_exclusive = true },
+        { min = "8.5.0", max = "8.5.6", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2026-14355",
+      ranges = {
+        { min = "8.2.0", max = "8.2.32", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.32", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.23", max_exclusive = true },
+        { min = "8.5.0", max = "8.5.8", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2026-17543",
+      ranges = {
+        { min = "8.2.0", max = "8.2.33", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.33", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.24", max_exclusive = true },
+        { min = "8.5.0", max = "8.5.9", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2026-17544",
+      ranges = {
+        { min = "8.4.0", max = "8.4.24", max_exclusive = true },
+        { min = "8.5.0", max = "8.5.9", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2026-17545",
+      require_platform = "windows",
+      ranges = {
+        { min = "8.2.0", max = "8.2.34", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.35", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.26", max_exclusive = true },
+        { min = "8.5.0", max = "8.5.11", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2026-6104",
+      ranges = {
+        { min = "8.4.0", max = "8.4.21", max_exclusive = true },
+        { min = "8.5.0", max = "8.5.6", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2026-6722",
+      ranges = {
+        { min = "8.2.0", max = "8.2.31", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.31", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.21", max_exclusive = true },
+        { min = "8.5.0", max = "8.5.6", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2026-7258",
+      require_platform = "netbsd",
+      ranges = {
+        { min = "8.2.0", max = "8.2.21", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.31", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.21", max_exclusive = true },
+        { min = "8.5.0", max = "8.5.6", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2026-7261",
+      ranges = {
+        { min = "8.2.0", max = "8.2.31", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.31", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.21", max_exclusive = true },
+        { min = "8.5.0", max = "8.5.6", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2026-7263",
+      ranges = {
+        { min = "8.4.0", max = "8.4.21", max_exclusive = true },
+        { min = "8.5.0", max = "8.5.6", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2026-7568",
+      ranges = {
+        { min = "8.2.0", max = "8.2.31", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.31", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.21", max_exclusive = true },
+        { min = "8.5.0", max = "8.5.6", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2022-31631",
+      ranges = {
+        { min = "8.0.0", max = "8.0.27", max_exclusive = true },
+        { min = "8.1.0", max = "8.1.15", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.2", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2024-11235",
+      ranges = {
+        { min = "8.3.0", max = "8.3.19", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.5", max_exclusive = true },
+      },
+      has_unverified_prerequisites = false,
+    },
+    {
+      id = "CVE-2025-1217",
+      ranges = {
+        { min = "8.1.0", max = "8.1.32", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.28", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.19", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.5", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2025-1219",
+      ranges = {
+        { min = "8.1.0", max = "8.1.32", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.28", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.19", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.5", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2025-1220",
+      ranges = {
+        { min = "8.1.0", max = "8.1.33", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.29", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.23", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.10", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2025-14177",
+      ranges = {
+        { min = "8.1.0", max = "8.1.34", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.30", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.29", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.16", max_exclusive = true },
+        { exact = "8.5.0" },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2025-14178",
+      ranges = {
+        { min = "8.1.0", max = "8.1.34", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.30", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.29", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.16", max_exclusive = true },
+        { min = "8.5.0", max = "8.5.1", max_exclusive = true },
+      },
+      has_unverified_prerequisites = false,
+    },
+    {
+      id = "CVE-2025-14180",
+      ranges = {
+        { min = "8.1.0", max = "8.1.34", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.30", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.29", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.16", max_exclusive = true },
+        { min = "8.5.0", max = "8.5.1", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2025-1734",
+      ranges = {
+        { min = "8.1.0", max = "8.1.32", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.28", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.19", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.5", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2025-1735",
+      ranges = {
+        { min = "8.1.0", max = "8.1.33", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.29", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.23", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.10", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2025-1736",
+      ranges = {
+        { min = "8.1.0", max = "8.1.32", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.28", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.19", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.5", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2025-1861",
+      ranges = {
+        { min = "8.1.0", max = "8.1.31", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.26", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.14", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.5", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2025-6491",
+      ranges = {
+        { min = "8.1.0", max = "8.1.33", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.29", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.23", max_exclusive = true },
+        { min = "8.4.0", max = "8.4.10", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2024-11233",
+      ranges = {
+        { min = "8.1.0", max = "8.1.31", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.26", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.14", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2024-11234",
+      ranges = {
+        { min = "8.1.0", max = "8.1.31", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.26", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.14", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2024-11236",
+      ranges = {
+        { min = "8.1.0", max = "8.1.31", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.26", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.14", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2024-1874",
+      ranges = {
+        { min = "8.1.0", max = "8.1.28", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.18", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.5", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2024-2757",
+      ranges = {
+        { min = "8.3.0", max = "8.3.5", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2024-4577",
+      ranges = {
+        { min = "8.1.0", max = "8.1.29", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.20", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.8", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2024-5458",
+      ranges = {
+        { min = "7.3.27", max = "7.3.33" },
+        { min = "7.4.15", max = "7.4.33" },
+        { min = "8.0.2", max = "8.0.30" },
+        { min = "8.1.0", max = "8.1.29", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.20", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.8", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2024-8927",
+      ranges = {
+        { min = "8.1.0", max = "8.1.30", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.24", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.12", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2024-8932",
+      ranges = {
+        { min = "8.1.0", max = "8.1.31", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.26", max_exclusive = true },
+        { min = "8.3.0", max = "8.3.14", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2023-0662",
+      ranges = {
+        { min = "8.0.0", max = "8.0.28", max_exclusive = true },
+        { min = "8.1.0", max = "8.1.16", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.3", max_exclusive = true },
+      },
+      has_unverified_prerequisites = false,
+    },
+    {
+      id = "CVE-2023-3823",
+      ranges = {
+        { min = "8.0.0", max = "8.0.30", max_exclusive = true },
+        { min = "8.1.0", max = "8.1.22", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.9", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2023-3824",
+      ranges = {
+        { min = "8.0.0", max = "8.0.30", max_exclusive = true },
+        { min = "8.1.0", max = "8.1.22", max_exclusive = true },
+        { min = "8.2.0", max = "8.2.9", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2021-21708",
+      ranges = {
+        { min = "7.4.0", max = "7.4.28", max_exclusive = true },
+        { min = "8.0.0", max = "8.0.16", max_exclusive = true },
+        { min = "8.1.0", max = "8.1.3", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+    {
+      id = "CVE-2022-31625",
+      ranges = {
+        { min = "7.4.0", max = "7.4.30", max_exclusive = true },
+        { min = "8.0.0", max = "8.0.20", max_exclusive = true },
+        { min = "8.1.0", max = "8.1.7", max_exclusive = true },
+      },
+      has_unverified_prerequisites = true,
+    },
+  }
+
+  local RULE_META = {
+    ["CVE-2026-7262"] = {
+      title = "PHP SOAP apache:Map decoder NULL pointer dereference (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-7262",
+        "https://github.com/php/php-src/security/advisories/GHSA-hmxp-6pc4-f3vv",
+      },
+    },
+    ["CVE-2026-14355"] = {
+      title = "PHP ext/openssl AES-WRAP-PAD memory corruption (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-14355",
+        "https://github.com/php/php-src/security/advisories/GHSA-7jrw-539f-x6vr",
+      },
+    },
+    ["CVE-2026-17543"] = {
+      title = "PHP ext-pgsql SQL injection via backslash breakout (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-17543",
+        "https://github.com/php/php-src/security/advisories/GHSA-7qpv-r5mr-78m4",
+      },
+    },
+    ["CVE-2026-17544"] = {
+      title = "PHP bccomp() out-of-bounds write (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-17544",
+        "https://github.com/php/php-src/security/advisories/GHSA-x692-q9x7-8c3f",
+      },
+    },
+    ["CVE-2026-17545"] = {
+      title = "PHP on Windows reserved device names DoS (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-17545",
+        "https://github.com/php/php-src/security/advisories/GHSA-9f67-6fw4-hpfp",
+      },
+    },
+    ["CVE-2026-6104"] = {
+      title = "PHP mb_convert_encoding() global buffer over-read (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-6104",
+        "https://github.com/php/php-src/security/advisories/GHSA-74r9-qxhc-fx53",
+      },
+    },
+    ["CVE-2026-6722"] = {
+      title = "PHP SOAP Apache map use-after-free (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-6722",
+        "https://github.com/php/php-src/security/advisories/GHSA-85c2-q967-79q5",
+      },
+    },
+    ["CVE-2026-7258"] = {
+      title = "PHP urldecode() out-of-bounds read on NetBSD (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-7258",
+        "https://github.com/php/php-src/security/advisories/GHSA-m8rr-4c36-8gq4",
+      },
+    },
+    ["CVE-2026-7261"] = {
+      title = "PHP SoapServer session-persisted object use-after-free (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-7261",
+        "https://github.com/php/php-src/security/advisories/GHSA-m33r-qmcv-p97q",
+      },
+    },
+    ["CVE-2026-7263"] = {
+      title = "PHP DOMNode::C14N() DoS (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-7263",
+        "https://github.com/php/php-src/security/advisories/GHSA-4jhr-8w89-j733",
+      },
+    },
+    ["CVE-2026-7568"] = {
+      title = "PHP metaphone() signed integer overflow (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-7568",
+        "https://github.com/php/php-src/security/advisories/GHSA-96wq-48vp-hh57",
+      },
+    },
+    ["CVE-2022-31631"] = {
+      title = "PHP PDO::quote() unquoted string return (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2022-31631",
+        "https://bugs.php.net/bug.php?id=81740",
+      },
+    },
+    ["CVE-2024-11235"] = {
+      title = "PHP php_request_shutdown reference counting use-after-free (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-11235",
+        "https://github.com/php/php-src/security/advisories/GHSA-rwp7-7vc6-8477",
+      },
+    },
+    ["CVE-2025-1217"] = {
+      title = "PHP HTTP stream wrapper folded header parser issue (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2025-1217",
+        "https://github.com/php/php-src/security/advisories/GHSA-v8xr-gpvj-cx9g",
+      },
+    },
+    ["CVE-2025-1219"] = {
+      title = "PHP libxml streams redirect content-type confusion (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2025-1219",
+        "https://github.com/php/php-src/security/advisories/GHSA-p3x9-6h7p-cgfc",
+      },
+    },
+    ["CVE-2025-1220"] = {
+      title = "PHP null byte termination in hostnames (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2025-1220",
+        "https://github.com/php/php-src/security/advisories/GHSA-3cr5-j632-f35r",
+      },
+    },
+    ["CVE-2025-14177"] = {
+      title = "PHP getimagesize memory information leak (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2025-14177",
+        "https://www.cve.org/CVERecord?id=CVE-2025-14177",
+      },
+    },
+    ["CVE-2025-14178"] = {
+      title = "PHP array_merge() heap buffer overflow (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2025-14178",
+        "https://github.com/php/php-src/security/advisories/GHSA-h96m-rvf9-jgm2",
+      },
+    },
+    ["CVE-2025-14180"] = {
+      title = "PHP PDO quoting NULL pointer dereference (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2025-14180",
+        "https://github.com/php/php-src/security/advisories/GHSA-8xr5-qppj-gvwj",
+      },
+    },
+    ["CVE-2025-1734"] = {
+      title = "PHP HTTP stream wrapper invalid header name acceptance (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2025-1734",
+        "https://github.com/php/php-src/security/advisories/GHSA-pcmh-g36c-qc44",
+      },
+    },
+    ["CVE-2025-1735"] = {
+      title = "PHP pgsql extension missing escape error check (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2025-1735",
+        "https://github.com/php/php-src/security/advisories/GHSA-hrwm-9436-5mv3",
+      },
+    },
+    ["CVE-2025-1736"] = {
+      -- "basic-auth": the shared output redaction rewrites "basic <token>".
+      title = "PHP HTTP stream wrapper basic-auth header check issue (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2025-1736",
+        "https://github.com/php/php-src/security/advisories/GHSA-hgf5-96fm-v528",
+      },
+    },
+    ["CVE-2025-1861"] = {
+      title = "PHP HTTP stream wrapper redirect location truncation (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2025-1861",
+        "https://github.com/php/php-src/security/advisories/GHSA-52jp-hrpf-2jff",
+      },
+    },
+    ["CVE-2025-6491"] = {
+      title = "PHP SOAP extension XML namespace prefix NULL pointer dereference (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2025-6491",
+        "https://github.com/php/php-src/security/advisories/GHSA-453j-q27h-5p8x",
+      },
+    },
+    ["CVE-2024-11233"] = {
+      title = "PHP convert.quoted-printable-decode filter overread (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-11233",
+        "https://github.com/php/php-src/security/advisories/GHSA-r977-prxv-hc43",
+      },
+    },
+    ["CVE-2024-11234"] = {
+      title = "PHP stream context proxy URI CRLF injection (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-11234",
+        "https://www.cve.org/CVERecord?id=CVE-2024-11234",
+      },
+    },
+    ["CVE-2024-11236"] = {
+      title = "PHP firebird and dblib quoter integer overflow (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-11236",
+        "https://www.cve.org/CVERecord?id=CVE-2024-11236",
+      },
+    },
+    ["CVE-2024-1874"] = {
+      title = "PHP proc_open() command injection via array parameter (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-1874",
+        "https://github.com/php/php-src/security/advisories/GHSA-pc52-254m-w9w7",
+      },
+    },
+    ["CVE-2024-2757"] = {
+      title = "PHP mb_encode_mimeheader infinite loop DoS (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-2757",
+        "https://github.com/php/php-src/security/advisories/GHSA-fjp9-9hwx-59fq",
+      },
+    },
+    ["CVE-2024-4577"] = {
+      title = "PHP-CGI argument injection (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-4577",
+        "https://www.cve.org/CVERecord?id=CVE-2024-4577",
+      },
+    },
+    ["CVE-2024-5458"] = {
+      title = "PHP filter_var FILTER_VALIDATE_URL bypass (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-5458",
+        "https://github.com/php/php-src/security/advisories/GHSA-w8qr-v226-r27w",
+      },
+    },
+    ["CVE-2024-8927"] = {
+      title = "PHP-CGI cgi.force_redirect bypass (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-8927",
+        "https://github.com/php/php-src/security/advisories/GHSA-94p6-54jq-9mwp",
+      },
+    },
+    ["CVE-2024-8932"] = {
+      title = "PHP ldap_escape out-of-bounds access (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-8932",
+        "https://github.com/php/php-src/security/advisories/GHSA-g665-fm4p-vhff",
+      },
+    },
+    ["CVE-2023-0662"] = {
+      title = "PHP multipart request body parsing DoS (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2023-0662",
+        "https://www.cve.org/CVERecord?id=CVE-2023-0662",
+      },
+    },
+    ["CVE-2023-3823"] = {
+      title = "PHP XML external entity loading issue (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2023-3823",
+        "https://www.cve.org/CVERecord?id=CVE-2023-3823",
+      },
+    },
+    ["CVE-2023-3824"] = {
+      title = "PHP phar_dir_read() buffer overflow and overread (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2023-3824",
+        "https://www.cve.org/CVERecord?id=CVE-2023-3824",
+      },
+    },
+    ["CVE-2021-21708"] = {
+      title = "PHP php_filter_float() use-after-free (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2021-21708",
+        "https://bugs.php.net/bug.php?id=81708",
+      },
+    },
+    ["CVE-2022-31625"] = {
+      title = "PHP php_pgsql_free_params() invalid free (release review)",
+      references = {
+        "https://nvd.nist.gov/vuln/detail/CVE-2022-31625",
+        "https://bugs.php.net/bug.php?id=81720",
+      },
+    },
+  }
+
+
+  -- Platform hints come only from the same response's Server and X-Powered-By
+  -- fields; conflicting or absent hints leave the platform unknown.
+  local function detect_platform(headers)
+    local saw_windows = false
+    local saw_netbsd = false
+    local saw_other = false
+    for _, hname in ipairs({ "server", "x-powered-by" }) do
+      for _, raw in ipairs(headers[hname]) do
+        local lower = raw:lower()
+        if find_plain(lower, "microsoft-iis")
+          or find_plain(lower, "win32")
+          or find_plain(lower, "win64")
+          or find_plain(lower, "(windows)") then
+          saw_windows = true
+        elseif find_plain(lower, "netbsd") then
+          saw_netbsd = true
+        elseif find_plain(lower, "(unix)")
+          or find_plain(lower, "(linux)")
+          or find_plain(lower, "freebsd")
+          or find_plain(lower, "openbsd")
+          or find_plain(lower, "darwin") then
+          saw_other = true
+        end
+      end
+    end
+    if saw_windows and not saw_netbsd and not saw_other then
+      return "windows"
+    end
+    if saw_netbsd and not saw_windows and not saw_other then
+      return "netbsd"
+    end
+    if saw_other and not saw_windows and not saw_netbsd then
+      return "unix"
+    end
+    return nil
+  end
+
+  -- A release is attributed only from exact PHP/<major>.<minor>.<patch> tokens.
+  -- Distribution or backport markers, prereleases, incomplete tokens and
+  -- conflicting versions across both fields leave the review inconclusive.
+  local function extract_php(headers)
+    local observed_versions = {}
+    local backport_candidate = nil
+    local saw_backport = false
+    local saw_prerelease = false
+    local saw_incomplete = false
+    local source_kind = nil
+
+    local sources = {
+      { name = "x-powered-by", kind = "http_x_powered_by" },
+      { name = "server", kind = "http_server_header" },
+    }
+
+    for _, src in ipairs(sources) do
+      for _, raw in ipairs(headers[src.name]) do
+        local trimmed = strip(raw)
+        if trimmed ~= "" then
+          local lower = trimmed:lower()
+          if has_backport_marker(lower) then
+            saw_backport = true
+          end
+          for tok in trimmed:gmatch("[^%s,;]+") do
+            local tlower = tok:lower()
+            if tlower == "php" and src.name == "x-powered-by" then
+              saw_incomplete = true
+            elseif tlower:sub(1, 4) == "php/" then
+              local ver_part = tok:sub(5)
+              local ver_lower = ver_part:lower()
+              if has_backport_marker(ver_lower) then
+                saw_backport = true
+              end
+              local strict = parse_strict_triplet(ver_part)
+              if strict then
+                observed_versions[strict] = true
+                if not source_kind then
+                  source_kind = src.kind
+                end
+              else
+                local prefix = ver_part:match("^(%d+%.%d+%.%d+)")
+                if prefix then
+                  local clean_prefix = parse_strict_triplet(prefix)
+                  if clean_prefix then
+                    backport_candidate = clean_prefix
+                  end
+                end
+                if ver_lower:match("rc%d*$")
+                  or ver_lower:match("alpha%d*$")
+                  or ver_lower:match("beta%d*$")
+                  or ver_lower:match("%-dev$") then
+                  saw_prerelease = true
+                elseif ver_part:match("[%+%-~]") then
+                  saw_backport = true
+                else
+                  saw_incomplete = true
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+
+    local distinct = {}
+    for v in pairs(observed_versions) do
+      distinct[#distinct + 1] = v
+    end
+
+    if saw_backport then
+      return {
+        version = (#distinct == 1) and distinct[1] or backport_candidate,
+        source_kind = source_kind or "http_header",
+        backport_risk = true,
+        reason = "backport_risk",
+      }
+    end
+    if saw_prerelease then
+      return { reason = "prerelease_ambiguous", backport_risk = false }
+    end
+    if #distinct > 1 then
+      return { reason = "ambiguous_php_release", backport_risk = false }
+    end
+    if #distinct == 1 then
+      if saw_incomplete then
+        return { reason = "ambiguous_php_release", backport_risk = false }
+      end
+      return {
+        version = distinct[1],
+        source_kind = source_kind,
+        backport_risk = false,
+        platform = detect_platform(headers),
+      }
+    end
+    if saw_incomplete then
+      return { reason = "incomplete_release", backport_risk = false }
+    end
+    return { reason = "php_release_not_observed", backport_risk = false }
+  end
+
+  local function inconclusive(reason, extra)
+    local out = { outcome = "inconclusive", reason = reason, product = "php" }
+    for k, v in pairs(extra or {}) do out[k] = v end
+    return out, {}
+  end
+
+  local function evaluate(parsed_hdr)
+    local ver_str = parsed_hdr.version
+    local backport_risk = parsed_hdr.backport_risk == true
+
+    local ok_p, parsed, parse_err = pcall(release.parse, ver_str, "numeric")
+    if not ok_p or type(parsed) ~= "table" or (parse_err ~= nil and parse_err ~= "") then
+      return inconclusive("release_parse_failed", { backport_risk = backport_risk })
+    end
+    if parsed.prerelease ~= nil and parsed.prerelease ~= "" then
+      return inconclusive("prerelease_ambiguous", { backport_risk = backport_risk })
+    end
+
+    local canonical = ver_str
+    if type(parsed.canonical) == "string" and parsed.canonical ~= "" then
+      canonical = parsed.canonical
+    end
+
+    local opts = { scheme = "numeric", backport_risk = backport_risk }
+    if type(parsed_hdr.platform) == "string" and parsed_hdr.platform ~= "" then
+      opts.platform = parsed_hdr.platform
+    end
+
+    local ok_m, batch, match_err = pcall(release.match_rules, ver_str, PHP_RULES, opts)
+    if not ok_m or type(batch) ~= "table" or (match_err ~= nil and match_err ~= "") then
+      return inconclusive("release_match_failed", { observed_release = canonical, backport_risk = backport_risk })
+    end
+
+    if type(batch.release) == "table" then
+      if type(batch.release.canonical) == "string" and batch.release.canonical ~= "" then
+        canonical = batch.release.canonical
+      end
+      if batch.release.prerelease ~= nil and batch.release.prerelease ~= "" then
+        return inconclusive("prerelease_ambiguous", { observed_release = canonical, backport_risk = backport_risk })
+      end
+    end
+
+    local rule_results = batch.results
+    if type(rule_results) ~= "table" then
+      return inconclusive("release_match_invalid_result", { observed_release = canonical, backport_risk = backport_risk })
+    end
+
+    if backport_risk or (type(batch.release) == "table" and batch.release.backport_risk == true) then
+      return inconclusive("backport_risk", { observed_release = canonical, backport_risk = true })
+    end
+
+    local findings = {}
+    local saw_unknown = false
+    local unknown_reason = nil
+    for _, r in ipairs(rule_results) do
+      if type(r) == "table" then
+        local cve = r.id
+        if r.in_range == true and (r.outcome == "matched" or r.reason == "prerequisites_unverified") then
+          local meta = RULE_META[cve]
+          if meta then
+            local match_outcome = (type(r.outcome) == "string" and r.outcome ~= "") and r.outcome or "unknown"
+            local match_reason = (type(r.reason) == "string" and r.reason ~= "") and r.reason or match_outcome
+            findings[#findings + 1] = {
+              id = "review-" .. string.lower(cve),
+              title = meta.title,
+              severity = "info",
+              evidence = string.format(
+                "HTTP response exposed PHP/%s within affected range for %s; extension, SAPI, platform, and vendor backport state remain unverified.",
+                canonical,
+                cve
+              ),
+              references = meta.references,
+              metadata = {
+                evidence_class = "affected_release",
+                review = true,
+                related_cve = cve,
+                advisory_id = cve,
+                product = "php",
+                observed_release = canonical,
+                match_outcome = match_outcome,
+                match_reason = match_reason,
+                exploitation_verified = false,
+                backport_risk = false,
+              },
+            }
+          end
+        elseif r.outcome == "unknown" then
+          saw_unknown = true
+          if not unknown_reason and type(r.reason) == "string" and r.reason ~= "" then
+            unknown_reason = r.reason
+          end
+        end
+      end
+    end
+
+    local summary = {
+      product = "php",
+      observed_release = canonical,
+      source_kind = parsed_hdr.source_kind,
+      evaluated_rules = #PHP_RULES,
+      matched_count = #findings,
+      backport_risk = false,
+    }
+    if #findings > 0 then
+      summary.outcome = "matched"
+    elseif saw_unknown then
+      summary.outcome = "inconclusive"
+      summary.reason = unknown_reason or "unknown"
+    else
+      summary.outcome = "not_matched"
+    end
+    return summary, findings
+  end
+
+  -- Returns a bounded summary for assessment.observations and the review findings.
+  local function review(resp)
+    if not available() then
+      return { outcome = "unavailable", reason = "release_helper_unavailable" }, {}
+    end
+    if resp.header_truncated("x-powered-by") or resp.header_truncated("server") then
+      return inconclusive("header_truncated")
+    end
+    local headers = {
+      ["x-powered-by"] = resp.header_values("x-powered-by"),
+      server = resp.header_values("server"),
+    }
+    local parsed_hdr = extract_php(headers)
+    if parsed_hdr.backport_risk then
+      if parsed_hdr.version then
+        return evaluate(parsed_hdr)
+      end
+      return inconclusive("backport_risk", { backport_risk = true })
+    end
+    if not parsed_hdr.version then
+      return {
+        outcome = (parsed_hdr.reason == "php_release_not_observed") and "not_matched" or "inconclusive",
+        reason = parsed_hdr.reason or "incomplete_release",
+        product = "php",
+        backport_risk = false,
+      }, {}
+    end
+    return evaluate(parsed_hdr)
+  end
+
+  return { available = available, review = review }
+end)()
+
+-- Adds the review to a lifecycle result without altering the lifecycle finding.
+local function with_affected_release_review(result, resp)
+  local summary, review_findings = PhpAffectedRelease.review(resp)
+  local observations = {}
+  if type(result.assessment.observations) == "table" then
+    for k, v in pairs(result.assessment.observations) do observations[k] = v end
+  end
+  observations.affected_release_review = summary
+  result.assessment.observations = observations
+  if #review_findings > 0 then
+    local merged = {}
+    for _, finding in ipairs(result.findings or {}) do merged[#merged + 1] = finding end
+    for _, finding in ipairs(review_findings) do merged[#merged + 1] = finding end
+    result.findings = merged
+  end
+  return result
+end
+
+
+local function lifecycle_assessment(resp)
   local values = resp.header_values("x-powered-by")
   local version = #values == 1 and not resp.header_truncated("x-powered-by")
     and values[1]:match("^PHP/([0-9.]+)$")
@@ -1800,13 +2996,39 @@ local function observe(ctx)
   }})
 end
 
+local function observe(ctx)
+  local resp = ctx.http_get_selected_origin(ctx.args.path)
+  if not resp.ok then
+    return assessment("unavailable", "The selected application resource yielded no HTTP response.")
+  end
+  if not resp.headers_complete or not resp.origin_scheme or resp.status < 200 or resp.status >= 300
+      or resp.has_header("via") or resp.has_header("age") then
+    return assessment("inconclusive", "A complete, direct successful response is required.")
+  end
+
+  if ctx.args.runtime_role == "nodejs-application" then
+    return assessment("inconclusive", "The selected response cannot establish a Node.js runtime release.")
+  end
+
+  local result = lifecycle_assessment(resp)
+  if ctx.args.review_affected_releases == true then
+    return with_affected_release_review(result, resp)
+  end
+  return result
+end
+
 local MODULE_SPEC = {
   id = "http-runtime-release",
   name = "HTTP runtime release declarations and lifecycle",
   transport = "tcp",
   identity = { services = { "http", "https", "ssl/http" } },
   capabilities = { "http.get" },
-  limits = { max_requests = 1, max_read_bytes = 1024, max_path_bytes = 1024 },
+  -- One request in every mode. The finding and output ceilings admit the largest
+  -- affected-release review (30 records) beside one lifecycle finding.
+  limits = {
+    max_requests = 1, max_read_bytes = 1024, max_path_bytes = 1024,
+    max_findings = 32, max_output_nodes = 512, max_output_bytes = 16384,
+  },
   validate_args = function(args)
     local path = args.path
     if type(path) ~= "string" or #path > 1024 or path:sub(1, 1) ~= "/"
@@ -1815,6 +3037,33 @@ local MODULE_SPEC = {
     end
     if args.runtime_role ~= "php-application" and args.runtime_role ~= "nodejs-application" then
       return false, "runtime_role must select an application runtime role"
+    end
+    local review = args.review_affected_releases
+    if review ~= nil and type(review) ~= "boolean" then
+      return false, "review_affected_releases must be a boolean"
+    end
+    if review == true and args.runtime_role ~= "php-application" then
+      return false, "review_affected_releases requires runtime_role php-application"
+    end
+    if (args.endpoint_ip == nil) ~= (args.endpoint_port == nil) then
+      return false, "endpoint_ip and endpoint_port must be supplied together"
+    end
+    if args.endpoint_ip ~= nil and (type(args.endpoint_ip) ~= "string" or args.endpoint_ip == ""
+        or math.type(args.endpoint_port) ~= "integer" or args.endpoint_port < 1 or args.endpoint_port > 65535) then
+      return false, "endpoint_ip and endpoint_port must name one TCP endpoint"
+    end
+    return true
+  end,
+  -- An optional endpoint binding skips every other endpoint, and a selected
+  -- review fails closed on a scanner without the shared release helper. Both
+  -- decisions are made before any request.
+  guard = function(target, args)
+    if args.endpoint_ip ~= nil and (target.ip ~= args.endpoint_ip or target.port ~= args.endpoint_port) then
+      return false, "endpoint_not_selected", "The profile binds this module to another endpoint; no request was sent."
+    end
+    if args.review_affected_releases == true and not PhpAffectedRelease.available() then
+      return false, "release_helper_unavailable",
+        "Affected-release review requires the shared release helper; no request was sent."
     end
     return true
   end,

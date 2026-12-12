@@ -1495,11 +1495,11 @@
     "http-runtime-release": {
       "id": "http-runtime-release",
       "path": "scribe/http-runtime-release.lua",
-      "sha256": "a02c8d9b91a4629e9dba29b21f12f95565a9f07997a4b1f06344a8c6766d0c7f",
+      "sha256": "993b9853454e32c00a545295c29cdd1d27514937ced7f3e9d779c498299c71f4",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP runtime release declarations and lifecycle",
-      "description": "Compares declared PHP releases with the upstream security calendar and treats Node.js runtime attribution as inconclusive.",
+      "description": "Compares declared PHP releases with the upstream security calendar and treats Node.js runtime attribution as inconclusive. Opt-in review_affected_releases matches the same response's exact upstream PHP release against 38 PHP advisories as zero-risk review records.",
       "severity": "medium",
       "capabilities": [
         "http.get"
@@ -1507,7 +1507,9 @@
       "enabled_by_default": false,
       "references": [
         "https://www.php.net/eol.php",
-        "https://www.php.net/supported-versions.php"
+        "https://www.php.net/supported-versions.php",
+        "https://www.php.net/ChangeLog-8.php",
+        "https://github.com/php/php-src/security/advisories"
       ],
       "target_hints": {
         "protocols": [
@@ -1529,6 +1531,17 @@
             "php-application",
             "nodejs-application"
           ]
+        },
+        "review_affected_releases": {
+          "type": "boolean"
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
         }
       }
     }
