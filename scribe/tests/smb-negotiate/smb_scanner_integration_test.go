@@ -21,8 +21,9 @@ func TestRegisteredSMBNegotiateModuleEndToEnd(t *testing.T) {
 	if !ok {
 		t.Fatal("smb-negotiate not registered in catalog manifest")
 	}
-	if !slices.Equal(mod.Capabilities, []string{CapSMBNegotiate}) {
-		t.Fatalf("capabilities = %v, want [%s]", mod.Capabilities, CapSMBNegotiate)
+	// smb.negotiate_v1 is used only by the opt-in check_smb1 check.
+	if !slices.Equal(mod.Capabilities, []string{CapSMBNegotiate, "smb.negotiate_v1"}) {
+		t.Fatalf("capabilities = %v, want [%s smb.negotiate_v1]", mod.Capabilities, CapSMBNegotiate)
 	}
 
 	runner, err := NewRunner(catalog, Options{})

@@ -553,6 +553,55 @@ def main() -> int:
         assert res["output"]["data"]["reason"]["code"] == "signing_and_encryption_policies_satisfied"
         passed += 1
 
+    # 19. Default profiles never request the SMBv1 capability: one SMB2 frame, budget 1, no smb1 condition.
+    with LoopbackServer(wire_21_off) as srv:
+        res = run_cli(args.scribe_cli, script, srv.port, args=both_policies)
+        assert srv.hits == 1 and srv.received[0][4:8] == SMB2_MAGIC
+        io_state = res["output"]["data"]["io"]
+        assert io_state["max_requests"] == 1 and io_state["requests_attempted"] == 1
+        obs = res["output"]["data"]["assessment"]["observations"]
+        assert "smb1" not in obs and "smb1" not in obs["conditions"]
+        assert "smb1_not_probed" in obs["dialect_limits"]
+        passed += 1
+
+    # 20. check_smb1=true on a runtime without smb.negotiate_v1 (this CLI registers only
+    #     smb.negotiate): the SMBv1 check stays unknown with no SMBv1 frame sent, and the
+    #     existing SMB2/3 findings are unchanged.
+    smb1_policy = {**both_policies, "check_smb1": True}
+    with LoopbackServer(wire_21_off) as srv:
+        res = run_cli(args.scribe_cli, script, srv.port, args=smb1_policy)
+        assert srv.hits == 1 and srv.received[0][4:8] == SMB2_MAGIC and srv.extra_bytes == 0
+        assert res["status"] == "completed" and res["verdict"] == "vulnerable"
+        assert sorted(f["id"] for f in res["output"]["findings"]) == ["signing-optional", "smb-encryption-unsupported"]
+        obs = res["output"]["data"]["assessment"]["observations"]
+        assert obs["conditions"] == {
+            "signing_optional": "matched",
+            "smb_encryption_unsupported": "matched",
+            "smb1": "unknown",
+        }
+        assert obs["smb1"]["code"] == "smb1_capability_unavailable" and obs["smb1"]["observation_complete"] is False
+        assert "smb1_not_probed" in obs["dialect_limits"]
+        io_state = res["output"]["data"]["io"]
+        assert io_state["max_requests"] == 2 and io_state["requests_attempted"] == 1
+        assert res["output"]["data"]["reason"]["code"] == "signing_and_encryption_policy_matched"
+        passed += 1
+
+    # 21. check_smb1 alone (no SMB2/3 policy) on that runtime -> unknown, reason names the SMBv1 gap.
+    with LoopbackServer(wire_311_opt) as srv:
+        res = run_cli(args.scribe_cli, script, srv.port, args={"check_smb1": True})
+        assert srv.hits == 1 and res["status"] == "completed" and res["verdict"] == "unknown"
+        assert not res["output"].get("findings")
+        assert res["output"]["data"]["reason"]["code"] == "smb1_capability_unavailable"
+        assert res["output"]["data"]["assessment"]["outcome"] == "inconclusive"
+        assert res["output"]["data"]["assessment"]["observations"]["smb2_reason"]["code"] == "missing_policy"
+        passed += 1
+
+    # 22. check_smb1 must be a boolean; a non-boolean is rejected before any request.
+    with LoopbackServer(wire_311_opt) as srv:
+        res_bad = run_cli(args.scribe_cli, script, srv.port, args={**policy, "check_smb1": "yes"}, allow_nonzero=True)
+        assert res_bad["status"] == "error" and "check_smb1 must be a boolean" in res_bad.get("error", "") and srv.hits == 0
+        passed += 1
+
     print(f"PASS: {passed} smb-negotiate CLI loopback checks passed.")
     return 0
 

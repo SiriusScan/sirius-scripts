@@ -575,20 +575,23 @@
     "smb-negotiate": {
       "id": "smb-negotiate",
       "path": "scribe/smb-negotiate.lua",
-      "sha256": "f7c43c4e891285aca8fea4e5dbbeb6c36778c2fcdcc2a779f9a6c412483a4426",
+      "sha256": "167f484210d70bdccabcbaed304cc48b21892ab3b46259979e138a843f5d8681",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "SMB2/3 Pre-Session Negotiate Observation",
-      "description": "Collects one ordinary pre-session SMB2/3 NEGOTIATE response on the explicitly selected plaintext TCP endpoint and independently evaluates signing requirement and encryption-capable dialect support under policy.",
+      "description": "Collects one ordinary pre-session SMB2/3 NEGOTIATE response on the explicitly selected plaintext TCP endpoint and independently evaluates signing requirement and encryption-capable dialect support under policy. With check_smb1=true it first sends one pre-session SMBv1 COM_NEGOTIATE (NT LM 0.12) and reports whether SMBv1 is accepted.",
       "severity": "medium",
       "capabilities": [
-        "smb.negotiate"
+        "smb.negotiate",
+        "smb.negotiate_v1"
       ],
       "enabled_by_default": false,
       "references": [
         "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing-overview",
         "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security",
-        "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/"
+        "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/",
+        "https://learn.microsoft.com/en-us/windows-server/storage/file-server/troubleshoot/detect-enable-and-disable-smbv1-v2-v3",
+        "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb/"
       ],
       "target_hints": {
         "protocols": [
@@ -634,6 +637,9 @@
           "type": "integer",
           "min": 1,
           "max": 65535
+        },
+        "check_smb1": {
+          "type": "boolean"
         }
       }
     }
