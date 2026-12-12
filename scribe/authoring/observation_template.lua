@@ -145,7 +145,7 @@ local HARD_LIMITS = {
   max_path_bytes = 1024,
   max_request_headers = 16,
   max_request_header_bytes = 2048,
-  max_read_bytes = 16384,
+  max_read_bytes = 262144,
   max_string_bytes = 512,
   max_list_items = 64,
   max_signals = 32,
@@ -901,7 +901,6 @@ local function build_http_view(response, limits)
     status = response.status,
     origin_scheme = origin.scheme == "http" and "http" or origin.scheme == "https" and "https" or nil,
     origin_class = origin.host_class == "dns" and "dns" or origin.host_class == "ip" and "ip" or nil,
-    observed_at = type(origin.observed_at) == "string" and origin.observed_at or nil,
     headers_complete = type(response.headers) == "table" and origin.headers_complete == true,
     observed_at = type(response.observed_at) == "string" and response.observed_at
       or (type(origin.observed_at) == "string" and origin.observed_at or nil),
