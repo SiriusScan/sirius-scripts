@@ -2,7 +2,7 @@
 
 Native Sirius modules live directly in this directory and are indexed in [manifest.json](manifest.json).
 
-All 12 published modules on `main` set `enabled_by_default: false`. The catalog follows an opt-in policy and verification architecture: modules run only when explicitly selected in a scan profile (`scribe:<id>`) and, for policy modules, configured with validated `policy_args`.
+All 13 published modules on `main` set `enabled_by_default: false`. The catalog follows an opt-in policy and verification architecture: modules run only when explicitly selected in a scan profile (`scribe:<id>`) and, for policy modules, configured with validated `policy_args`.
 
 ## Published modules
 
@@ -20,6 +20,7 @@ All 12 published modules on `main` set `enabled_by_default: false`. The catalog 
 | [mqtt-policy](mqtt-policy.lua) | `tcp.exchange` | Checks an MQTT endpoint for credentialless `CONNECT` acceptance when deployment policy requires client authentication. |
 | [rfb-security](rfb-security.lua) | `tcp.exchange` | Evaluates pre-auth RFB 3.7/3.8 security-type offers for `None` authentication and unencrypted security types on non-TLS transports. |
 | [service-exposure](service-exposure.lua) | `tcp.exchange`, `udp.exchange` | Checks cleartext TCP or UDP endpoints for legacy echo (RFC 862) and bounded QOTD (RFC 865) exposure under operator policy. |
+| [tls-negotiation](tls-negotiation.lua) | `tls.negotiation`, `tls.wire_probe` | Observes TLS/SSL negotiation on a selected TLS endpoint: the default `check=negotiation` makes one ordinary handshake under a minimum-version policy (TLS 1.0/1.1); opt-in `check=wire_posture` (or `all`) sends bounded ClientHello wire probes for SSL 2.0/3.0, POODLE/SWEET32 prerequisites, RC4, medium, NULL, anonymous and export suites, short DHE, compression, and a minimum TLS 1.2 policy. |
 
 Each policy module's fixtures and verification harness live under [tests/](tests/), and shared authoring conventions are documented in [authoring/README.md](authoring/README.md).
 
@@ -52,7 +53,7 @@ The [native port ledger](porting.csv) tracks all 251 NSE originals from the lega
 
 ## Community catalog verification
 
-From this checkout, run the catalog verification fixture against a Community `app-scanner` checkout with the Scribe scan phase. It verifies manifest SHA-256 digests against disk, asserts exact membership of the 12 published modules with `enabled_by_default: false`, confirms none of the 30 removed legacy inventory IDs remain, and checks saved-profile admission with a live Scribe runner:
+From this checkout, run the catalog verification fixture against a Community `app-scanner` checkout with the Scribe scan phase. It verifies manifest SHA-256 digests against disk, asserts exact membership of the 13 published modules with `enabled_by_default: false`, confirms none of the 30 removed legacy inventory IDs remain, and checks saved-profile admission with a live Scribe runner:
 
 ```sh
 python3 scribe/tests/community/verify_profile.py /path/to/app-scanner
