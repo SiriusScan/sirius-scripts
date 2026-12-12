@@ -1,0 +1,9 @@
+{
+  "certificate": {
+    "issuer_dn": "CN=Example Issuing CA,O=Example",
+    "leaf_sha256": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+    "not_before_unix": 1704067200,
+    "not_after_unix": 1735689600,
+    "observed_at_unix": 1735689601
+  }
+}
