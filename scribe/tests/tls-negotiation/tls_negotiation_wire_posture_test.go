@@ -534,6 +534,8 @@ func TestTLSNegotiationWirePostureSavedProfile(t *testing.T) {
 		wrongPort       bool
 		forged          string
 		spoofedPortFact bool
+		serviceName     string // nmap service name of the selected port; "" means "https" (TLS-flagged)
+		wantTargetTLS   *bool  // when set, assert data.dispatch.target_tls of every record
 		wantVIDs        []string
 		wantMeta        map[string]wantFindingMeta
 		wantRenegInData *bool
@@ -602,6 +604,75 @@ func TestTLSNegotiationWirePostureSavedProfile(t *testing.T) {
 			},
 			wantMinDials: 12,
 			wantMaxDials: 12,
+		},
+		{
+			// nmap reports an SSLv2-only listener it cannot tunnel as a bare "ssl"
+			// service, so the Community port fact has TLS=false. The wire posture
+			// probes still run on the explicitly selected endpoint, as tls-wire-posture did.
+			name: "rank 15 SSL 2.0 only listener inventoried as bare ssl (target.tls=false)",
+			mock: &mockTLSWireServer{
+				acceptSSL2:      true,
+				ssl2OnlyDropTLS: true,
+				ssl2Cipher:      [3]byte{0x01, 0x00, 0x80}, // SSL2_CK_RC4_128_WITH_MD5
+			},
+			check:         "wire_posture",
+			serviceName:   "ssl",
+			wantTargetTLS: boolPtr(false),
+			wantVIDs:      []string{"SCRIBE-TLS-NEGOTIATION-SSL2", "SCRIBE-TLS-NEGOTIATION-RC4"},
+			wantMeta: map[string]wantFindingMeta{
+				"SCRIBE-TLS-NEGOTIATION-SSL2": {severity: "high"},
+				"SCRIBE-TLS-NEGOTIATION-RC4":  {severity: "medium"},
+			},
+			wantMinDials: 12,
+			wantMaxDials: 12,
+		},
+		{
+			// check=all keeps the negotiation check's target.tls requirement: the
+			// wire phase emits its VIDs, the handshake is skipped (12 dials, not 13).
+			name: "check=all on bare ssl SSL 2.0 only listener skips the handshake",
+			mock: &mockTLSWireServer{
+				acceptSSL2:      true,
+				ssl2OnlyDropTLS: true,
+				ssl2Cipher:      [3]byte{0x01, 0x00, 0x80},
+			},
+			check:         "all",
+			minTLS:        "tls1.2",
+			policyID:      "corp-tls12",
+			vantageClass:  "internal",
+			serviceName:   "ssl",
+			wantTargetTLS: boolPtr(false),
+			wantVIDs:      []string{"SCRIBE-TLS-NEGOTIATION-SSL2", "SCRIBE-TLS-NEGOTIATION-RC4"},
+			wantMeta: map[string]wantFindingMeta{
+				"SCRIBE-TLS-NEGOTIATION-SSL2": {severity: "high"},
+				"SCRIBE-TLS-NEGOTIATION-RC4":  {severity: "medium"},
+			},
+			wantMinDials: 12,
+			wantMaxDials: 12,
+		},
+		{
+			name: "default check on bare ssl endpoint stays ineligible with zero dials",
+			mock: &mockTLSWireServer{
+				acceptSSL2:      true,
+				ssl2OnlyDropTLS: true,
+				ssl2Cipher:      [3]byte{0x01, 0x00, 0x80},
+			},
+			minTLS:       "tls1.2",
+			policyID:     "corp-tls12",
+			vantageClass: "internal",
+			serviceName:  "ssl",
+		},
+		{
+			name: "explicit check=negotiation on bare ssl endpoint stays ineligible with zero dials",
+			mock: &mockTLSWireServer{
+				acceptSSL2:      true,
+				ssl2OnlyDropTLS: true,
+				ssl2Cipher:      [3]byte{0x01, 0x00, 0x80},
+			},
+			check:        "negotiation",
+			minTLS:       "tls1.2",
+			policyID:     "corp-tls12",
+			vantageClass: "internal",
+			serviceName:  "ssl",
 		},
 		{
 			name: "rank 16 CVE-2014-3566 POODLE prerequisite (SSL 3.0 + CBC)",
@@ -1022,7 +1093,11 @@ func TestTLSNegotiationWirePostureSavedProfile(t *testing.T) {
 			manager.scribeSelection = plan.scribeSelection
 			manager.scribePolicyArgs = plan.scribePolicyArgs
 
-			targetPort := sirius.Port{Number: port, Protocol: "tcp", State: "open", ServiceName: "https"}
+			serviceName := tc.serviceName
+			if serviceName == "" {
+				serviceName = "https"
+			}
+			targetPort := sirius.Port{Number: port, Protocol: "tcp", State: "open", ServiceName: serviceName}
 			if tc.spoofedPortFact {
 				targetPort.ServiceProduct = "OpenSSL 0.9.8 SSLv2 SSLv3 RC4 EXPORT NULL"
 				targetPort.ServiceVersion = "0.9.8a"
@@ -1103,6 +1178,19 @@ func TestTLSNegotiationWirePostureSavedProfile(t *testing.T) {
 					t.Errorf("%s finding_metadata = %#v", v.VID, fm)
 				}
 				observations := tlsNegWireObservations(v.Metadata["data"])
+				if tc.wantTargetTLS != nil {
+					envelope, _ := v.Metadata["data"].(map[string]any)
+					dispatch, _ := envelope["dispatch"].(map[string]any)
+					if got, ok := dispatch["target_tls"].(bool); !ok || got != *tc.wantTargetTLS {
+						t.Errorf("%s dispatch.target_tls = %#v, want %v", v.VID, dispatch["target_tls"], *tc.wantTargetTLS)
+					}
+					if tc.check == "all" && !*tc.wantTargetTLS {
+						reason, _ := envelope["reason"].(map[string]any)
+						if observations["negotiation_skipped"] != true || reason["code"] != "assessed" {
+							t.Errorf("%s check=all negotiation phase: observations=%#v reason=%#v", v.VID, observations, reason)
+						}
+					}
+				}
 				if tc.check == "all" {
 					observations, _ = observations["wire_posture"].(map[string]any)
 				}
@@ -1179,6 +1267,102 @@ func tlsNegWireEngine(t *testing.T, module scribe.Module, fns map[string]sdk.Fun
 		t.Fatalf("expected 1 result, got %d", len(results))
 	}
 	return results[0]
+}
+
+// TestTLSNegotiationWirePostureEligibility checks the dispatch gates that run
+// before any dial. It makes no capability call, so it runs on every runtime.
+func TestTLSNegotiationWirePostureEligibility(t *testing.T) {
+	_, module := tlsNegWireCatalog(t)
+	httpClient, err := scribe.NewHTTPClient(scribe.HTTPOptions{Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer httpClient.Close()
+	fns := scribe.Functions(httpClient)
+
+	var dials atomic.Int32
+	port, closeServer := startTLSWireLoopback(t, func(conn net.Conn, _ <-chan struct{}) {
+		dials.Add(1)
+	})
+	defer closeServer()
+	bareSSL := sdk.Target{Host: "127.0.0.1", IP: "127.0.0.1", Port: uint16(port), Protocol: "tcp", State: "open", Service: "ssl"}
+	tlsTarget := bareSSL
+	tlsTarget.TLS = true
+	policy := map[string]any{"policy_id": "p1", "vantage_class": "internal", "min_tls_version": "tls1.2"}
+	with := func(base map[string]any, kv ...any) map[string]any {
+		out := map[string]any{}
+		for k, v := range base {
+			out[k] = v
+		}
+		for i := 0; i+1 < len(kv); i += 2 {
+			out[kv[i].(string)] = kv[i+1]
+		}
+		return out
+	}
+	// Not TLS-flagged and no explicit endpoint: the wire checks never sweep.
+	for _, check := range []string{"wire_posture", "all"} {
+		res := tlsNegWireEngine(t, module, fns, bareSSL, with(policy, "check", check))
+		if res.Status != sdk.Skipped || dials.Load() != 0 {
+			t.Fatalf("check=%s without endpoint on non-TLS target: status=%s dials=%d", check, res.Status, dials.Load())
+		}
+		res = tlsNegWireEngine(t, module, fns, bareSSL, with(policy, "check", check, "endpoint_ip", "127.0.0.1", "endpoint_port", int64(port+1)))
+		if res.Status != sdk.Skipped || dials.Load() != 0 {
+			t.Fatalf("check=%s on another port: status=%s dials=%d", check, res.Status, dials.Load())
+		}
+	}
+	// The negotiation check keeps requiring target.tls, with or without `check`.
+	for _, args := range []map[string]any{with(with(policy), "endpoint_ip", "127.0.0.1", "endpoint_port", int64(port)), with(with(policy, "check", "negotiation"), "endpoint_ip", "127.0.0.1", "endpoint_port", int64(port))} {
+		res := tlsNegWireEngine(t, module, fns, bareSSL, args)
+		if res.Status != sdk.Skipped || dials.Load() != 0 {
+			t.Fatalf("negotiation on non-TLS target: status=%s dials=%d", res.Status, dials.Load())
+		}
+	}
+
+	// require_tls12_min only applies to the wire checks, and only with the
+	// internal/external/loopback vantage classes tls-wire-posture accepted.
+	for _, tc := range []struct {
+		args map[string]any
+		want string
+	}{
+		{with(with(policy, "require_tls12_min", true), "endpoint_ip", "127.0.0.1", "endpoint_port", int64(port)), "require_tls12_min requires check"},
+		{with(with(policy, "check", "negotiation", "require_tls12_min", true), "endpoint_ip", "127.0.0.1", "endpoint_port", int64(port)), "require_tls12_min requires check"},
+		{with(with(policy, "check", "wire_posture", "require_tls12_min", true, "vantage_class", "scanner"), "endpoint_ip", "127.0.0.1", "endpoint_port", int64(port)), "require_tls12_min requires vantage_class"},
+		{with(with(policy, "check", "all", "require_tls12_min", true, "vantage_class", "scanner"), "endpoint_ip", "127.0.0.1", "endpoint_port", int64(port)), "require_tls12_min requires vantage_class"},
+	} {
+		res := tlsNegWireEngine(t, module, fns, tlsTarget, tc.args)
+		if res.Status != sdk.Failed || !strings.Contains(res.Error, tc.want) || dials.Load() != 0 {
+			t.Fatalf("args %v: status=%s error=%q dials=%d, want Failed with %q", tc.args, res.Status, res.Error, dials.Load(), tc.want)
+		}
+	}
+	// require_tls12_min=false stays harmless on the default check; vantage
+	// "scanner" stays valid for the negotiation check.
+	res := tlsNegWireEngine(t, module, fns, bareSSL, with(with(policy, "require_tls12_min", false, "vantage_class", "scanner"), "endpoint_ip", "127.0.0.1", "endpoint_port", int64(port)))
+	if res.Status != sdk.Skipped || dials.Load() != 0 {
+		t.Fatalf("require_tls12_min=false default check: status=%s error=%q", res.Status, res.Error)
+	}
+
+	// Without script args the module keeps the pre-fold one-request budget in
+	// its envelope (missing endpoint selection, zero dials).
+	rt, err := lua54.NewNative(lua54.Options{Functions: fns})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := rt.Execute(context.Background(), sdk.Task{
+		Target: tlsTarget,
+		Script: sdk.Script{ID: module.ID, Dialect: sdk.Sirius, Source: module.Source},
+	})
+	if err != nil {
+		t.Fatalf("nil args: %v", err)
+	}
+	data, _ := out.Data.(map[string]any)
+	io, _ := data["io"].(map[string]any)
+	reason, _ := data["reason"].(map[string]any)
+	if out.Verdict != sdk.Unknown || io["max_requests"] != int64(1) || reason["code"] != "missing_endpoint_selection" || dials.Load() != 0 {
+		t.Fatalf("nil args: verdict=%s io=%#v reason=%#v dials=%d", out.Verdict, io, reason, dials.Load())
+	}
+	if _, present := data["dispatch"].(map[string]any)["check"]; present {
+		t.Fatalf("nil args must keep the default dispatch envelope: %#v", data["dispatch"])
+	}
 }
 
 // TestTLSNegotiationWirePostureEnvelope checks the verdicts and request budgets
@@ -1349,38 +1533,42 @@ func TestTLSNegotiationWirePostureFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runner.Close()
-	facts := scribe.HostFacts{
-		IP:    "127.0.0.1",
-		Ports: []scribe.PortFact{{Port: port, Protocol: "tcp", State: "open", Service: "https", TLS: true}},
-	}
-	for _, check := range []string{"wire_posture", "all"} {
-		rawArgs := map[string]json.RawMessage{
-			"check":           json.RawMessage(fmt.Sprintf("%q", check)),
-			"policy_id":       json.RawMessage(`"p1"`),
-			"vantage_class":   json.RawMessage(`"loopback"`),
-			"min_tls_version": json.RawMessage(`"tls1.2"`),
-			"endpoint_ip":     json.RawMessage(`"127.0.0.1"`),
-			"endpoint_port":   json.RawMessage(fmt.Sprintf("%d", port)),
-		}
-		records, summary, err := runner.RunForHost(ctx, facts, scribe.Selection{
-			IDs:        []string{"tls-negotiation"},
-			PolicyArgs: scribe.ProfilePolicyArgs{"tls-negotiation": rawArgs},
-		})
-		if err != nil {
-			t.Fatalf("check=%s RunForHost error: %v", check, err)
-		}
-		if !slices.Contains(summary.Unsupported, "tls-negotiation") {
-			t.Fatalf("check=%s: expected tls-negotiation in summary.Unsupported, got %+v", check, summary)
-		}
-		if len(records) != 0 || summary.Completed != 0 || summary.Failed != 1 {
-			t.Fatalf("check=%s fail-closed run: records=%d summary=%+v", check, len(records), summary)
-		}
-		if dialCount.Load() != 0 {
-			t.Fatalf("check=%s fail-closed run dialed target %d times, want 0", check, dialCount.Load())
-		}
-		for _, failure := range summary.Failures {
-			if !strings.Contains(failure, `capability "tls.wire_probe" denied`) {
-				t.Fatalf("check=%s unexpected non-capability failure: %s", check, failure)
+	// The wire checks also run on a selected endpoint inventoried as a bare
+	// "ssl" service (TLS=false); they must fail closed there in the same way.
+	for _, fact := range []scribe.PortFact{
+		{Port: port, Protocol: "tcp", State: "open", Service: "https", TLS: true},
+		{Port: port, Protocol: "tcp", State: "open", Service: "ssl", TLS: false},
+	} {
+		facts := scribe.HostFacts{IP: "127.0.0.1", Ports: []scribe.PortFact{fact}}
+		for _, check := range []string{"wire_posture", "all"} {
+			rawArgs := map[string]json.RawMessage{
+				"check":           json.RawMessage(fmt.Sprintf("%q", check)),
+				"policy_id":       json.RawMessage(`"p1"`),
+				"vantage_class":   json.RawMessage(`"loopback"`),
+				"min_tls_version": json.RawMessage(`"tls1.2"`),
+				"endpoint_ip":     json.RawMessage(`"127.0.0.1"`),
+				"endpoint_port":   json.RawMessage(fmt.Sprintf("%d", port)),
+			}
+			records, summary, err := runner.RunForHost(ctx, facts, scribe.Selection{
+				IDs:        []string{"tls-negotiation"},
+				PolicyArgs: scribe.ProfilePolicyArgs{"tls-negotiation": rawArgs},
+			})
+			if err != nil {
+				t.Fatalf("check=%s RunForHost error: %v", check, err)
+			}
+			if !slices.Contains(summary.Unsupported, "tls-negotiation") {
+				t.Fatalf("check=%s: expected tls-negotiation in summary.Unsupported, got %+v", check, summary)
+			}
+			if len(records) != 0 || summary.Completed != 0 || summary.Failed != 1 {
+				t.Fatalf("check=%s fail-closed run: records=%d summary=%+v", check, len(records), summary)
+			}
+			if dialCount.Load() != 0 {
+				t.Fatalf("check=%s fail-closed run dialed target %d times, want 0", check, dialCount.Load())
+			}
+			for _, failure := range summary.Failures {
+				if !strings.Contains(failure, `capability "tls.wire_probe" denied`) {
+					t.Fatalf("check=%s tls=%v unexpected non-capability failure: %s", check, fact.TLS, failure)
+				}
 			}
 		}
 	}

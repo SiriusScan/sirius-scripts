@@ -125,13 +125,14 @@ def run_scanner_overlays(catalog_root: Path, tests_dir: Path, scanner: Path, fai
                 str(tests_dir / "tls_negotiation_wire_posture_test.go"),
         }}))
         if fail_closed:
-            tests = ["TestTLSNegotiationWirePostureFailClosed"]
+            tests = ["TestTLSNegotiationWirePostureFailClosed", "TestTLSNegotiationWirePostureEligibility"]
             if has_negotiation:
                 tests.append("TestTLSNegotiationCommunityProfileAdmissionEndToEnd")
         else:
             tests = [
                 "TestTLSNegotiationCommunityProfileAdmissionEndToEnd",
                 "TestTLSNegotiationWirePostureSavedProfile",
+                "TestTLSNegotiationWirePostureEligibility",
                 "TestTLSNegotiationWirePostureEnvelope",
                 "TestTLSNegotiationAllChecksRealTLS10",
             ]

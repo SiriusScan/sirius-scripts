@@ -1,8 +1,11 @@
 -- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
 -- Native Sirius Scribe module for TLS/SSL protocol negotiation observation.
 --
--- Runs ONLY on an explicitly selected TLS TCP endpoint (target.tls == true matching
--- endpoint_ip and endpoint_port). The `check` policy argument selects what runs:
+-- Runs ONLY on an explicitly selected TCP endpoint matching endpoint_ip and
+-- endpoint_port. The negotiation check additionally requires target.tls == true; the
+-- wire posture probes do not, so an SSLv2/SSLv3-only listener that inventory reports
+-- as a bare "ssl" service (target.tls == false) is still probed when it is the
+-- explicitly selected endpoint. The `check` policy argument selects what runs:
 --
 -- check = "negotiation" (default; the behaviour of every profile saved before
 -- `check` existed):
@@ -31,7 +34,8 @@
 --   telemetry only and never emitted as a finding.
 --
 -- check = "all" (opt-in): the wire posture check followed by the negotiation check,
--- under the negotiation policy requirements, at most 14 requests.
+-- under the negotiation policy requirements, at most 14 requests. The negotiation
+-- phase runs only when target.tls == true (exactly as check = "negotiation").
 --
 -- A runtime without tls.wire_probe still runs check = "negotiation" unchanged;
 -- "wire_posture" and "all" fail closed there before any dial (verdict unknown). Target facts,
@@ -62,6 +66,14 @@ local VALID_VANTAGE_CLASSES = {
   external = true,
   internal = true,
   scanner = true,
+  loopback = true,
+}
+
+-- Vantage classes accepted for the minimum TLS 1.2 support policy
+-- (SCRIBE-TLS-NEGOTIATION-NO-TLS12PLUS), as in the former tls-wire-posture module.
+local TLS12_MIN_VANTAGE_CLASSES = {
+  external = true,
+  internal = true,
   loopback = true,
 }
 
@@ -241,6 +253,14 @@ local function validate_args(args)
   if args.require_tls12_min ~= nil and type(args.require_tls12_min) ~= "boolean" then
     error("require_tls12_min must be a boolean")
   end
+  if args.require_tls12_min == true then
+    if check == DEFAULT_CHECK then
+      error("require_tls12_min requires check 'wire_posture' or 'all'")
+    end
+    if args.vantage_class ~= nil and not TLS12_MIN_VANTAGE_CLASSES[args.vantage_class] then
+      error("require_tls12_min requires vantage_class 'external', 'internal', or 'loopback'")
+    end
+  end
   return {
     check = check,
     max_requests = MAX_REQUESTS_BY_CHECK[check],
@@ -263,6 +283,10 @@ local function effective_endpoint_ip(target)
     return trim(target.host)
   end
   return ""
+end
+
+local function selected_check(cfg)
+  return cfg.check or DEFAULT_CHECK
 end
 
 local function evaluate_eligibility(target, cfg)
@@ -288,7 +312,14 @@ local function evaluate_eligibility(target, cfg)
     return false, state_action
   end
   if target.tls ~= true then
-    return false, "tls_required"
+    -- The negotiation check only dials endpoints inventory flags as TLS. The wire
+    -- posture probes (check = "wire_posture" / "all") also run on an explicitly
+    -- selected endpoint that is not TLS-flagged, e.g. an SSLv2/SSLv3-only listener
+    -- that nmap reports as a bare "ssl" service, but never without an explicit
+    -- endpoint_ip and endpoint_port (no sweep of non-TLS ports).
+    if selected_check(cfg) == DEFAULT_CHECK or cfg.endpoint_ip == nil or cfg.endpoint_port == nil then
+      return false, "tls_required"
+    end
   end
   if cfg.mode == "identity-filtered" then
     local service = type(target.service) == "string" and trim(target.service):lower() or ""
@@ -348,14 +379,17 @@ local function build_envelope(target, cfg, io_state, observed_identity, assessme
         requests_attempted = io_state.requests_attempted,
         requests_succeeded = io_state.requests_succeeded,
         requests_failed = io_state.requests_failed,
-        max_requests = cfg.max_requests,
+        max_requests = cfg.max_requests or MAX_REQUESTS_BY_CHECK[DEFAULT_CHECK],
       },
     },
     findings = findings or {},
   }
   -- The default check keeps the envelope of profiles saved before `check` existed.
-  if cfg.check ~= DEFAULT_CHECK then
+  if selected_check(cfg) ~= DEFAULT_CHECK then
     out.data.dispatch.check = cfg.check
+    -- Wire posture probes require an explicit endpoint, not a TLS-flagged target.
+    out.data.dispatch.tls_policy = "explicit_endpoint"
+    out.data.dispatch.target_tls = target.tls == true
   end
   return out
 end
@@ -1090,7 +1124,8 @@ local function assess_wire_posture(cfg, io_state, none_identity)
     end
   end
 
-  local check_tls12_min = cfg.require_tls12_min and cfg.policy_id ~= nil and cfg.vantage_class ~= nil
+  local check_tls12_min = cfg.require_tls12_min and cfg.policy_id ~= nil
+    and TLS12_MIN_VANTAGE_CLASSES[cfg.vantage_class] == true
   local policy_scope_missing = cfg.require_tls12_min and not check_tls12_min
   if check_tls12_min then
     local _, _, unavail = run_profile("tls_legacy")
@@ -1220,10 +1255,38 @@ local function assess_wire_posture(cfg, io_state, none_identity)
   )
 end
 
+-- Negotiation phase of check = "all" on a target inventory does not flag as TLS:
+-- skipped before any dial, exactly as check = "negotiation" is ineligible there.
+local function skipped_negotiation(cfg, none_identity)
+  return assessment_parts(
+    none_identity,
+    {
+      verdict = "unknown",
+      outcome = "unavailable",
+      confidence = "none",
+      summary = "Negotiation check skipped: the selected endpoint is not flagged as TLS by inventory.",
+      observations = {
+        observation_complete = false,
+        negotiation_skipped = true,
+        policy_id = cfg.policy_id,
+        vantage_class = cfg.vantage_class,
+        min_tls_version = cfg.min_tls_version,
+      },
+    },
+    {
+      status = "unknown",
+      code = "tls_required",
+      detail = "The negotiation check runs only on endpoints flagged as TLS; wire posture results are under observations.wire_posture.",
+    },
+    {}
+  )
+end
+
 -- Runs the wire posture check then the negotiation check (check = "all"). Both
 -- share the negotiation policy precondition, checked before any dial. Wire probes
 -- run first so a runtime without tls.wire_probe stops the check before any dial.
-local function assess_all(cfg, io_state, none_identity)
+-- The negotiation phase keeps the negotiation check's target.tls requirement.
+local function assess_all(cfg, io_state, none_identity, target)
   if cfg.policy_id == nil or cfg.vantage_class == nil or cfg.min_tls_version == nil then
     return assess_negotiation(cfg, io_state, none_identity)
   end
@@ -1232,7 +1295,12 @@ local function assess_all(cfg, io_state, none_identity)
     -- check = "all" needs both capabilities; stop before the negotiation dial.
     return wire_identity, wire_assessment, wire_reason, wire_findings_list
   end
-  local neg_identity, neg_assessment, neg_reason, neg_findings = assess_negotiation(cfg, io_state, none_identity)
+  local neg_identity, neg_assessment, neg_reason, neg_findings
+  if target.tls == true then
+    neg_identity, neg_assessment, neg_reason, neg_findings = assess_negotiation(cfg, io_state, none_identity)
+  else
+    neg_identity, neg_assessment, neg_reason, neg_findings = skipped_negotiation(cfg, none_identity)
+  end
 
   local findings = {}
   for _, f in ipairs(neg_findings) do
@@ -1364,6 +1432,6 @@ return {
       )
     end
 
-    return build_envelope(target, cfg, io_state, ASSESSORS[cfg.check](cfg, io_state, none_identity))
+    return build_envelope(target, cfg, io_state, ASSESSORS[selected_check(cfg)](cfg, io_state, none_identity, target))
   end,
 }
