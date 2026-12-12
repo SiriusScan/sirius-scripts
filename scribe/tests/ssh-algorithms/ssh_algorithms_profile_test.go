@@ -635,6 +635,55 @@ func TestSSHAlgorithmsProductionModuleLoopback(t *testing.T) {
 		}
 	})
 
+	t.Run("many-long-weak-algorithms-keep-evidence-bounded-and-preserve-direction", func(t *testing.T) {
+		var manyCBC, manyMAC []string
+		for i := 0; i < 16; i++ {
+			manyCBC = append(manyCBC, "vendor-long-cipher-suite-"+strconv.Itoa(100+i)+"-cbc@example.invalid")
+			manyMAC = append(manyMAC, "hmac-md5-vendor-extension-"+strconv.Itoa(100+i)+"@example.invalid")
+		}
+		kexPayload := wireKexInit(
+			[]string{"curve25519-sha256"},
+			[]string{"ssh-ed25519"},
+			manyCBC,
+			manyCBC,
+			manyMAC,
+			manyMAC,
+		)
+		port, _ := startLoopbackRaw(t, func(c net.Conn) {
+			_, _ = c.Write([]byte("SSH-2.0-VerboseOffer_1.0\r\n"))
+			_, _ = wireReadLine(c)
+			_, _ = c.Write(wirePacket(kexPayload))
+			_, _ = wireReadPacket(c)
+		})
+
+		records, _ := runPort(port, "ssh", "", "")
+		byVID := indexByVID(records)
+		for _, vid := range []string{"SCRIBE-SSH-ALGORITHMS-CBC", "SCRIBE-SSH-ALGORITHMS-WEAK-MAC"} {
+			rec, ok := byVID[vid]
+			if !ok {
+				t.Fatalf("missing expected VID %s in %#v", vid, byVID)
+			}
+			ev, _ := rec.Metadata["evidence"].(string)
+			if ev == "" {
+				t.Fatalf("%s missing evidence", vid)
+			}
+			if len(ev) > 512 {
+				t.Fatalf("%s evidence length = %d, want <= 512: %q", vid, len(ev), ev)
+			}
+			if !strings.Contains(ev, "+10 more") {
+				t.Fatalf("%s evidence missing overflow count '+10 more': %q", vid, ev)
+			}
+			if !strings.HasSuffix(ev, ") in direction both.") {
+				t.Fatalf("%s evidence dropped trailing direction clause: %q", vid, ev)
+			}
+			fmeta := findingMeta(t, rec)
+			offer, ok := fmeta["server_offer"].([]any)
+			if !ok || len(offer) != 16 {
+				t.Fatalf("%s finding_metadata.server_offer len = %d, want 16", vid, len(offer))
+			}
+		}
+	})
+
 	// Optional standalone scribe-cli verification for CLI args, caller-supplied
 	// evidence rejection, dispatch modes, and custom policy thresholds.
 	if cli := os.Getenv("SSH_ALGORITHMS_SCRIBE_CLI"); cli != "" {
