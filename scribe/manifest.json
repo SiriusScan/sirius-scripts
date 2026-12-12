@@ -1388,6 +1388,131 @@
           6379
         ]
       }
+    },
+    "dns-policy": {
+      "id": "dns-policy",
+      "path": "scribe/dns-policy.lua",
+      "sha256": "68a0950374fa2705fb97a936721fa5aac443edb577a10f27ba0fb88bd7f12479",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "DNS Policy",
+      "description": "Evaluates operator-scoped DNS policy conditions against the selected plaintext UDP/TCP DNS endpoint. By default (no check argument) it evaluates trust-anchored authoritative DNSSEC signature validity windows for a designated signed RRset. The check argument opts in to one of: open recursion (dns.recursion_probe), CHAOS version.bind release disclosure (dns.chaos_txt), unauthenticated zone transfer (dns.axfr_summary, counts only), parent DS to child DNSKEY mismatch (dns.ds_check), or RFC 8976 ZONEMD verification failure (dns.zonemd_verify).",
+      "capabilities": [
+        "dns.dnssec_rrset",
+        "dns.recursion_probe",
+        "dns.chaos_txt",
+        "dns.axfr_summary",
+        "dns.ds_check",
+        "dns.zonemd_verify"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc4035.html",
+        "https://www.rfc-editor.org/rfc/rfc5358.html",
+        "https://www.rfc-editor.org/rfc/rfc4892.html",
+        "https://www.rfc-editor.org/rfc/rfc5936.html",
+        "https://www.rfc-editor.org/rfc/rfc8976.html"
+      ],
+      "policy_args": {
+        "zone_name": {
+          "type": "dns-name"
+        },
+        "rrset_name": {
+          "type": "dns-name"
+        },
+        "rrtype": {
+          "type": "enum",
+          "values": [
+            "SOA",
+            "NS",
+            "A",
+            "AAAA",
+            "MX",
+            "TXT",
+            "DNSKEY",
+            "CAA"
+          ]
+        },
+        "trust_anchor_ds": {
+          "type": "dnssec-ds"
+        },
+        "trust_anchor_ds_alt": {
+          "type": "dnssec-ds"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "clock_uncertainty_seconds": {
+          "type": "integer",
+          "min": 0,
+          "max": 86400
+        },
+        "clock_reliable": {
+          "type": "boolean"
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "dnssec_expired",
+            "open_recursion",
+            "dns_version",
+            "open_recursion_and_dns_version",
+            "transfer",
+            "dnssec_ds_mismatch",
+            "zonemd_failure"
+          ]
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "endpoint_protocol": {
+          "type": "enum",
+          "values": [
+            "udp",
+            "tcp"
+          ]
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "probe_domain": {
+          "type": "dns-name"
+        },
+        "probe_qtype": {
+          "type": "enum",
+          "values": [
+            "A",
+            "AAAA",
+            "TXT",
+            "NS"
+          ]
+        },
+        "disallow_axfr": {
+          "type": "boolean"
+        },
+        "ds_validated": {
+          "type": "boolean"
+        },
+        "zonemd_authenticated": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "udp",
+          "tcp"
+        ]
+      }
     }
   }
 }
