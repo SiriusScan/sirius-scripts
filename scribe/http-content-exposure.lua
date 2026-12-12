@@ -1,5 +1,5 @@
 -- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
--- scribe: {"match":{"protocols":["tcp"]}}
+-- scribe: {"protocols":["tcp"]}
 
 local allowed_args = {
   endpoint_ip = true,
@@ -192,12 +192,12 @@ end
 local function eval_autoindex(resp)
   local mt = media_type(resp.headers)
   if not is_html_media(mt) then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
   local body = resp.body
   local lower = body:lower()
   if has_password_input(lower) then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local signals = {}
@@ -229,7 +229,7 @@ local function eval_autoindex(resp)
   local entry_count = count_relative_links(body, lower)
   local matched = (#signals >= 2) and (entry_count >= 1 or (has_title and has_heading and has_parent))
   if not matched then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local metadata = {
@@ -241,6 +241,7 @@ local function eval_autoindex(resp)
     observation_complete = true,
   }
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "autoindex",
       title = "HTTP directory index exposed to anonymous request",
@@ -262,7 +263,7 @@ local function eval_apache_status(resp)
 
   -- Explicitly reject nginx stub_status.
   if find_plain(lower, "active connections:", 1) and find_plain(lower, "server accepts handled requests", 1) then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local signals = {}
@@ -278,16 +279,16 @@ local function eval_apache_status(resp)
     local has_workers = find_plain(lower, "busyworkers:", 1) ~= nil or find_plain(lower, "idleworkers:", 1) ~= nil
     local has_board = find_plain(lower, "scoreboard:", 1) ~= nil
     if not (has_total and has_workers and has_board) then
-      return { data = { outcome = "not_matched" } }
+      return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
     end
   elseif is_html_media(mt) then
     if has_password_input(lower) then
-      return { data = { outcome = "not_matched" } }
+      return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
     end
     local has_identity = tag_contains(lower, "<title", "apache server status for")
       or tag_contains(lower, "<h1", "apache server status for")
     if not has_identity then
-      return { data = { outcome = "not_matched" } }
+      return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
     end
     if find_plain(lower, "server version:", 1) then signals[#signals + 1] = "server_version" end
     if find_plain(lower, "server uptime:", 1) then signals[#signals + 1] = "server_uptime" end
@@ -299,10 +300,10 @@ local function eval_apache_status(resp)
       signals[#signals + 1] = "scoreboard"
     end
     if #signals < 2 then
-      return { data = { outcome = "not_matched" } }
+      return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
     end
   else
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local metadata = {
@@ -314,6 +315,7 @@ local function eval_apache_status(resp)
     observation_complete = true,
   }
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "apache-status",
       title = "Apache HTTP Server mod_status page exposed",
@@ -342,11 +344,11 @@ local PHPINFO_SECTIONS = {
 local function eval_phpinfo(resp)
   local mt = media_type(resp.headers)
   if not is_html_media(mt) then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
   local lower = resp.body:lower()
   if has_password_input(lower) then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local has_identity = tag_contains(lower, "<title", "phpinfo()")
@@ -357,7 +359,7 @@ local function eval_phpinfo(resp)
     or find_plain(lower, "<tr class='h'>", 1) ~= nil
     or find_plain(lower, "zend engine", 1) ~= nil
   if not has_identity or not has_structure then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local signals = {}
@@ -367,7 +369,7 @@ local function eval_phpinfo(resp)
     end
   end
   if #signals < 3 then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local metadata = {
@@ -379,6 +381,7 @@ local function eval_phpinfo(resp)
     observation_complete = true,
   }
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "phpinfo",
       title = "PHP diagnostic phpinfo page exposed",
@@ -426,20 +429,20 @@ local function eval_nginx_status(resp, args)
 
   local mt = media_type(resp.headers)
   if mt == "text/html" or mt == "application/xhtml+xml" then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
   local body = resp.body
   if #body > 4096 then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
   local lower = body:lower()
   if find_plain(lower, "<html", 1) or find_plain(lower, "<!doctype", 1) then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local lines = split_nonempty_lines(body)
   if #lines ~= 4 then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local active_s = lines[1]:match("^Active connections:%s*(%d+)%s*$")
@@ -456,10 +459,10 @@ local function eval_nginx_status(resp, args)
   local waiting = tonumber(waiting_s)
 
   if not active or not header_ok or not accepts or not handled or not requests or not reading or not writing or not waiting then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
   if accepts < handled or (reading + writing + waiting) ~= active then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local metadata = {
@@ -477,6 +480,7 @@ local function eval_nginx_status(resp, args)
     policy_match = true,
   }
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "nginx-status",
       title = "nginx stub_status metrics exposed across a restricted boundary",
@@ -514,7 +518,7 @@ local function action(target, args)
     return {}
   end
   if args.public_by_policy == true then
-    return { data = { outcome = "not_matched", observation = { public_by_policy = true } } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched", observation = { public_by_policy = true } } }
   end
 
   if args.policy_id ~= nil and not valid_policy_id(args.policy_id) then
@@ -544,13 +548,13 @@ local function action(target, args)
 
   local ok, resp = pcall(sirius.call, "http.get", req_path)
   if not ok or type(resp) ~= "table" then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
   if resp.truncated == true then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
   if resp.status ~= 200 or type(resp.body) ~= "string" or #resp.body == 0 then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   if args.check == "autoindex" then

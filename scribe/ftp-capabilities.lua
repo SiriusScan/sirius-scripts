@@ -1,5 +1,5 @@
 -- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
--- scribe: {"match":{"protocols":["tcp"]}}
+-- scribe: {"protocols":["tcp"]}
 
 local allowed_args = {
   endpoint_ip = true,
@@ -123,28 +123,29 @@ local function action(target, args)
     { "QUIT\r\n", 0 },
   })
   if not ok or type(response) ~= "table" or type(response.replies) ~= "table" or #response.replies < 2 then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local r1 = response.replies[1]
   local r2 = response.replies[2]
   if type(r1) ~= "table" or type(r2) ~= "table" then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local greeting_code = parse_ftp_reply(r1.data)
   if greeting_code ~= "220" then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local user_code = parse_ftp_reply(r2.data)
   if not user_code then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   if user_code ~= "331" then
     if explicit_non_match_codes[user_code] then
       return {
+        verdict = "not_vulnerable",
         data = {
           outcome = "not_matched",
           observation = {
@@ -158,7 +159,7 @@ local function action(target, args)
         },
       }
     end
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local metadata = {
@@ -171,6 +172,7 @@ local function action(target, args)
   }
 
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "ftp-clear-auth",
       title = "FTP explicitly permits cleartext password authentication",
