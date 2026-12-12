@@ -1636,6 +1636,39 @@
           "tcp"
         ]
       }
+    },
+    "published-server-info": {
+      "id": "published-server-info",
+      "path": "scribe/published-server-info.lua",
+      "sha256": "beb905823d178eaf34b82ccfe960dbae6f9ccaa0c38d11deac3667c27a61a300",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Declared Redis Upstream Security Lifecycle",
+      "description": "Checks whether an exact Redis HELLO declaration names a Redis Open Source release outside upstream security support. With review_affected_releases it also reviews the declared Redis release against upstream advisories (reusing the HELLO declaration, or one INFO server exchange when HELLO is unanswered) and records MongoDB Server release review as evidence-limited without dialing.",
+      "severity": "info",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://github.com/redis/redis/blob/7a89999232676fe7d661ddc1d2cd122d9cbade3a/SECURITY.md",
+        "https://redis.io/docs/latest/commands/hello/",
+        "https://www.mongodb.com/docs/manual/reference/command/buildInfo/"
+      ],
+      "policy_args": {
+        "review_affected_releases": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          6379,
+          27017
+        ]
+      }
     }
   }
 }
