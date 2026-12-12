@@ -499,45 +499,6 @@
         ]
       }
     },
-    "http-response-extras": {
-      "id": "http-response-extras",
-      "path": "scribe/http-response-extras.lua",
-      "sha256": "01f3cf70ebc1d7f6ad9bb29b4c987906c1da21f179b377267b2cfc0f88111be1",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP Response Extras Policy",
-      "description": "Evaluates server-generated HTTP response headers for internal RFC1918 IPv4 disclosure and verifies whether HTTP TRACE returns an affirmative message/http echo of the request.",
-      "capabilities": [
-        "http.get",
-        "http.head",
-        "tcp.exchange"
-      ],
-      "enabled_by_default": false,
-      "policy_args": {
-        "endpoint_ip": {
-          "type": "host"
-        },
-        "endpoint_port": {
-          "type": "integer",
-          "min": 1,
-          "max": 65535
-        },
-        "path": {
-          "type": "path"
-        },
-        "check_internal_ip": {
-          "type": "boolean"
-        },
-        "check_trace": {
-          "type": "boolean"
-        }
-      },
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
     "rfb-security": {
       "id": "rfb-security",
       "path": "scribe/rfb-security.lua",
@@ -575,13 +536,14 @@
     "http-response-policy": {
       "id": "http-response-policy",
       "path": "scribe/http-response-policy.lua",
-      "sha256": "ae6890d6289125424cb02f66aca0d1589fb6c5772f7e8c278934f581c92a544d",
+      "sha256": "044796720ec69adb64b7795777d70c459e76b5dd0923ce0ca9dd6d97fc37fe8d",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Response Policy",
-      "description": "Evaluates selected policy headers on one ordinary GET of the selected HTTP origin.",
+      "description": "Evaluates response headers and active HTTP declarations from one ordinary GET of the selected HTTP origin. Opt-in checks classify private RFC1918 addresses in server-generated fields of that response and send one TRACE to confirm an echoed request.",
       "capabilities": [
-        "http.get"
+        "http.get",
+        "tcp.exchange"
       ],
       "enabled_by_default": false,
       "policy_args": {
@@ -606,6 +568,18 @@
           "type": "boolean"
         },
         "require_script_enforcement": {
+          "type": "boolean"
+        },
+        "require_no_mixed_active": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "path"
+        },
+        "check_internal_ip": {
+          "type": "boolean"
+        },
+        "check_trace": {
           "type": "boolean"
         }
       },

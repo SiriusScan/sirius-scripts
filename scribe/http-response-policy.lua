@@ -21,10 +21,16 @@ local VALID_TLS_POLICIES = {
   forbidden = true,
 }
 
+-- Hooks never receive a raw tcp.exchange. The core reaches it only through
+-- ctx.http_trace, which sends one fixed, credential-free TRACE request.
 local READ_ONLY_CAPABILITIES = {
   ["http.get"] = "tcp",
   ["http.head"] = "tcp",
+  ["tcp.exchange"] = "tcp",
 }
+
+local TRACE_PROBE_HEADER = "X-Sirius-Trace-Check"
+local TRACE_PROBE_VALUE = "sirius-trace-probe"
 
 local VALID_VERDICTS = {
   unknown = true,
@@ -384,6 +390,9 @@ local function validate_spec(spec)
   if spec.guard ~= nil and type(spec.guard) ~= "function" then
     error("observation spec.guard must be a function")
   end
+  if spec.request_budget ~= nil and type(spec.request_budget) ~= "function" then
+    error("observation spec.request_budget must be a function")
+  end
 
   local tls_policy = spec.tls_policy
   if tls_policy == nil then
@@ -543,8 +552,24 @@ local function validate_spec(spec)
     limits = limits,
     validate_args = spec.validate_args,
     guard = spec.guard,
+    request_budget = spec.request_budget,
     observe = spec.observe,
   }
+end
+
+-- An optional pure request_budget(args) hook lowers the per-invocation budget
+-- below limits.max_requests, so an opt-in check can raise the ceiling without
+-- changing the budget of invocations that do not select it.
+local function effective_request_budget(cfg, args)
+  local ceiling = cfg.limits.max_requests
+  if not cfg.request_budget then
+    return ceiling
+  end
+  local budget = cfg.request_budget(type(args) == "table" and args or {})
+  if not is_integer(budget) or budget < 0 or budget > ceiling then
+    error("request_budget hook must return an integer in 0.." .. tostring(ceiling))
+  end
+  return budget
 end
 
 local function is_valid_host(host)
@@ -877,6 +902,7 @@ end
 
 local function build_http_view(response, limits)
   local origin = type(response.origin) == "table" and response.origin or {}
+  local mixed = type(response.mixed_active) == "table" and response.mixed_active or {}
   local raw_headers = type(response.headers) == "table" and response.headers or {}
   local raw_body = type(response.body) == "string" and response.body or ""
   local body_bytes = #raw_body
@@ -895,6 +921,20 @@ local function build_http_view(response, limits)
     origin_scheme = origin.scheme == "http" and "http" or origin.scheme == "https" and "https" or nil,
     origin_class = origin.host_class == "dns" and "dns" or origin.host_class == "ip" and "ip" or nil,
     headers_complete = type(response.headers) == "table" and origin.headers_complete == true,
+    mixed_active = function()
+      if mixed.state == "absent" or mixed.state == "upgraded" then return mixed.state end
+      if mixed.state ~= "declared" or type(mixed.counts) ~= "table" then return "unknown" end
+      local counts = {}
+      for _, category in ipairs({ "script", "stylesheet", "frame" }) do
+        local count = mixed.counts[category]
+        if count ~= nil then
+          if not is_integer(count) or count < 1 or count > 16384 then return "unknown" end
+          counts[category] = count
+        end
+      end
+      if next(counts) == nil then return "unknown" end
+      return "declared", counts
+    end,
     body_bytes = body_bytes,
     body_available = type(response.body) == "string",
     body_truncated = body_truncated,
@@ -941,6 +981,94 @@ local function build_http_view(response, limits)
   }
 end
 
+local MAX_RAW_HEADER_LINES = 128
+local MAX_RAW_CHUNKS = 128
+
+-- Decode a complete chunked body. Any framing error or missing terminal chunk
+-- returns nil so the caller can treat the body as incomplete.
+local function decode_chunked_body(raw)
+  local out = {}
+  local pos = 1
+  for _ = 1, MAX_RAW_CHUNKS do
+    -- Scribe's Lua runtime returns a plain find with an init offset relative
+    -- to that offset. A pattern find of the same literal reports the absolute index.
+    local line_end = raw:find("\r\n", pos)
+    if not line_end then return nil end
+    local size_text = trim((raw:sub(pos, line_end - 1):gsub(";.*$", "")))
+    if not size_text:match("^[0-9A-Fa-f]+$") or #size_text > 8 then return nil end
+    local size = tonumber(size_text, 16)
+    pos = line_end + 2
+    if size == 0 then return table.concat(out) end
+    if pos + size - 1 > #raw or raw:sub(pos + size, pos + size + 1) ~= "\r\n" then return nil end
+    out[#out + 1] = raw:sub(pos, pos + size - 1)
+    pos = pos + size + 2
+  end
+  return nil
+end
+
+-- Parse one raw HTTP/1.0 or HTTP/1.1 response into the table build_http_view
+-- accepts. Returns nil and a reason code when the status line or header block
+-- is absent or malformed.
+local function parse_raw_http_response(raw, complete)
+  if type(raw) ~= "string" or raw == "" then return nil, "empty_response" end
+  local head_end, body_start = raw:find("\r\n\r\n", 1, true)
+  if not head_end then return nil, "incomplete_headers" end
+  local head = raw:sub(1, head_end - 1)
+  local body = raw:sub(body_start + 1)
+  local status_line, rest = head:match("^([^\r\n]*)\r?\n?(.*)$")
+  local version, status, after = status_line:match("^HTTP/(1%.[01]) (%d%d%d)(.?)")
+  if not version or (after ~= "" and after ~= " ") then return nil, "non_http_status_line" end
+
+  local headers = {}
+  local lines = 0
+  for line in (rest .. "\r\n"):gmatch("(.-)\r\n") do
+    if line ~= "" then
+      lines = lines + 1
+      if lines > MAX_RAW_HEADER_LINES then return nil, "too_many_header_lines" end
+      if line:find("[\r\n]") then return nil, "malformed_header_line" end
+      local name, value = line:match("^([!#$%%&'*+%-.%^_`|~%w]+):(.*)$")
+      if not name then return nil, "malformed_header_line" end
+      name = name:lower()
+      headers[name] = headers[name] or {}
+      headers[name][#headers[name] + 1] = trim(value)
+    end
+  end
+
+  local incomplete = not complete
+  local encodings = headers["transfer-encoding"]
+  if encodings then
+    local chunked = false
+    for _, value in ipairs(encodings) do
+      if value:lower():find("chunked", 1, true) then chunked = true end
+    end
+    local decoded = chunked and decode_chunked_body(body) or nil
+    if decoded then body = decoded else incomplete = true end
+  elseif headers["content-length"] then
+    local declared = #headers["content-length"] == 1 and headers["content-length"][1]:match("^%d+$")
+    local length = declared and #declared <= 9 and tonumber(declared)
+    if not length or #body < length then
+      incomplete = true
+    else
+      body = body:sub(1, length)
+    end
+  end
+  return {
+    status = tonumber(status),
+    http_version = version,
+    headers = headers,
+    body = body,
+    truncated = incomplete,
+  }
+end
+
+local function trace_host_header(target)
+  local host = target.host
+  if host:find(":", 1, true) then host = "[" .. host .. "]" end
+  local default_port = target.tls == true and 443 or 80
+  if target.port ~= default_port then host = host .. ":" .. tostring(target.port) end
+  return host
+end
+
 local function make_context(cfg, target, args, mode)
   local limits = cfg.limits
   local io_state = {
@@ -948,7 +1076,7 @@ local function make_context(cfg, target, args, mode)
     requests_succeeded = 0,
     requests_failed = 0,
     bytes_received = 0,
-    max_requests = limits.max_requests,
+    max_requests = effective_request_budget(cfg, args),
   }
 
   local function require_cap(name)
@@ -958,14 +1086,64 @@ local function make_context(cfg, target, args, mode)
   end
 
   local function consume_budget()
-    if io_state.requests_attempted >= limits.max_requests then
+    if io_state.requests_attempted >= io_state.max_requests then
       return false
     end
     io_state.requests_attempted = io_state.requests_attempted + 1
     return true
   end
 
-  local function do_http(cap_name, path, headers, selected_origin)
+  local function budget_exceeded()
+    return {
+      ok = false,
+      error_code = "request_budget_exceeded",
+      error = "Invocation exceeded max_requests (" .. tostring(io_state.max_requests) .. ").",
+    }
+  end
+
+  -- One TRACE of an origin-form path on a fresh connection to the selected
+  -- endpoint. The request line, Host and a fixed probe field are the only
+  -- request data; hooks supply only the path and see a bounded response view.
+  local function do_trace(path)
+    require_cap("tcp.exchange")
+    if target.protocol ~= "tcp" or not is_integer(target.port) or target.port < 1 then
+      error("http_trace requires an explicit TCP endpoint")
+    end
+    validate_origin_path(path, limits.max_path_bytes)
+    if path:find("?", 1, true) then
+      error("HTTP TRACE path must not contain a query")
+    end
+    if not consume_budget() then
+      return budget_exceeded()
+    end
+    local request = "TRACE " .. path .. " HTTP/1.1\r\n"
+      .. "Host: " .. trace_host_header(target) .. "\r\n"
+      .. TRACE_PROBE_HEADER .. ": " .. TRACE_PROBE_VALUE .. "\r\n"
+      .. "Connection: close\r\n\r\n"
+    local ok, reply = pcall(sirius.call, "tcp.exchange", request, -1)
+    if not ok or type(reply) ~= "table" or type(reply.data) ~= "string" or reply.data == "" then
+      io_state.requests_failed = io_state.requests_failed + 1
+      local msg = (not ok and reply ~= nil) and tostring(reply) or "no TRACE response received"
+      return { ok = false, error_code = "transport_error", error = sanitize_text(msg, 160) }
+    end
+    io_state.requests_succeeded = io_state.requests_succeeded + 1
+    io_state.bytes_received = io_state.bytes_received + #reply.data
+    local parsed, reason = parse_raw_http_response(reply.data, reply.eof == true and reply.truncated ~= true)
+    if not parsed then
+      return { ok = false, error_code = reason, error = "TRACE reply is not a complete HTTP/1.x header block." }
+    end
+    local view = build_http_view(parsed, limits)
+    view.headers_complete = true
+    view.http_version = parsed.http_version
+    view.trace_probe = {
+      request_line = "TRACE " .. path .. " HTTP/1.1",
+      header = TRACE_PROBE_HEADER:lower(),
+      value = TRACE_PROBE_VALUE,
+    }
+    return view
+  end
+
+  local function do_http(cap_name, path, headers, mode)
     require_cap(cap_name)
     if target.protocol ~= "tcp" or not is_integer(target.port) or target.port < 1 then
       error(cap_name .. " requires an explicit TCP endpoint")
@@ -973,15 +1151,11 @@ local function make_context(cfg, target, args, mode)
     validate_origin_path(path, limits.max_path_bytes)
     local clean_headers = validate_request_headers(headers, limits)
     if not consume_budget() then
-      return {
-        ok = false,
-        error_code = "request_budget_exceeded",
-        error = "Invocation exceeded max_requests (" .. tostring(limits.max_requests) .. ").",
-      }
+      return budget_exceeded()
     end
     local ok, response
-    if selected_origin then
-      ok, response = pcall(sirius.call, cap_name, path, "selected-origin")
+    if mode then
+      ok, response = pcall(sirius.call, cap_name, path, mode)
     elseif clean_headers then
       ok, response = pcall(sirius.call, cap_name, path, clean_headers)
     else
@@ -1019,6 +1193,7 @@ local function make_context(cfg, target, args, mode)
   for k, v in pairs(limits) do
     limits_copy[k] = v
   end
+  limits_copy.max_requests = io_state.max_requests
 
   local ctx = {
     target = target_copy,
@@ -1029,10 +1204,16 @@ local function make_context(cfg, target, args, mode)
       return do_http("http.get", path, headers)
     end,
     http_get_selected_origin = function(path)
-      return do_http("http.get", path, nil, true)
+      return do_http("http.get", path, nil, "selected-origin")
+    end,
+    http_get_mixed_active = function(path)
+      return do_http("http.get", path, nil, "selected-origin-mixed-content")
     end,
     http_head = function(path, headers)
       return do_http("http.head", path, headers)
+    end,
+    http_trace = function(path)
+      return do_trace(path)
     end,
     sanitize_text = function(raw, max_len)
       local cap = max_len or limits.max_string_bytes
@@ -1503,7 +1684,7 @@ local function build_action_output(cfg, target, mode, raw_result, io_state)
   return output
 end
 
-local function build_skipped_action_output(cfg, target, decision)
+local function build_skipped_action_output(cfg, target, decision, args)
   local limits = cfg.limits
   return {
     verdict = "unknown",
@@ -1537,7 +1718,7 @@ local function build_skipped_action_output(cfg, target, decision)
         requests_succeeded = 0,
         requests_failed = 0,
         bytes_received = 0,
-        max_requests = limits.max_requests,
+        max_requests = effective_request_budget(cfg, args),
       },
     },
   }
@@ -1562,7 +1743,7 @@ function ObservationCore.compose(spec)
       admitted_mode = nil
       if not mode then
         local decision = evaluate_dispatch(cfg, target, args)
-        if not decision.allow then return build_skipped_action_output(cfg, target, decision) end
+        if not decision.allow then return build_skipped_action_output(cfg, target, decision, args) end
         mode = decision.mode
       end
       local ctx, io_state = make_context(cfg, target, args, mode)
@@ -1580,6 +1761,9 @@ local REFERENCES = {
   frame = "https://www.rfc-editor.org/rfc/rfc7034.html",
   nosniff = "https://fetch.spec.whatwg.org/#x-content-type-options-header",
   csp = "https://www.w3.org/TR/CSP3/",
+  mixed = "https://www.w3.org/TR/mixed-content/",
+  trace = "https://www.rfc-editor.org/rfc/rfc9110.html#name-trace",
+  internal_ip = "https://www.rfc-editor.org/rfc/rfc1918.html",
 }
 local VANTAGES = { internal = true, external = true, loopback = true }
 
@@ -1769,12 +1953,143 @@ local function report_only_state(resp, enforcing)
   return "report-only"
 end
 
+-- Server-generated fields that name a redirect target, the serving software or
+-- an intermediary. Arbitrary application fields are outside this check.
+local ADDRESS_HEADERS = {
+  "location", "content-location", "server", "x-backend-server", "x-server-ip", "x-upstream",
+  "x-forwarded-server", "via",
+}
+
+local function octet(text)
+  if #text > 3 or (#text > 1 and text:sub(1, 1) == "0") then return nil end
+  local value = tonumber(text)
+  return value and value <= 255 and value or nil
+end
+
+local function private_block(a, b)
+  if a == 10 then return "10.0.0.0/8" end
+  if a == 172 and b >= 16 and b <= 31 then return "172.16.0.0/12" end
+  if a == 192 and b == 168 then return "192.168.0.0/16" end
+end
+
+-- Dotted-quad literals delimited by characters outside [%w.]. In Server, a
+-- product version such as nginx/10.0.0.1 is not an address.
+local function ipv4_literals(text, product_field)
+  local found, pos = {}, 1
+  for _ = 1, 64 do
+    local s, e, a, b, c, d = text:find("(%d+)%.(%d+)%.(%d+)%.(%d+)", pos)
+    if not s then break end
+    local before, after = text:sub(s - 1, s - 1), text:sub(e + 1, e + 1)
+    local delimited = not before:match("[%w%.]") and not after:match("[%w%.]")
+    local version = product_field and before == "/" and text:sub(s - 2, s - 2) ~= "/"
+    a, b, c, d = octet(a), octet(b), octet(c), octet(d)
+    if delimited and not version and a and b and c and d then
+      found[#found + 1] = { ip = text:sub(s, e), a = a, b = b }
+    end
+    pos = e + 1
+  end
+  return found
+end
+
+-- Literals in the endpoint, the logical host and the requested path are
+-- authority or client input, not a disclosure.
+local function internal_ip_state(resp, target, path)
+  local excluded = {}
+  for _, source in ipairs({ target.ip, target.host, path }) do
+    if type(source) == "string" and source ~= "" then
+      excluded[source] = true
+      for _, literal in ipairs(ipv4_literals(source, false)) do excluded[literal.ip] = true end
+    end
+  end
+  local match, named, uncertain = nil, {}, false
+  for _, name in ipairs(ADDRESS_HEADERS) do
+    -- A cut field value could split a literal, so a truncated field is unknown.
+    if resp.header_truncated(name) then
+      uncertain = true
+    else
+      local hit = false
+      for _, value in ipairs(resp.header_values(name)) do
+        for _, literal in ipairs(ipv4_literals(value, name == "server")) do
+          local block = private_block(literal.a, literal.b)
+          if block and not excluded[literal.ip] then
+            hit = true
+            match = match or { header = name, ip = literal.ip, block = block }
+          end
+        end
+      end
+      if hit then named[#named + 1] = name end
+    end
+  end
+  if match then return "disclosed", match, named end
+  return uncertain and "unknown" or "absent"
+end
+
+local function message_http(resp)
+  if resp.header_truncated("content-type") then return false end
+  local types = resp.header_values("content-type")
+  if #types ~= 1 then return false end
+  local value = trim(types[1]):lower()
+  return value == "message/http" or value:match("^message/http[ \t]*;") ~= nil
+end
+
+-- The echoed message must start with this request's TRACE line for the
+-- selected path and carry the probe field in its header section.
+local function echoes_trace(resp)
+  local probe = resp.trace_probe
+  local prefix = probe.request_line:match("^(TRACE [^ ]+ )")
+  local request_line, probe_seen = nil, false
+  local lines = 0
+  for raw_line in (resp.body_slice .. "\n"):gmatch("([^\n]*)\n") do
+    lines = lines + 1
+    if lines > 256 then break end
+    local line = raw_line:gsub("\r$", "")
+    if request_line == nil then
+      if trim(line) ~= "" then
+        request_line = line
+        if request_line ~= prefix:sub(1, -2) and request_line:sub(1, #prefix) ~= prefix then return false end
+      end
+    elseif line == "" then
+      break
+    else
+      local name, value = line:match("^([^:]+):(.*)$")
+      if name and trim(name):lower() == probe.header and trim(value):lower() == probe.value then
+        probe_seen = true
+      end
+    end
+  end
+  return request_line ~= nil and probe_seen
+end
+
+local function trace_state(trace)
+  if not trace.ok then return "unknown" end
+  if (trace.http_version == "1.0" or trace.http_version == "1.1") and trace.status == 200
+      and message_http(trace) and echoes_trace(trace) then
+    return "echoed"
+  end
+  -- Only a complete reply without the affirmative echo is a negative.
+  return trace.body_truncated and "unknown" or "not-echoed"
+end
+
 local function observe(ctx)
-  local resp = ctx.http_get_selected_origin("/")
+  local policy = selected_policy(ctx.args)
+  local path = policy and policy.path or "/"
+  if type(path) ~= "string" or #path > 256 or path:sub(1, 1) ~= "/"
+      or path:sub(1, 2) == "//" or path:find("[?#\\%z\1-\32\127]") then
+    return {
+      assessment = { verdict = "unknown", outcome = "unavailable",
+        summary = "The selected response policy route is invalid." },
+      reason = { code = "invalid_policy_path" },
+    }
+  end
+  local check_mixed = policy and policy.require_no_mixed_active == true
+  -- Explicit opt-in checks. INTERNAL-IP reads the same response; TRACE adds
+  -- one request and is sent only after the GET established an HTTP origin.
+  local check_internal_ip = ctx.args.check_internal_ip == true
+  local check_trace = ctx.args.check_trace == true
+  local resp = check_mixed and ctx.http_get_mixed_active(path) or ctx.http_get_selected_origin(path)
   local findings, states = {}, {}
   local scope_known = resp.ok and resp.headers_complete and resp.origin_scheme and resp.origin_class
     and resp.status >= 200 and resp.status <= 599 and resp.status ~= 421
-  local policy = selected_policy(ctx.args)
 
   local function add(id, title, state, directive, reference, required_policy)
     local metadata = {
@@ -1799,6 +2114,7 @@ local function observe(ctx)
   states.frame = "unknown"
   states.nosniff = "unknown"
   states.csp_report_only = "unknown"
+  states.mixed_active = "unknown"
 
   if scope_known and resp.origin_scheme == "https" and resp.origin_class == "dns" then
     local state = hsts_state(resp)
@@ -1818,6 +2134,15 @@ local function observe(ctx)
   end
 
   if scope_known and policy and resp.status == 200 then
+    if check_mixed and resp.origin_scheme == "https" then
+      local counts
+      states.mixed_active, counts = resp.mixed_active()
+      if states.mixed_active == "declared" then
+        add("mixed-active", "HTTPS document declares active HTTP references",
+          "declared", "mixed-active", REFERENCES.mixed, true)
+        findings[#findings].metadata.reference_counts = counts
+      end
+    end
     if policy.require_nosniff == true then
       states.nosniff = protection_state(resp, "x-content-type-options", { nosniff = true })
       if states.nosniff == "absent" or states.nosniff == "invalid" then
@@ -1844,14 +2169,49 @@ local function observe(ctx)
     end
   end
 
+  if check_internal_ip then
+    states.internal_ip = "unknown"
+    if scope_known then
+      local state, match, named = internal_ip_state(resp, ctx.target, path)
+      states.internal_ip = state
+      if state == "disclosed" then
+        add("internal-ip", "HTTP response header discloses a private backend address", state, match.header,
+          REFERENCES.internal_ip)
+        local metadata = findings[#findings].metadata
+        metadata.address_scope = "rfc1918"
+        metadata.cidr_block = match.block
+        metadata.disclosed_ip = match.ip
+        metadata.matched_headers = named
+      end
+    end
+  end
+
+  if check_trace then
+    states.trace = "unknown"
+    if scope_known then
+      local trace = ctx.http_trace(path)
+      states.trace = trace_state(trace)
+      if states.trace == "echoed" then
+        add("trace", "HTTP TRACE echoes the request", "echoed", "TRACE", REFERENCES.trace)
+        local metadata = findings[#findings].metadata
+        metadata.response_status = trace.status
+        metadata.http_version = trace.http_version
+        metadata.content_type = "message/http"
+        metadata.probe_header_echoed = true
+      end
+    end
+  end
+
   return {
     identity = { service = resp.origin_scheme, confidence = scope_known and "high" or "none" },
     assessment = {
       verdict = "unknown",
       outcome = #findings > 0 and "matched" or "inconclusive",
       confidence = #findings > 0 and "high" or "none",
-      summary = #findings > 0 and "Matched response policy conditions on GET /."
-        or "No response policy finding established on GET /.",
+      summary = check_trace and (#findings > 0 and "Matched policy conditions on the selected GET and TRACE responses."
+          or "No policy finding established on the selected GET and TRACE responses.")
+        or #findings > 0 and "Matched policy conditions on the selected GET response."
+        or "No policy finding established on the selected GET response.",
       observations = { conditions = states, response_status = resp.status, origin_class = resp.origin_class,
         response_scheme = resp.origin_scheme },
     },
@@ -1863,8 +2223,12 @@ local MODULE_SPEC = {
   id = "http-response-policy",
   name = "HTTP Response Policy",
   transport = "tcp",
-  capabilities = { "http.get" },
-  limits = { max_requests = 1, max_read_bytes = 16384 },
+  capabilities = { "http.get", "tcp.exchange" },
+  limits = { max_requests = 2, max_read_bytes = 16384 },
+  -- One selected GET unless TRACE is selected.
+  request_budget = function(args)
+    return args.check_trace == true and 2 or 1
+  end,
   observe = observe,
 }
 
