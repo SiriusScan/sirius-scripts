@@ -902,6 +902,8 @@ local function build_http_view(response, limits)
     origin_scheme = origin.scheme == "http" and "http" or origin.scheme == "https" and "https" or nil,
     origin_class = origin.host_class == "dns" and "dns" or origin.host_class == "ip" and "ip" or nil,
     headers_complete = type(response.headers) == "table" and origin.headers_complete == true,
+    observed_at = type(response.observed_at) == "string" and response.observed_at
+      or (type(origin.observed_at) == "string" and origin.observed_at or nil),
     body_bytes = body_bytes,
     password_form_action = response.password_form_action == "http" and "http"
       or response.password_form_action == "absent" and "absent" or nil,
