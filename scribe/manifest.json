@@ -244,13 +244,14 @@
     "file-service-policy": {
       "id": "file-service-policy",
       "path": "scribe/file-service-policy.lua",
-      "sha256": "ccee71bbd66255415b784f913cdca5535697dd5d971dfedcd165c5ffbf7c071b",
+      "sha256": "4ec37382ccb2017fc429f940a0b3d6408dae9da6f90e6f122ec73271b1dd31ed",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "File Service Exposure Policy",
-      "description": "Checks a cleartext rsync daemon for unauthenticated module-list disclosure disallowed by policy, retaining module counts only.",
+      "description": "Checks a cleartext rsync daemon for unauthenticated module-list disclosure disallowed by policy, retaining module counts only (check rsync_modules, the default when check is omitted), or an IPP/IPPS endpoint for unauthenticated Get-Jobs print-job metadata exposure disallowed by policy, retaining attribute category names and counts only (check ipp_jobs).",
       "capabilities": [
-        "tcp.exchange"
+        "tcp.exchange",
+        "net.legacy_probe"
       ],
       "enabled_by_default": false,
       "policy_args": {
@@ -275,6 +276,19 @@
         },
         "disallow_public_module_list": {
           "type": "boolean"
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "rsync_modules",
+            "ipp_jobs"
+          ]
+        },
+        "disallow_public_jobs": {
+          "type": "boolean"
+        },
+        "ipp_path": {
+          "type": "path"
         }
       },
       "target_hints": {
@@ -370,13 +384,14 @@
     "directory-policy": {
       "id": "directory-policy",
       "path": "scribe/directory-policy.lua",
-      "sha256": "47caf9ef94f91575feda084a7887e6ed6eeb13670d36774470d2b22bf23cbf3d",
+      "sha256": "68496fca04c00c3c28f83e53f0e8d780a8b07f41ce6e3919f138d19ead4b71fa",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "LDAP Directory Policy",
-      "description": "Checks the selected cleartext LDAP Root DSE for a SASL PLAIN advertisement disallowed by policy.",
+      "description": "Checks the selected cleartext LDAP Root DSE for a SASL PLAIN advertisement disallowed by policy (check ldap_plain_sasl, the default when check is omitted), or runs one anonymous typesOnly baseObject search for a policy-designated protected attribute of a controlled entry without retaining attribute values (check ldap_anon_search).",
       "capabilities": [
-        "ldap.rootdse"
+        "ldap.rootdse",
+        "ldap.anon_search"
       ],
       "enabled_by_default": false,
       "policy_args": {
@@ -392,6 +407,39 @@
           "type": "boolean"
         },
         "policy_id": {
+          "type": "identifier"
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "ldap_plain_sasl",
+            "ldap_anon_search"
+          ]
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_anonymous_read": {
+          "type": "boolean"
+        },
+        "base_domain": {
+          "type": "host"
+        },
+        "entry_rdn_value": {
+          "type": "identifier"
+        },
+        "entry_rdn_attr": {
+          "type": "identifier"
+        },
+        "container_ou": {
+          "type": "identifier"
+        },
+        "protected_attribute": {
           "type": "identifier"
         }
       },
@@ -618,114 +666,6 @@
         "protocols": [
           "tcp",
           "udp"
-        ]
-      }
-    },
-    "ipp-jobs-policy": {
-      "id": "ipp-jobs-policy",
-      "path": "scribe/ipp-jobs-policy.lua",
-      "sha256": "6ae37e962d42557497d64a01102af16f72eb10b181b62971657e01931c1e6bd9",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "IPP Print-Job Metadata Exposure Policy",
-      "description": "Evaluates unauthenticated IPP Get-Jobs replies against the declared print-job privacy policy, recording exposed job attribute category names only without retaining job names, users, or URIs.",
-      "capabilities": [
-        "net.legacy_probe"
-      ],
-      "enabled_by_default": false,
-      "references": [
-        "https://www.rfc-editor.org/rfc/rfc8011.html"
-      ],
-      "policy_args": {
-        "endpoint_ip": {
-          "type": "host"
-        },
-        "endpoint_port": {
-          "type": "integer",
-          "min": 1,
-          "max": 65535
-        },
-        "policy_id": {
-          "type": "identifier"
-        },
-        "vantage_class": {
-          "type": "enum",
-          "values": [
-            "internal",
-            "external",
-            "loopback"
-          ]
-        },
-        "disallow_public_jobs": {
-          "type": "boolean"
-        },
-        "path": {
-          "type": "path"
-        }
-      },
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
-    "ldap-anon-search": {
-      "id": "ldap-anon-search",
-      "path": "scribe/ldap-anon-search.lua",
-      "sha256": "777004be769d9e4591deeac9f3b027a7649034e4e57fe87cc8146e5941995501",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "LDAP Anonymous Protected Attribute Read Policy",
-      "description": "Evaluates a bounded, typesOnly anonymous LDAPv3 baseObject search against a declared directory entry and protected attribute without retaining attribute values or relying on RootDSE metadata.",
-      "capabilities": [
-        "ldap.anon_search"
-      ],
-      "enabled_by_default": false,
-      "references": [
-        "https://www.rfc-editor.org/rfc/rfc4513.html"
-      ],
-      "policy_args": {
-        "endpoint_ip": {
-          "type": "host"
-        },
-        "endpoint_port": {
-          "type": "integer",
-          "min": 1,
-          "max": 65535
-        },
-        "policy_id": {
-          "type": "identifier"
-        },
-        "vantage_class": {
-          "type": "enum",
-          "values": [
-            "internal",
-            "external",
-            "loopback"
-          ]
-        },
-        "disallow_anonymous_read": {
-          "type": "boolean"
-        },
-        "base_domain": {
-          "type": "host"
-        },
-        "entry_rdn_value": {
-          "type": "identifier"
-        },
-        "entry_rdn_attr": {
-          "type": "identifier"
-        },
-        "container_ou": {
-          "type": "identifier"
-        },
-        "protected_attribute": {
-          "type": "identifier"
-        }
-      },
-      "target_hints": {
-        "protocols": [
-          "tcp"
         ]
       }
     }
