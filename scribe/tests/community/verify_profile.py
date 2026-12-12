@@ -1,4 +1,4 @@
-"""Run the catalog profile fixture with the Community app-scanner checkout."""
+"""Verify the published Scribe core catalog with a Community app-scanner checkout."""
 
 import argparse
 import csv
@@ -16,32 +16,66 @@ def main():
     args = parser.parse_args()
     tests = Path(__file__).resolve().parent
     # The scanner can fall back to directory discovery and tolerate stale hashes.
-    # A catalog release must admit the published entries using their recorded hashes.
+    # A catalog release must admit every published entry using its recorded hash.
     catalog_root = tests.parents[2]
-    manifest = json.loads((catalog_root / "scribe/manifest.json").read_text())["modules"]
+    manifest_data = json.loads((catalog_root / "scribe/manifest.json").read_text())
+    manifest = manifest_data.get("modules", {})
+    if not manifest:
+        parser.error("scribe/manifest.json defines no modules")
+
+    disk_modules = {p.stem: p for p in sorted((catalog_root / "scribe").glob("*.lua"))}
+    if set(disk_modules.keys()) != set(manifest.keys()):
+        missing_in_manifest = sorted(set(disk_modules.keys()) - set(manifest.keys()))
+        missing_on_disk = sorted(set(manifest.keys()) - set(disk_modules.keys()))
+        parser.error(
+            f"manifest/disk module mismatch (unlisted={missing_in_manifest}, missing_on_disk={missing_on_disk})"
+        )
+
+    for module_id, entry in sorted(manifest.items()):
+        rel_path = entry.get("path", "")
+        module_file = catalog_root / rel_path
+        if entry.get("id") != module_id or rel_path != f"scribe/{module_id}.lua" or not module_file.is_file():
+            parser.error(f"invalid or missing manifest path for {module_id}: {rel_path!r}")
+        digest = hashlib.sha256(module_file.read_bytes()).hexdigest()
+        if entry.get("sha256") != digest:
+            parser.error(f"stale manifest digest for {module_id}: manifest={entry.get('sha256')} disk={digest}")
+        if entry.get("enabled_by_default") is not False:
+            parser.error(f"module {module_id} must set enabled_by_default=false")
+
     with (catalog_root / "scribe/porting.csv").open(newline="") as ledger:
         for row in csv.DictReader(ledger):
-            if row["native_port_status"] != "native observation":
-                continue
-            module = Path(row["native_path"])
-            entry = manifest.get(module.stem, {})
-            digest = hashlib.sha256((catalog_root / module).read_bytes()).hexdigest()
-            if entry.get("path") != str(module) or entry.get("sha256") != digest:
-                parser.error(f"missing or stale manifest entry for {module}")
+            status = row["native_port_status"]
+            native_path = row["native_path"]
+            if status.startswith("removed") and native_path:
+                parser.error(f"removed ledger row {row['legacy_id']} still has native_path={native_path!r}")
+            if status == "native observation":
+                module = Path(native_path)
+                entry = manifest.get(module.stem, {})
+                module_file = catalog_root / module
+                if not module_file.is_file():
+                    parser.error(f"missing native observation file for {row['legacy_id']}: {native_path}")
+                digest = hashlib.sha256(module_file.read_bytes()).hexdigest()
+                if entry.get("path") != str(module) or entry.get("sha256") != digest:
+                    parser.error(f"missing or stale manifest entry for {module}")
 
     scanner = args.scanner.resolve()
     if not (scanner / "internal/scan/scribe_phase.go").is_file():
         parser.error("the scanner checkout must include the Community Scribe scan phase")
-    destination = scanner / "internal/scan/catalog_observation_profile_test.go"
+    destination = scanner / "internal/scan/catalog_core_profile_test.go"
+    replace = {str(destination): str(tests / "core_catalog_profile_test.go")}
+    legacy_destination = scanner / "internal/scan/catalog_observation_profile_test.go"
+    if legacy_destination.exists():
+        replace[str(legacy_destination)] = ""
+
     with tempfile.TemporaryDirectory() as temp:
         overlay = Path(temp) / "overlay.json"
-        overlay.write_text(json.dumps({"Replace": {str(destination): str(tests / "observation_profile_test.go")}}))
+        overlay.write_text(json.dumps({"Replace": replace}))
         # go-api initializes PostgreSQL when imported. This fixture only needs scan admission
-        # and execution, so give the driver an unused local Unix socket directory.
-        env = {**os.environ, "OBSERVATION_REPO": str(catalog_root), "DB_HOST": temp}
+        # and catalog/runner verification, so give the driver an unused local Unix socket directory.
+        env = {**os.environ, "CORE_CATALOG_REPO": str(catalog_root), "DB_HOST": temp}
         subprocess.run(
-            ["go", "test", "-mod=readonly", "-overlay", str(overlay), "-count=1",
-             "-run", "^TestPublishedObservationProfile$", "-v", "./internal/scan"],
+            ["go", "test", "-short", "-race", "-mod=readonly", "-overlay", str(overlay), "-count=1",
+             "-run", "^TestPublishedCoreCatalog$", "-v", "./internal/scan"],
             cwd=scanner, env=env, check=True,
         )
 
