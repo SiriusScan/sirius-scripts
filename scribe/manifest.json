@@ -1213,6 +1213,50 @@
           "tcp"
         ]
       }
+    },
+    "atlassian-release": {
+      "id": "atlassian-release",
+      "path": "scribe/atlassian-release.lua",
+      "sha256": "39986785ed5f81e7f877acd124c5a06590d02598c6e4c980aa12e0d377fe4431",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Atlassian Jira and Confluence Release Review",
+      "description": "Evaluates unauthenticated HTTP version declarations from self-managed Atlassian Jira (/rest/api/2/serverInfo JSON or HTML metadata) and Confluence (HTML metadata or footer) against 47 audited release rules, emitting zero-risk SIRIUS-REVIEW-CVE-* records without confirming patch backports or exploitation.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://confluence.atlassian.com/doc/confluence-security-advisory-2021-08-25-1077906215.html",
+        "https://confluence.atlassian.com/doc/confluence-security-advisory-2022-06-02-1130377146.html",
+        "https://confluence.atlassian.com/security/cve-2023-22515-broken-access-control-vulnerability-in-confluence-data-center-and-server-1295682276.html",
+        "https://confluence.atlassian.com/display/JIRA/Jira+Security+Advisory+2022-04-20"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "product": {
+          "type": "enum",
+          "values": [
+            "jira",
+            "confluence"
+          ]
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
