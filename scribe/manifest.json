@@ -1012,6 +1012,25 @@
           "ssl/amqp"
         ]
       }
+    },
+    "tds-prelogin-build": {
+      "id": "tds-prelogin-build",
+      "path": "scribe/tds-prelogin-build.lua",
+      "sha256": "c99c6ffbe3d18661608b69dfc0f4ff6f3e82b1cbc543715d2b0823ddf2fceeac",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Microsoft SQL Server Upstream Lifecycle (TDS PRELOGIN)",
+      "description": "Evaluates upstream Microsoft Fixed Lifecycle security support from a live MS-TDS PRELOGIN build declaration without Login7 or authentication.",
+      "severity": "info",
+      "capabilities": [
+        "tds.prelogin"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
