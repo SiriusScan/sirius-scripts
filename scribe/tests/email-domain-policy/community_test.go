@@ -938,8 +938,22 @@ func TestPublishedEmailDomainPolicy(t *testing.T) {
 				result = out
 				return nil
 			})
-			if err != nil || result.Status != sdk.Completed || result.Verdict != sdk.Unknown {
+			if err != nil || result.Status != sdk.Completed {
 				t.Fatalf("result=%+v err=%v", result, err)
+			}
+			data, _ := result.Output.Data.(map[string]any)
+			assessment, _ := data["assessment"].(map[string]any)
+			reason, _ := data["reason"].(map[string]any)
+			outcome, _ := assessment["outcome"].(string)
+			wantVerdict := sdk.Unknown
+			if len(tc.want) > 0 {
+				wantVerdict = sdk.Vulnerable
+			} else if outcome == "not_matched" {
+				wantVerdict = sdk.NotVulnerable
+			}
+			if result.Verdict != wantVerdict || assessment["verdict"] != string(wantVerdict) || reason["status"] != string(wantVerdict) {
+				t.Fatalf("verdict=%s assessment.verdict=%v reason.status=%v outcome=%q want=%s",
+					result.Verdict, assessment["verdict"], reason["status"], outcome, wantVerdict)
 			}
 			if got := counter.Load(); got != tc.wantQueries {
 				t.Fatalf("DNS queries = %d, want %d", got, tc.wantQueries)
