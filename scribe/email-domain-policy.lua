@@ -1,5 +1,5 @@
 -- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
--- scribe: {"match":{"protocols":["udp","tcp"]}}
+-- scribe: {"protocols":["udp","tcp"]}
 
 local MODULE_ID = "email-domain-policy"
 local MODULE_NAME = "Email Domain Policy"
@@ -1743,15 +1743,18 @@ return {
     end
 
     local outcome = "not_matched"
+    local verdict = "not_vulnerable"
     local confidence = "high"
     local reason_code = "policy_checked"
     local summary = "Authoritative mail-domain DNS RRsets satisfied checked SPF, DMARC, and MX policy rules."
     if #findings > 0 then
       outcome = "matched"
+      verdict = "vulnerable"
       reason_code = "policy_violation_matched"
       summary = "Matched published mail-domain DNS policy conditions on the authoritative endpoint."
     elseif any_inconclusive then
       outcome = "inconclusive"
+      verdict = "unknown"
       confidence = "none"
       reason_code = "incomplete_or_ambiguous_dns_evidence"
       summary = "No mail-domain policy violation established from complete authoritative DNS evidence."
@@ -1769,7 +1772,7 @@ return {
     if mx_obs then observations.mx = mx_obs end
 
     local output = {
-      verdict = "unknown",
+      verdict = verdict,
       data = {
         schema_version = 1,
         module = {
@@ -1786,14 +1789,14 @@ return {
           },
         },
         assessment = {
-          verdict = "unknown",
+          verdict = verdict,
           outcome = outcome,
           confidence = confidence,
           summary = summary,
           observations = observations,
         },
         reason = {
-          status = "unknown",
+          status = verdict,
           code = reason_code,
           detail = summary,
         },
