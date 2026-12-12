@@ -1031,6 +1031,39 @@
           "tcp"
         ]
       }
+    },
+    "virtualization-public-build": {
+      "id": "virtualization-public-build",
+      "path": "scribe/virtualization-public-build.lua",
+      "sha256": "c47e473befc9cd0fb6a1e5ee91c72b9c06a9b5ed68af15e86c2b68bee6949792",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "VMware ESXi Upstream Lifecycle (RetrieveServiceContent)",
+      "description": "Evaluates VMware ESXi upstream General/Security Support lifecycle from one credential-free read-only vSphere SOAP RetrieveServiceContent observation on an operator-selected host management endpoint under an explicit role.",
+      "severity": "info",
+      "capabilities": [
+        "vmware.about"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://knowledge.broadcom.com/external/article/316595",
+        "https://knowledge.broadcom.com/external/article/415405",
+        "https://knowledge.broadcom.com/external/article/459135",
+        "https://support.broadcom.com/group/ecx/productlifecycle"
+      ],
+      "policy_args": {
+        "service_role": {
+          "type": "enum",
+          "values": [
+            "esxi-host-management"
+          ]
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
