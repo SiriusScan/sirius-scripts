@@ -24,6 +24,14 @@ def main():
         parser.error("scribe/manifest.json defines no modules")
 
     disk_modules = {p.stem: p for p in sorted((catalog_root / "scribe").glob("*.lua"))}
+    retired_binary_wire_ids = {
+        "nbstat", "nbns-interfaces", "vuze-dht-info", "dns-service-discovery", "lexmark-config",
+        "broadcast-bjnp-discover", "coap-resources", "ubiquiti-discovery", "db2-das-info",
+    }
+    present_retired_ids = retired_binary_wire_ids & (manifest.keys() | disk_modules.keys())
+    if present_retired_ids:
+        parser.error(f"retired binary-wire inventory modules still present: {sorted(present_retired_ids)}")
+
     if set(disk_modules.keys()) != set(manifest.keys()):
         missing_in_manifest = sorted(set(disk_modules.keys()) - set(manifest.keys()))
         missing_on_disk = sorted(set(manifest.keys()) - set(disk_modules.keys()))
@@ -42,21 +50,40 @@ def main():
         if entry.get("enabled_by_default") is not False:
             parser.error(f"module {module_id} must set enabled_by_default=false")
 
+    promoted_policies = {
+        "ajp-auth": "scribe/debug-protocol-policy.lua",
+        "jdwp-version": "scribe/debug-protocol-policy.lua",
+        "wdb-version": "scribe/debug-protocol-policy.lua",
+        "modbus-discover": "scribe/ot-clinical-exposure-policy.lua",
+        "hartip-info": "scribe/ot-clinical-exposure-policy.lua",
+        "dicom-ping": "scribe/ot-clinical-exposure-policy.lua",
+    }
+    seen_promoted_ids = set()
     with (catalog_root / "scribe/porting.csv").open(newline="") as ledger:
         for row in csv.DictReader(ledger):
+            legacy_id = row["legacy_id"]
             status = row["native_port_status"]
             native_path = row["native_path"]
             if status.startswith("removed") and native_path:
-                parser.error(f"removed ledger row {row['legacy_id']} still has native_path={native_path!r}")
-            if status == "native observation":
+                parser.error(f"removed ledger row {legacy_id} still has native_path={native_path!r}")
+            if legacy_id in promoted_policies:
+                expected_path = promoted_policies[legacy_id]
+                if status != "native policy" or native_path != expected_path:
+                    parser.error(f"ledger row {legacy_id} must declare native policy {expected_path}")
+                seen_promoted_ids.add(legacy_id)
+            if status in ("native observation", "native policy"):
                 module = Path(native_path)
                 entry = manifest.get(module.stem, {})
                 module_file = catalog_root / module
                 if not module_file.is_file():
-                    parser.error(f"missing native observation file for {row['legacy_id']}: {native_path}")
+                    parser.error(f"missing {status} file for {legacy_id}: {native_path}")
                 digest = hashlib.sha256(module_file.read_bytes()).hexdigest()
-                if entry.get("path") != str(module) or entry.get("sha256") != digest:
+                if entry.get("path") != native_path or entry.get("sha256") != digest:
                     parser.error(f"missing or stale manifest entry for {module}")
+
+    missing_promoted_ids = promoted_policies.keys() - seen_promoted_ids
+    if missing_promoted_ids:
+        parser.error(f"missing promoted native policy rows: {sorted(missing_promoted_ids)}")
 
     scanner = args.scanner.resolve()
     if not (scanner / "internal/scan/scribe_phase.go").is_file():

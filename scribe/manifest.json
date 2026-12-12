@@ -574,6 +574,119 @@
         ]
       }
     },
+    "debug-protocol-policy": {
+      "id": "debug-protocol-policy",
+      "path": "scribe/debug-protocol-policy.lua",
+      "sha256": "abd2b1e49ee94ad01bf8bba3261dee5438a671abe9a1cd741a83a0fba4661fc6",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Debug and Servlet Wire Protocol Exposure Policy",
+      "description": "Evaluates cleartext JDWP debugger (TCP), VxWorks WDB target debug agent (UDP), and AJP13 servlet connector (TCP) exposure without retaining VM descriptions, bootlines, BSPs, cookies, auth tokens, or response bodies.",
+      "capabilities": [
+        "tcp.exchange",
+        "udp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "jdwp",
+            "wdb",
+            "ajp"
+          ]
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_exposure": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp",
+          "udp"
+        ]
+      }
+    },
+    "ot-clinical-exposure-policy": {
+      "id": "ot-clinical-exposure-policy",
+      "path": "scribe/ot-clinical-exposure-policy.lua",
+      "sha256": "d37606199e50ddcd513f326a6a75ce8532cf2125f961c01bad6973dd9b4b46e4",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "OT and Clinical Binary Protocol Exposure Policy",
+      "description": "Evaluates unauthenticated cleartext Modbus TCP MEI Read Device Identification, HART-IP Session Initiate + Command 0, and DICOM A-ASSOCIATE-RQ acceptance exposure without retaining device strings, serial IDs, AE titles, or implementation UIDs.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "modbus",
+            "hartip",
+            "dicom"
+          ]
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_exposure": {
+          "type": "boolean"
+        },
+        "unit_id": {
+          "type": "integer",
+          "min": 1,
+          "max": 246
+        },
+        "calling_aet": {
+          "type": "identifier"
+        },
+        "called_aet": {
+          "type": "identifier"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "rfb-security": {
       "id": "rfb-security",
       "path": "scribe/rfb-security.lua",
@@ -611,7 +724,7 @@
     "http-cross-domain": {
       "id": "http-cross-domain",
       "path": "scribe/http-cross-domain.lua",
-      "sha256": "63a75f1db81a45a6d5ae3d6112eda57730055f860be34366e494ff602c56783a",
+      "sha256": "05fc799cf52cf43fa6ce76202e6a82bbe44edf9af4080f30a0494ac304974c0a",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Cross-Domain Policy Assessment",
@@ -645,7 +758,7 @@
     "http-proxy-policy": {
       "id": "http-proxy-policy",
       "path": "scribe/http-proxy-policy.lua",
-      "sha256": "d6bb72e0852050ae559343b7c41d2b4c5dd04ec208f7e883debcbb7f16c1c736",
+      "sha256": "c4b30b069103c460463bdd1ad860e8b3bc6f54b2e1ae400bc248eec83b2f700a",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP proxy requests Basic credentials on a cleartext client connection",
@@ -667,7 +780,7 @@
     "web-origin-policy": {
       "id": "web-origin-policy",
       "path": "scribe/web-origin-policy.lua",
-      "sha256": "da77f65db65f3637b47c4269d4d6ab8adc3901ff5929dadb3f7561605b7cf3d4",
+      "sha256": "19c7171f0a4611da0ee9a2c5301d33f8dc71785c24d3bb91b514c891ddc0ce37",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Protected Resource CORS Policy",
@@ -771,7 +884,7 @@
     "certificate-chain": {
       "id": "certificate-chain",
       "path": "scribe/certificate-chain.lua",
-      "sha256": "73eeeea89444cdb0458f942a39e3b3eb7eb92741a34d8e6d7d79c35e5b66e988",
+      "sha256": "84556b6c6698d21c20fa327e37c47cc7339f5a3c8cf645839e5f78acc3f6bab6",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "TLS Certificate Chain Observer",
@@ -872,7 +985,7 @@
     "http-auth-policy": {
       "id": "http-auth-policy",
       "path": "scribe/http-auth-policy.lua",
-      "sha256": "70900bc8588da601ee1964ef15d2963b840cd45a711d7ac857ab9f0ca35ed9b5",
+      "sha256": "ab55f4bfff033fcf2762cd1a5b08de70df90682438238cd43a13329144c87632",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Origin Authentication Policy",
@@ -1305,7 +1418,7 @@
     "http-server-release": {
       "id": "http-server-release",
       "path": "scribe/http-server-release.lua",
-      "sha256": "3aa16aee9f0571d78133df87b1be84d341232396cec1295b7cd2396662a50a8c",
+      "sha256": "34995d55cb964d220ca6841499208eb1c856a7fc796a5216c6843e4f3546058f",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Server Release Advisory and Lifecycle Observer",
@@ -1416,7 +1529,7 @@
     "http-container-release": {
       "id": "http-container-release",
       "path": "scribe/http-container-release.lua",
-      "sha256": "95756bff544901e64088772d11129ecd5c54304df1ddb3c89222c264bd1818de",
+      "sha256": "388a9383f0eeae332291ae2672487a98ea6b8895b8ca63b5bbf76ac0da039bdf",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Container Release",
@@ -1495,7 +1608,7 @@
     "http-runtime-release": {
       "id": "http-runtime-release",
       "path": "scribe/http-runtime-release.lua",
-      "sha256": "993b9853454e32c00a545295c29cdd1d27514937ced7f3e9d779c498299c71f4",
+      "sha256": "bbd4aad35078c3ab9d1e7b86d3783710fd9e22041868f651b2f9cd50ef936cef",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP runtime release declarations and lifecycle",
@@ -1548,7 +1661,7 @@
     "http-app-release": {
       "id": "http-app-release",
       "path": "scribe/http-app-release.lua",
-      "sha256": "45fbe9b5d8f81d38acd1a4457f3e3c68a2bb8782962c1ca588f1ff8780bb0d8b",
+      "sha256": "f72b2b533834628716876aa909b371ee7489e6e0344ae8d5d39dae873259f89f",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Application Release Lifecycle",
@@ -1590,7 +1703,7 @@
     "web-published-release": {
       "id": "web-published-release",
       "path": "scribe/web-published-release.lua",
-      "sha256": "c6051f6c890f74ac67e55519e31ffbc82796c3257ece8b1c61127aa80c00d17d",
+      "sha256": "d1619f5cb8d75a57a4c9ba640a8144346b884128f941166c9b1f7c8de5a29fca",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Web-published Release Lifecycle",
