@@ -2,7 +2,7 @@
 
 Native Sirius modules live directly in this directory and are indexed in [manifest.json](manifest.json).
 
-All 12 published modules on `main` set `enabled_by_default: false`. The catalog follows an opt-in policy and verification architecture: modules run only when explicitly selected in a scan profile (`scribe:<id>`) and, for policy modules, configured with validated `policy_args`.
+All 13 published modules on `main` set `enabled_by_default: false`. The catalog follows an opt-in policy and verification architecture: modules run only when explicitly selected in a scan profile (`scribe:<id>`) and, for policy modules, configured with validated `policy_args`.
 
 ## Published modules
 
@@ -14,6 +14,7 @@ All 12 published modules on `main` set `enabled_by_default: false`. The catalog 
 | [email-domain-policy](email-domain-policy.lua) | `dns.query` | Evaluates authoritative non-recursive `TXT` (SPF duplicate, reachable `+all`, configured-sender absence), `_dmarc` `TXT` (monitoring-only and RFC 9989 policy discovery), `<selector>._domainkey` `TXT` (DKIM RSA key length), and `MX` (null MX conflict) RRsets for an operator-designated mail domain. |
 | [file-service-policy](file-service-policy.lua) | `tcp.exchange` | Checks a cleartext rsync daemon for unauthenticated module-list disclosure disallowed by policy, retaining module counts only. |
 | [ftp-capabilities](ftp-capabilities.lua) | `tcp.exchange` | Checks a cleartext FTP endpoint via greeting and `USER` command without sending `PASS` to determine whether plaintext password exchange is offered. |
+| [http-container-release](http-container-release.lua) | `http.get` | Evaluates dated upstream Apache Tomcat and Eclipse Jetty end-of-life branches (`SCRIBE-HTTP-CONTAINER-RELEASE-APACHE-TOMCAT-EOL`, `SCRIBE-HTTP-CONTAINER-RELEASE-ECLIPSE-JETTY-EOL`) from one selected-origin GET. Opt-in `review_affected_releases`, pinned to one endpoint, reuses that response to match an explicit upstream Apache Tomcat release against 73 affected-release advisories as informational `SIRIUS-REVIEW-<CVE>` records. |
 | [http-content-exposure](http-content-exposure.lua) | `http.get` | Evaluates a single endpoint-bound HTTP GET for directory autoindex, Apache `mod_status`, `phpinfo`, or nginx `stub_status` exposure without retaining file names, request rows, or configuration values. |
 | [http-response-policy](http-response-policy.lua) | `http.get`, `tcp.exchange` | Evaluates HSTS, framing, nosniff, report-only CSP and mixed active declarations on one selected-origin GET. Opt-in checks classify private RFC1918 addresses in server-generated fields of that response (`check_internal_ip`) and send one `TRACE` to confirm an affirmative `message/http` echo (`check_trace`). |
 | [management-read-policy](management-read-policy.lua) | `http.get` | Evaluates unauthenticated management API read exposure across Kubernetes, Kubelet, Docker, etcd, Prometheus, Consul, RabbitMQ, Spring Boot Actuator, HDFS NameNode, and HBase Master without retaining resource names, secrets, or hostnames. |
@@ -52,7 +53,7 @@ The [native port ledger](porting.csv) tracks all 251 NSE originals from the lega
 
 ## Community catalog verification
 
-From this checkout, run the catalog verification fixture against a Community `app-scanner` checkout with the Scribe scan phase. It verifies manifest SHA-256 digests against disk, asserts exact membership of the 12 published modules with `enabled_by_default: false`, confirms none of the 30 removed legacy inventory IDs remain, and checks saved-profile admission with a live Scribe runner:
+From this checkout, run the catalog verification fixture against a Community `app-scanner` checkout with the Scribe scan phase. It verifies manifest SHA-256 digests against disk, asserts exact membership of the 13 published modules with `enabled_by_default: false`, confirms none of the 30 removed legacy inventory IDs remain, and checks saved-profile admission with a live Scribe runner:
 
 ```sh
 python3 scribe/tests/community/verify_profile.py /path/to/app-scanner

@@ -30,6 +30,7 @@ func TestPublishedCoreCatalog(t *testing.T) {
 		"email-domain-policy",
 		"file-service-policy",
 		"ftp-capabilities",
+		"http-container-release",
 		"http-content-exposure",
 		"http-response-policy",
 		"management-read-policy",
