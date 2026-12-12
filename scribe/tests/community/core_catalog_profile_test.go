@@ -34,6 +34,7 @@ func TestPublishedCoreCatalog(t *testing.T) {
 		"http-response-extras",
 		"management-read-policy",
 		"mqtt-policy",
+		"mysql-greeting",
 		"rfb-security",
 		"service-exposure",
 	}

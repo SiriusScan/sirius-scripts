@@ -575,16 +575,29 @@
     "mysql-greeting": {
       "id": "mysql-greeting",
       "path": "scribe/mysql-greeting.lua",
-      "sha256": "6558d4501f7d07d93bbf1ad743ca7758a5d419db10a85d7e4d081a746e446919",
+      "sha256": "42e6fb10253b02cf8d54d8314cd55131989c2082e565bb409209d7bef2dd0f0a",
       "dialect": "sirius",
       "min_api_version": 1,
-      "title": "MySQL and MariaDB Server Upstream Lifecycle",
-      "description": "Evaluates upstream security maintenance for an attributable release train from a live classic protocol greeting.",
+      "title": "MySQL and MariaDB Server Upstream Lifecycle and Affected-Release Review",
+      "description": "Evaluates upstream security maintenance for an attributable MySQL or MariaDB Server release train from one live classic protocol v10 greeting. With review_affected_releases, the same greeting is also evaluated against 30 audited Oracle MySQL Server affected-release review ranges (5.5.x through 26.7.x), rejecting MariaDB and other forks, distributor backports, and prereleases without an extra request.",
       "severity": "info",
       "capabilities": [
         "tcp.exchange"
       ],
       "enabled_by_default": false,
+      "policy_args": {
+        "review_affected_releases": {
+          "type": "boolean"
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
       "target_hints": {
         "protocols": [
           "tcp"
