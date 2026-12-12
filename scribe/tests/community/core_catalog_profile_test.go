@@ -36,6 +36,7 @@ func TestPublishedCoreCatalog(t *testing.T) {
 		"mqtt-policy",
 		"rfb-security",
 		"service-exposure",
+		"web-published-release",
 	}
 
 	removedIDs := []string{

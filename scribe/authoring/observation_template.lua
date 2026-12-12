@@ -144,7 +144,9 @@ local HARD_LIMITS = {
   max_path_bytes = 1024,
   max_request_headers = 16,
   max_request_header_bytes = 2048,
-  max_read_bytes = 16384,
+  -- Matches the 512 KiB scan bound of release review rules; the host HTTP
+  -- client still caps bytes read from the network.
+  max_read_bytes = 524288,
   max_string_bytes = 512,
   max_list_items = 64,
   max_signals = 32,
