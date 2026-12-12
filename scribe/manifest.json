@@ -571,6 +571,40 @@
           "tcp"
         ]
       }
+    },
+    "http-cross-domain": {
+      "id": "http-cross-domain",
+      "path": "scribe/http-cross-domain.lua",
+      "sha256": "63a75f1db81a45a6d5ae3d6112eda57730055f860be34366e494ff602c56783a",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Cross-Domain Policy Assessment",
+      "description": "Legacy Flash and Silverlight cross-domain policies from /crossdomain.xml and /clientaccesspolicy.xml. Emits SCRIBE-HTTP-CROSS-DOMAIN-FLASH-WILDCARD and SCRIBE-HTTP-CROSS-DOMAIN-SILVERLIGHT-WILDCARD only under an explicit restrictive policy (policy_args) for a valid effective wildcard grant; otherwise inventory only.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "require_no_wildcard_origins": {
+          "type": "boolean"
+        }
+      }
     }
   }
 }
