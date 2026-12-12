@@ -575,11 +575,11 @@
     "http-server-release": {
       "id": "http-server-release",
       "path": "scribe/http-server-release.lua",
-      "sha256": "d9312565895ea55d1b1d8e198aa26d527cbf2285ddca591662f59a1266d14604",
+      "sha256": "3aa16aee9f0571d78133df87b1be84d341232396cec1295b7cd2396662a50a8c",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Server Release Advisory and Lifecycle Observer",
-      "description": "Sends one bounded HEAD or GET to derive live HTTP Server identity and release, then evaluates vendor-sourced Apache HTTP Server advisory review signals and upstream lifecycle rules (Apache HTTP Server and NGINX Open Source) locally via Scribe's pure Go release library.",
+      "description": "Sends one bounded HEAD or GET to derive live HTTP Server identity and release, then evaluates upstream Apache HTTP Server and NGINX Open Source lifecycle rules and Apache HTTP Server affected-release review signals locally via Scribe's pure Go release library; affected_release_review=all additionally evaluates NGINX Open Source and lighttpd affected-release review rules against the same response.",
       "cve": [
         "CVE-2021-41773",
         "CVE-2021-42013",
@@ -588,7 +588,32 @@
         "CVE-2024-38476",
         "CVE-2024-40725",
         "CVE-2024-42516",
-        "CVE-2026-59685"
+        "CVE-2026-59685",
+        "CVE-2026-113425",
+        "CVE-2026-15176",
+        "CVE-2026-42055",
+        "CVE-2026-42530",
+        "CVE-2026-42533",
+        "CVE-2026-42945",
+        "CVE-2026-48142",
+        "CVE-2026-56434",
+        "CVE-2026-60005",
+        "CVE-2025-53859",
+        "CVE-2026-123007",
+        "CVE-2026-123633",
+        "CVE-2026-123634",
+        "CVE-2026-1642",
+        "CVE-2026-121810",
+        "CVE-2026-27651",
+        "CVE-2026-27654",
+        "CVE-2026-28753",
+        "CVE-2024-24989",
+        "CVE-2024-24990",
+        "CVE-2021-23017",
+        "CVE-2018-19052",
+        "CVE-2015-3200",
+        "CVE-2014-2323",
+        "CVE-2013-4508"
       ],
       "severity": "info",
       "capabilities": [
@@ -601,7 +626,9 @@
         "https://httpd.apache.org/dev/release.html",
         "https://endoflife.date/apache-http-server",
         "https://nginx.org/en/download.html",
-        "https://nginx.org/en/CHANGES"
+        "https://nginx.org/en/CHANGES",
+        "https://nginx.org/en/security_advisories.html",
+        "https://www.lighttpd.net/security/"
       ],
       "target_hints": {
         "protocols": [
@@ -634,6 +661,15 @@
           ],
           "default": "HEAD",
           "description": "Ordinary read-only HTTP method for the single observation request."
+        },
+        "affected_release_review": {
+          "type": "enum",
+          "values": [
+            "apache",
+            "all"
+          ],
+          "default": "apache",
+          "description": "Affected-release review scope: 'apache' (default) keeps Apache HTTP Server review only; 'all' also evaluates NGINX Open Source and lighttpd affected-release review rules against the same single response."
         },
         "dispatch_mode": {
           "type": "enum",

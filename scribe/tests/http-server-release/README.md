@@ -57,7 +57,24 @@ Evaluated locally in the same matcher batch to record `prerequisite_gated_in_ran
 ### Uncovered Catalog Rows
 
 - **Apache HTTP Server (61 IDs from `conditions.csv`):** Excluded because each requires optional Apache modules, platform-specific components, or non-default directives that cannot be established from one ordinary read-only HTTP request (`mod_proxy_ajp`, `mod_auth_digest`/`mod_authn_socache`, `mod_proxy_*`, `mod_http2`, `mod_dav*`, `mod_lua`/`mod_sed`, `mod_ssl`/`mod_md`, `mod_rewrite`/`mod_headers`/`mod_mime`/`mod_xml2enc`, `mod_session`/`mod_ldap`/`mod_heartmonitor`/`mod_charset_lite`/`mod_vhost_alias`/`mod_userdir`/`mod_macro`/`mod_isapi`, and non-default core directives).
-- **NGINX Open Source CVEs:** Explicitly out of scope for this lifecycle slice; only rank 160 (`SCRIBE-HTTP-SERVER-RELEASE-NGINX-EOL`) is included.
+- **NGINX Open Source CVEs (default scope):** Not evaluated unless the profile opts in with `affected_release_review = "all"` (see below); the default scope emits only rank 160 (`SCRIBE-HTTP-SERVER-RELEASE-NGINX-EOL`) for NGINX.
+
+## Opt-in NGINX Open Source & lighttpd Affected-Release Review (25 IDs)
+
+Folded from the former standalone `nginx-lighttpd-release` module (sirius-scripts PR #54) so one module per product family reads the endpoint once and the catalog-bound lifecycle VIDs above stay owned by `http-server-release`.
+
+- **Selection:** `policy_args.affected_release_review` (`enum`: `"apache"` default, `"all"`). The default keeps every finding, request, and `policy_args` behaviour described above byte-for-byte unchanged (verified by differential runs of the pre-fold and folded modules). `"all"` additionally evaluates the NGINX Open Source and lighttpd review rules.
+- **Same observation, no extra request:** the review reads the `Server` header from the single bounded `HEAD`/`GET` the module already sends (`limits.max_requests = 1`); with `method = "GET"` it reuses the `GET`.
+- **Fail closed before any dial:** when `affected_release_review = "all"` and the runtime lacks the pure Go `release` library, the module returns `verdict = "unknown"`, `outcome = "unavailable"`, `reason.code = "release_matcher_unavailable"` with `io.requests_attempted = 0` and zero findings.
+- **Strict upstream parsing (unchanged from the source module):** only exact `nginx/<major>.<minor>.<patch>` or `lighttpd/<major>.<minor>.<patch>` banners are evaluated. Bare banners, two-component releases, prereleases, leading zeros, any trailing comment or token, distro/backport markers (`(Ubuntu)`, `(Debian)`, `(Red Hat)`, `+deb`, `.el8`, ...), non-OSS NGINX (`openresty`, `nginx-plus`, `tengine`, `angie`, `cloudflare`), and conflicting multiple `Server` headers emit zero review findings.
+- **Emitted records:** each in-range rule (matched, or in range with `prerequisites_unverified`) emits `id = "review-cve-..."`, `severity = "info"`, `metadata.evidence_class = "affected_release"`, `metadata.review = true`, `metadata.related_cve`, `metadata.advisory_id`, `metadata.product`, `metadata.observed_release`, `metadata.match_outcome`, `metadata.match_reason`, `prerequisites_verified = false`, `exploitation_verified = false`, `impact_verified = false`, `backport_risk = false`. Community (`app-scanner` PR #36) maps each to `SIRIUS-REVIEW-CVE-*` (`RiskScore = 0`, `Confidence = 0.3`, tags `scribe`, `patch-review`). These VIDs are module-independent, so they are identical to what `nginx-lighttpd-release` emitted. `assessment.observations.affected_release_review` records the scope, reason, product, release, evaluated rule count, and matched count. Lifecycle findings from the same response (for example `nginx-eol` on `nginx/1.25.3`) are kept and listed first.
+
+| Product (scheme) | Emitted Community VIDs (`SIRIUS-REVIEW-` + CVE) |
+| --- | --- |
+| NGINX Open Source (`nginx-oss`, 21) | `CVE-2026-113425`, `CVE-2026-15176`, `CVE-2026-42055`, `CVE-2026-42530`, `CVE-2026-42533`, `CVE-2026-42945`, `CVE-2026-48142`, `CVE-2026-56434`, `CVE-2026-60005`, `CVE-2025-53859`, `CVE-2026-123007`, `CVE-2026-123633`, `CVE-2026-123634`, `CVE-2026-1642`, `CVE-2026-121810`, `CVE-2026-27651`, `CVE-2026-27654`, `CVE-2026-28753`, `CVE-2024-24989`, `CVE-2024-24990`, `CVE-2021-23017` |
+| lighttpd (`numeric`, 4) | `CVE-2018-19052`, `CVE-2015-3200`, `CVE-2014-2323`, `CVE-2013-4508` |
+
+The source module's `product` filter and `endpoint_ip`/`endpoint_port` binding args are not carried over: product selection comes from the live banner, and endpoint selection follows this module's existing dispatch (`dispatch_mode`).
 
 ## Verification
 
@@ -68,4 +85,11 @@ python3 scribe/authoring/compose.py \
 
 SCRIBE_CLI="$SCRIBE_CLI" SCRIBE_OLD_CLI="$SCRIBE_OLD_CLI" \
   python3 scribe/tests/http-server-release/test_http_server_release.py
+```
+
+Community saved-profile verification (race-enabled `go test` overlays). Default mode runs the ported affected-release review suite (`http_server_release_review_profile_test.go`) and the admission/mapping suite (`scanner_admission_test.go`) against an `app-scanner` checkout with PR #36; `--fail-closed` runs against `app-scanner` `main` (no `release` library) and checks zero dials and zero records when the review is selected:
+
+```sh
+python3 scribe/tests/http-server-release/verify_profile.py /path/to/app-scanner-with-pr-36
+python3 scribe/tests/http-server-release/verify_profile.py --fail-closed /path/to/app-scanner-main
 ```

@@ -17,7 +17,8 @@
 --     Needs-review records rather than canonical CVE rows.
 --   - Upstream EOL branches emit `SCRIBE-HTTP-SERVER-RELEASE-APACHE-HTTP-SERVER-EOL`.
 --
--- NGINX Open Source slice (catalog rank 160 ONLY — lifecycle, zero CVEs):
+-- NGINX Open Source slice (catalog rank 160 — lifecycle; NGINX CVE review only via
+-- the opt-in scope below):
 --   - Evaluates live unqualified NGINX Open Source releases against the
 --     first-party `nginx.org` mainline/stable/historical branch calendar using
 --     the scanner-local UTC receipt clock (`res.observed_at`, never remote
@@ -33,6 +34,21 @@
 --     markers, distro/build qualifiers, forks (`openresty`, `tengine`, `angie`,
 --     `freenginx`), redacted/truncated versions, and unpublished patch numbers
 --     yield `unknown` or `not_matched` with zero findings.
+--
+-- Opt-in NGINX Open Source / lighttpd affected-release review
+-- (`affected_release_review = "all"`; default `"apache"` leaves all of the
+-- above unchanged):
+--   - Folded from the former standalone `nginx-lighttpd-release` module so one
+--     module per product family reads the endpoint once. Reuses the SAME single
+--     response; no additional request is made.
+--   - 21 NGINX Open Source (`nginx-oss`) and 4 lighttpd (`numeric`) advisory
+--     rules emit zero-risk `review-cve-*` findings (Community
+--     `SIRIUS-REVIEW-CVE-*`) only for strict upstream `nginx/x.y.z` or
+--     `lighttpd/x.y.z` banners; distro/backport tokens, non-OSS NGINX
+--     derivatives, bare/two-component/prerelease releases, and conflicting
+--     headers yield zero review findings.
+--   - Without the pure Go `release` library the opt-in path fails closed
+--     before any dial (zero requests, zero findings).
 --
 -- Never uses target.product, target.version, inventory, saved scan data, or
 -- caller-supplied version args as evidence. Never claims exploitation or
@@ -52,6 +68,7 @@ local ALLOWED_ARG_KEYS = {
   method = true,
   dispatch_mode = true,
   skip_conflicting_product_at = true,
+  affected_release_review = true,
   enabled = true,
   disabled = true,
   skip = true,
@@ -1262,6 +1279,1267 @@ local function observe_nginx(parsed, res, service_name, path, method)
   }
 end
 
+-- ===== Opt-in NGINX Open Source / lighttpd affected-release review =====
+--
+-- Folded from the former standalone `nginx-lighttpd-release` module so that one
+-- module per product family reads the endpoint once. Evaluated ONLY when the
+-- profile explicitly selects `affected_release_review = "all"`; the default
+-- (`"apache"`) keeps this module's original Apache HTTP Server review and
+-- Apache/NGINX lifecycle behaviour unchanged.
+--
+-- The review reuses the SAME single bounded HTTP response (`Server` header)
+-- that the lifecycle evaluator already reads: no additional request is made.
+-- The rule tables, strict upstream parser, backport/distro rejection, non-OSS
+-- NGINX rejection, and emitted finding IDs (`review-cve-*`, mapped by Community
+-- to `SIRIUS-REVIEW-CVE-*`) are carried over unchanged. When the pure Go
+-- `release` library is unavailable the opt-in path fails closed BEFORE any dial
+-- (zero requests, zero findings).
+
+local REVIEW_SCOPE_DEFAULT = "apache"
+local VALID_REVIEW_SCOPES = {
+  apache = true,
+  all = true,
+}
+
+-- Scribe exposes the pure Go `release` library as a global (the same binding
+-- the lifecycle evaluators above use); older runtimes leave it nil.
+local REVIEW_RELEASE = nil
+if type(release) == "table" and type(release.parse) == "function" and type(release.match_rules) == "function" then
+  REVIEW_RELEASE = release
+end
+
+local function review_find_plain(s, needle, init)
+  init = init or 1
+  if init <= 1 then return s:find(needle, 1, true) end
+  if init > #s then return nil end
+  local a, b = s:sub(init):find(needle, 1, true)
+  if not a then return nil end
+  return init + a - 1, init + b - 1
+end
+
+local REVIEW_BACKPORT_SUBSTRINGS = {
+  "ubuntu",
+  "debian",
+  "red hat",
+  "redhat",
+  "rhel",
+  "centos",
+  "fedora",
+  "alpine",
+  "suse",
+  "opensuse",
+  "sles",
+  "amzn",
+  "amazon linux",
+  "oracle",
+  "rocky",
+  "almalinux",
+  "mageia",
+  "gentoo",
+  "cloudlinux",
+  "raspbian",
+  "kali",
+  "backport",
+  "dfsg",
+}
+
+local REVIEW_BACKPORT_PATTERNS = {
+  "[%+%-~%.]deb%d",
+  "[%+%-~%.]el%d",
+  "[%+%-~%.]fc%d",
+  "[%+%-~%.]mga%d",
+  "[%+%-~%.]lp%d",
+  "[%+%-~%.]amzn%d",
+}
+
+local function review_has_backport_marker(lower_text)
+  for _, sub in ipairs(REVIEW_BACKPORT_SUBSTRINGS) do
+    if review_find_plain(lower_text, sub, 1) then
+      return true
+    end
+  end
+  for _, pat in ipairs(REVIEW_BACKPORT_PATTERNS) do
+    if lower_text:find(pat) then
+      return true
+    end
+  end
+  return false
+end
+
+local REVIEW_NON_OSS_NGINX_TOKENS = {
+  "openresty",
+  "nginx-plus",
+  "tengine",
+  "angie",
+  "cloudflare",
+}
+
+local function review_is_non_oss_nginx(lower_text)
+  for _, tok in ipairs(REVIEW_NON_OSS_NGINX_TOKENS) do
+    if review_find_plain(lower_text, tok, 1) then
+      return true
+    end
+  end
+  return false
+end
+
+local function review_parse_strict_triplet(ver_str)
+  local a, b, c = ver_str:match("^(%d+)%.(%d+)%.(%d+)$")
+  if not a then return nil end
+  if (#a > 1 and a:sub(1, 1) == "0")
+    or (#b > 1 and b:sub(1, 1) == "0")
+    or (#c > 1 and c:sub(1, 1) == "0") then
+    return nil
+  end
+  return a .. "." .. b .. "." .. c
+end
+
+local REVIEW_NGINX_RULES = {
+  {
+    id = "CVE-2026-113425",
+    ranges = {
+      { min = "0.5.33", max = "1.30.7", max_exclusive = true },
+      { min = "1.31.0", max = "1.31.9", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2026-15176",
+    ranges = {
+      { min = "0.1.29", max = "1.30.6", max_exclusive = true },
+      { min = "1.31.0", max = "1.31.7", max_exclusive = true },
+    },
+    has_unverified_prerequisites = false,
+  },
+  {
+    id = "CVE-2026-42055",
+    ranges = {
+      { min = "1.0.0", max = "1.30.2" },
+      { min = "1.31.0", max = "1.31.1" },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2026-42530",
+    ranges = {
+      { min = "1.31.0", max = "1.31.2", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2026-42533",
+    ranges = {
+      { min = "0.9.6", max = "1.30.4", max_exclusive = true },
+      { min = "1.31.0", max = "1.31.3", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2026-42945",
+    ranges = {
+      { min = "0.6.27", max = "1.30.0" },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2026-48142",
+    ranges = {
+      { min = "1.0.0", max = "1.30.2" },
+      { min = "1.31.0", max = "1.31.1" },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2026-56434",
+    ranges = {
+      { min = "0.8.11", max = "1.30.4", max_exclusive = true },
+      { min = "1.31.0", max = "1.31.3", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2026-60005",
+    ranges = {
+      { min = "1.15.8", max = "1.30.4", max_exclusive = true },
+      { min = "1.31.0", max = "1.31.3", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2025-53859",
+    ranges = {
+      { min = "0.7.22", max = "1.29.1", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2026-123007",
+    ranges = {
+      { min = "1.9.5", max = "1.30.7", max_exclusive = true },
+      { min = "1.31.0", max = "1.31.9", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2026-123633",
+    ranges = {
+      { min = "1.19.7", max = "1.30.7", max_exclusive = true },
+      { min = "1.31.0", max = "1.31.9", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2026-123634",
+    ranges = {
+      { min = "0.6.18", max = "0.8.55", max_exclusive = true },
+      { min = "1.0.0", max = "1.30.7", max_exclusive = true },
+      { min = "1.31.0", max = "1.31.9", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2026-1642",
+    ranges = {
+      { min = "1.3.0", max = "1.28.2", max_exclusive = true },
+      { min = "1.29.0", max = "1.29.5", max_exclusive = true },
+    },
+    has_unverified_prerequisites = false,
+  },
+  {
+    id = "CVE-2026-121810",
+    ranges = {
+      { min = "1.25.0", max = "1.30.7", max_exclusive = true },
+      { min = "1.31.0", max = "1.31.9", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2026-27651",
+    ranges = {
+      { min = "0.5.15", max = "0.9.7" },
+      { min = "1.0.0", max = "1.28.3", max_exclusive = true },
+      { min = "1.29.0", max = "1.29.7", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2026-27654",
+    ranges = {
+      { min = "0.5.13", max = "0.9.7" },
+      { min = "1.0.0", max = "1.28.3", max_exclusive = true },
+      { min = "1.29.0", max = "1.29.7", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2026-28753",
+    ranges = {
+      { min = "0.6.27", max = "0.9.7" },
+      { min = "1.0.0", max = "1.28.3", max_exclusive = true },
+      { min = "1.29.0", max = "1.29.7", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2024-24989",
+    ranges = {
+      { exact = "1.25.3" },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2024-24990",
+    ranges = {
+      { min = "1.25.0", max = "1.25.4", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2021-23017",
+    ranges = {
+      { min = "0.6.18", max = "1.20.1", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+}
+
+local REVIEW_LIGHTTPD_RULES = {
+  {
+    id = "CVE-2018-19052",
+    ranges = {
+      { max = "1.4.50", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2015-3200",
+    ranges = {
+      { max = "1.4.35" },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2014-2323",
+    ranges = {
+      { max = "1.4.35", max_exclusive = true },
+    },
+    has_unverified_prerequisites = true,
+  },
+  {
+    id = "CVE-2013-4508",
+    ranges = {
+      { min = "1.4.24", max = "1.4.33" },
+    },
+    has_unverified_prerequisites = true,
+  },
+}
+
+local REVIEW_RULE_META = {
+  ["CVE-2026-113425"] = {
+    title = "NGINX ngx_mail_proxy_module vulnerability (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-113425",
+      "https://my.f5.com/manage/s/article/K000163931",
+    },
+  },
+  ["CVE-2026-15176"] = {
+    title = "NGINX ngx_http_core_module vulnerability (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-15176",
+      "https://my.f5.com/manage/s/article/K000162416",
+    },
+  },
+  ["CVE-2026-42055"] = {
+    title = "NGINX ngx_http_proxy_v2_module and ngx_http_grpc_module vulnerability (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-42055",
+      "https://my.f5.com/manage/s/article/K000161584",
+    },
+  },
+  ["CVE-2026-42530"] = {
+    title = "NGINX Open-Source ngx_http_v3_module vulnerability (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-42530",
+      "https://my.f5.com/manage/s/article/K000161616",
+    },
+  },
+  ["CVE-2026-42533"] = {
+    title = "NGINX Map directive and Regex matching vulnerability (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-42533",
+      "https://my.f5.com/manage/s/article/K000162097",
+    },
+  },
+  ["CVE-2026-42945"] = {
+    title = "NGINX ngx_http_rewrite_module vulnerability (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-42945",
+      "https://my.f5.com/manage/s/article/K000161019",
+    },
+  },
+  ["CVE-2026-48142"] = {
+    title = "NGINX ngx_http_charset_module vulnerability (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-48142",
+      "https://my.f5.com/manage/s/article/K000161585",
+    },
+  },
+  ["CVE-2026-56434"] = {
+    title = "NGINX ngx_http_ssi_module vulnerability (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-56434",
+      "https://my.f5.com/manage/s/article/K000162098",
+    },
+  },
+  ["CVE-2026-60005"] = {
+    title = "NGINX ngx_http_slice_module vulnerability (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-60005",
+      "https://my.f5.com/manage/s/article/K000162100",
+    },
+  },
+  ["CVE-2025-53859"] = {
+    title = "NGINX ngx_mail_smtp_module vulnerability (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2025-53859",
+      "https://my.f5.com/manage/s/article/K000152786",
+    },
+  },
+  ["CVE-2026-123007"] = {
+    title = "NGINX ngx_http_v2_module vulnerability CVE-2026-123007 (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-123007",
+      "https://my.f5.com/manage/s/article/K000163926",
+    },
+  },
+  ["CVE-2026-123633"] = {
+    title = "NGINX ngx_http_v2_module vulnerability CVE-2026-123633 (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-123633",
+      "https://my.f5.com/manage/s/article/K000163928",
+    },
+  },
+  ["CVE-2026-123634"] = {
+    title = "NGINX resolver vulnerability CVE-2026-123634 (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-123634",
+      "https://my.f5.com/manage/s/article/K000163925",
+    },
+  },
+  ["CVE-2026-1642"] = {
+    title = "NGINX vulnerability CVE-2026-1642 (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-1642",
+      "https://my.f5.com/manage/s/article/K000159824",
+    },
+  },
+  ["CVE-2026-121810"] = {
+    title = "NGINX ngx_http_v3_module vulnerability CVE-2026-121810 (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-121810",
+      "https://my.f5.com/manage/s/article/K000163927",
+    },
+  },
+  ["CVE-2026-27651"] = {
+    title = "NGINX ngx_mail_auth_http_module vulnerability (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-27651",
+      "https://my.f5.com/manage/s/article/K000160383",
+    },
+  },
+  ["CVE-2026-27654"] = {
+    title = "NGINX ngx_http_dav_module vulnerability (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-27654",
+      "https://my.f5.com/manage/s/article/K000160382",
+    },
+  },
+  ["CVE-2026-28753"] = {
+    title = "NGINX ngx_mail_proxy_module vulnerability CVE-2026-28753 (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-28753",
+      "https://my.f5.com/manage/s/article/K000160367",
+    },
+  },
+  ["CVE-2024-24989"] = {
+    title = "NGINX HTTP/3 QUIC vulnerability CVE-2024-24989 (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2024-24989",
+      "https://my.f5.com/manage/s/article/K000138444",
+    },
+  },
+  ["CVE-2024-24990"] = {
+    title = "NGINX HTTP/3 QUIC vulnerability CVE-2024-24990 (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2024-24990",
+      "https://my.f5.com/manage/s/article/K000138445",
+    },
+  },
+  ["CVE-2021-23017"] = {
+    title = "NGINX resolver vulnerability CVE-2021-23017 (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2021-23017",
+      "https://www.cve.org/CVERecord?id=CVE-2021-23017",
+    },
+  },
+  ["CVE-2018-19052"] = {
+    title = "lighttpd path traversal in mod_alias_physical_handler (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2018-19052",
+      "https://github.com/lighttpd/lighttpd1.4/commit/2105dae0f9d7a964375ce681e53cb165375f84c1",
+    },
+  },
+  ["CVE-2015-3200"] = {
+    title = "lighttpd injection in mod_auth (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2015-3200",
+      "https://h20566.www2.hpe.com/portal/site/hpsc/public/kb/docDisplay?docId=emr_na-c05247375",
+    },
+  },
+  ["CVE-2014-2323"] = {
+    title = "lighttpd SQL injection in mod_mysql_vhost (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2014-2323",
+      "https://www.cve.org/CVERecord?id=CVE-2014-2323",
+    },
+  },
+  ["CVE-2013-4508"] = {
+    title = "lighttpd information disclosure CVE-2013-4508 (release review)",
+    references = {
+      "https://nvd.nist.gov/vuln/detail/CVE-2013-4508",
+      "https://www.cve.org/CVERecord?id=CVE-2013-4508",
+    },
+  },
+}
+
+
+-- Strict upstream `nginx/<x.y.z>` / `lighttpd/<x.y.z>` parser carried over from
+-- the former nginx-lighttpd-release module. `values` are the bounded live
+-- Server header values from the single shared HTTP response.
+local function review_parse_server_banner(values)
+  if type(values) ~= "table" or #values == 0 or type(values[1]) ~= "string" then
+    return nil, "missing_server_header", false
+  end
+  local raw = trim_ws(values[1])
+  if raw == "" then
+    return nil, "missing_server_header", false
+  end
+  for i = 2, #values do
+    if type(values[i]) ~= "string" or trim_ws(values[i]) ~= raw then
+      return nil, "ambiguous_server_header", false
+    end
+  end
+
+  local lower = raw:lower()
+  if review_is_non_oss_nginx(lower) then
+    return nil, "non_oss_variant", false
+  end
+
+  local product = nil
+  local prefix_len = 0
+  if lower == "nginx" or lower:sub(1, 6) == "nginx/" or lower:sub(1, 6) == "nginx " then
+    product = "nginx"
+    prefix_len = 6
+  elseif lower == "lighttpd" or lower:sub(1, 9) == "lighttpd/" or lower:sub(1, 9) == "lighttpd " then
+    product = "lighttpd"
+    prefix_len = 9
+  else
+    return nil, "target_product_not_observed", false
+  end
+
+  if review_has_backport_marker(lower) then
+    local candidate = nil
+    if #raw > prefix_len and raw:sub(prefix_len, prefix_len) == "/" then
+      local ver_prefix = raw:sub(prefix_len + 1):match("^(%d+%.%d+%.%d+)")
+      if ver_prefix then
+        candidate = review_parse_strict_triplet(ver_prefix)
+      end
+    end
+    return { product = product, version = candidate }, "backport_risk", true
+  end
+
+  if #raw <= prefix_len or raw:sub(prefix_len, prefix_len) ~= "/" then
+    return { product = product }, "incomplete_release", false
+  end
+
+  local ver_raw = raw:sub(prefix_len + 1)
+  local canonical = review_parse_strict_triplet(ver_raw)
+  if not canonical then
+    local ver_lower = ver_raw:lower()
+    if ver_lower:match("%-rc%d*$") or ver_lower:match("%-alpha%d*$")
+      or ver_lower:match("%-beta%d*$") or ver_lower:match("%-dev$") then
+      return { product = product }, "prerelease_ambiguous", false
+    end
+    if ver_raw:match("[%+%-~%s%(%)]") then
+      return { product = product }, "backport_risk", true
+    end
+    return { product = product }, "incomplete_or_unparseable_release", false
+  end
+
+  return { product = product, version = canonical }, nil, false
+end
+
+local function review_summary(reason, product, observed_release, evaluated_rules, matched_count, backport_risk)
+  local s = {
+    scope = "all",
+    reason = reason,
+    evaluated_rules = evaluated_rules or 0,
+    matched_count = matched_count or 0,
+    backport_risk = backport_risk == true,
+  }
+  if product then
+    s.product = product
+  end
+  if observed_release then
+    s.observed_release = observed_release
+  end
+  return s
+end
+
+-- Evaluate one strict upstream NGINX Open Source or lighttpd release against the
+-- carried-over rule table via Scribe's pure Go `release` matcher. Returns
+-- { summary = {...}, findings = {...}, product = ..., observed_release = ... }.
+local function review_evaluate_rules(product, ver_str, backport_risk)
+  local scheme = (product == "nginx") and "nginx-oss" or "numeric"
+  local rules = (product == "nginx") and REVIEW_NGINX_RULES or REVIEW_LIGHTTPD_RULES
+  local lib = REVIEW_RELEASE
+
+  local ok_p, parsed, parse_err = pcall(lib.parse, ver_str, scheme)
+  if not ok_p or type(parsed) ~= "table" or (parse_err ~= nil and parse_err ~= "") then
+    return { summary = review_summary("release_parse_failed", product, nil, 0, 0, backport_risk), findings = {} }
+  end
+  if parsed.prerelease ~= nil and parsed.prerelease ~= "" then
+    return { summary = review_summary("prerelease_ambiguous", product, nil, 0, 0, backport_risk), findings = {} }
+  end
+
+  local canonical = ver_str
+  if type(parsed.canonical) == "string" and parsed.canonical ~= "" then
+    canonical = parsed.canonical
+  end
+
+  local ok_m, batch, match_err = pcall(lib.match_rules, ver_str, rules, {
+    scheme = scheme,
+    backport_risk = backport_risk,
+  })
+  if not ok_m or type(batch) ~= "table" or (match_err ~= nil and match_err ~= "") then
+    return { summary = review_summary("release_match_failed", product, canonical, 0, 0, backport_risk), findings = {} }
+  end
+
+  if type(batch.release) == "table" then
+    if type(batch.release.canonical) == "string" and batch.release.canonical ~= "" then
+      canonical = batch.release.canonical
+    end
+    if batch.release.prerelease ~= nil and batch.release.prerelease ~= "" then
+      return { summary = review_summary("prerelease_ambiguous", product, canonical, 0, 0, backport_risk), findings = {} }
+    end
+  end
+
+  local rule_results = batch.results
+  if type(rule_results) ~= "table" then
+    return { summary = review_summary("release_match_invalid_result", product, canonical, 0, 0, backport_risk), findings = {} }
+  end
+
+  if backport_risk or (type(batch.release) == "table" and batch.release.backport_risk == true) then
+    return { summary = review_summary("backport_risk", product, canonical, 0, 0, true), findings = {} }
+  end
+
+  local findings = {}
+  local saw_unknown = false
+  local unknown_reason = nil
+  for _, r in ipairs(rule_results) do
+    if type(r) == "table" then
+      local cve = r.id
+      if r.in_range == true and (r.outcome == "matched" or r.reason == "prerequisites_unverified") then
+        local meta = REVIEW_RULE_META[cve]
+        if meta then
+          local match_outcome = (type(r.outcome) == "string" and r.outcome ~= "") and r.outcome or "unknown"
+          local match_reason = (type(r.reason) == "string" and r.reason ~= "") and r.reason or match_outcome
+          findings[#findings + 1] = {
+            id = "review-" .. string.lower(cve),
+            title = meta.title,
+            severity = "info",
+            evidence = string.format(
+              "HTTP Server header reported %s %s within affected range for %s; module configuration, edition, and vendor backports remain unverified.",
+              product,
+              canonical,
+              cve
+            ),
+            references = meta.references,
+            metadata = {
+              evidence_class = "affected_release",
+              review = true,
+              related_cve = cve,
+              advisory_id = cve,
+              product = product,
+              observed_release = canonical,
+              match_outcome = match_outcome,
+              match_reason = match_reason,
+              prerequisites_verified = false,
+              exploitation_verified = false,
+              impact_verified = false,
+              backport_risk = false,
+            },
+          }
+        end
+      elseif r.outcome == "unknown" then
+        saw_unknown = true
+        if not unknown_reason and type(r.reason) == "string" and r.reason ~= "" then
+          unknown_reason = r.reason
+        end
+      end
+    end
+  end
+
+  local reason = "not_matched"
+  if #findings > 0 then
+    reason = "affected_release_review"
+  elseif saw_unknown then
+    reason = unknown_reason or "unknown"
+  end
+  return {
+    summary = review_summary(reason, product, canonical, #rules, #findings, false),
+    findings = findings,
+    product = product,
+    observed_release = canonical,
+  }
+end
+
+-- Evaluate the opt-in NGINX/lighttpd review against the already-received
+-- bounded Server header values. Never issues a request of its own.
+local function evaluate_affected_release_review(values)
+  local info, reason, backport_risk = review_parse_server_banner(values)
+  if backport_risk then
+    if info and info.product and info.version then
+      return review_evaluate_rules(info.product, info.version, true)
+    end
+    return { summary = review_summary("backport_risk", info and info.product or nil, nil, 0, 0, true), findings = {} }
+  end
+  if not info or not info.version then
+    return { summary = review_summary(reason or "incomplete_release", info and info.product or nil, nil, 0, 0, false), findings = {} }
+  end
+  return review_evaluate_rules(info.product, info.version, false)
+end
+
+-- Fold the opt-in review outcome into the lifecycle/Apache result produced from
+-- the same response. Existing findings (e.g. `nginx-eol`) are preserved first.
+local function merge_affected_release_review(result, review)
+  if type(result) ~= "table" or type(review) ~= "table" then
+    return result
+  end
+  local assessment = result.assessment
+  if type(assessment) == "table" and type(assessment.observations) == "table" then
+    assessment.observations.affected_release_review = review.summary
+  end
+  local review_findings = review.findings or {}
+  if #review_findings == 0 then
+    return result
+  end
+
+  local findings = result.findings or {}
+  local had_findings = #findings > 0
+  for i = 1, #review_findings do
+    findings[#findings + 1] = review_findings[i]
+  end
+  result.findings = findings
+
+  local identity = result.identity or {}
+  if identity.product == nil then
+    identity.product = review.product
+    identity.version = review.observed_release
+    identity.confidence = "medium"
+    identity.basis = "Observed " .. tostring(review.product) .. " " .. tostring(review.observed_release) .. " in live HTTP Server header."
+    local signals = identity.signals or {}
+    signals[#signals + 1] = "server_header_" .. tostring(review.product) .. "_release"
+    identity.signals = signals
+  end
+  result.identity = identity
+
+  if type(assessment) ~= "table" then
+    assessment = {}
+    result.assessment = assessment
+  end
+  local review_note = tostring(#review_findings) .. " " .. tostring(review.product) .. " " .. tostring(review.observed_release)
+    .. " affected-release review signal(s); module configuration, edition, and vendor backports remain unverified."
+  assessment.verdict = "unknown"
+  if had_findings then
+    assessment.summary = tostring(assessment.summary or "") .. " Also " .. review_note
+  else
+    assessment.outcome = "matched"
+    assessment.confidence = "medium"
+    assessment.summary = "Live HTTP Server header matched " .. review_note
+    result.reason = {
+      code = "affected_release_observed",
+      detail = "Affected upstream release observed on live HTTP response; runtime configuration and exploitation were not verified.",
+    }
+  end
+  return result
+end
+
+-- Evaluate the single bounded HTTP response against the Apache HTTP Server
+-- advisory/lifecycle rules and the NGINX Open Source lifecycle calendar.
+local function observe_release_response(ctx, path, method, res)
+  if not res.ok then
+    return {
+      identity = {
+        confidence = "none",
+        basis = "No valid HTTP response was received.",
+      },
+      assessment = {
+        verdict = "unknown",
+        outcome = "unavailable",
+        confidence = "none",
+        summary = "Single bounded HTTP " .. method .. " to " .. path .. " did not return a valid HTTP response.",
+        observations = {
+          checked_path = path,
+          http_method = method,
+          classification = "request_failed",
+          error_code = res.error_code or "transport_error",
+        },
+      },
+      reason = {
+        code = res.error_code or "request_failed",
+        detail = res.error or "HTTP request failed before a response was received.",
+      },
+    }
+  end
+
+  local service_name = ctx.target.tls and "https" or "http"
+  local base_signals = { "http_status_" .. tostring(res.status) }
+
+  if res.header_truncated("server") then
+    return {
+      identity = {
+        service = service_name,
+        confidence = "low",
+        signals = base_signals,
+        basis = "Observed an HTTP response, but the Server header was truncated.",
+      },
+      assessment = {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = "HTTP Server header was truncated; live release identity could not be verified.",
+        observations = {
+          checked_path = path,
+          http_method = method,
+          http_status = res.status,
+          classification = "server_header_truncated",
+          source_kind = "http_server_header",
+        },
+      },
+      reason = {
+        code = "server_header_truncated",
+        detail = "Truncated Server header prevents reliable product/release attribution.",
+      },
+    }
+  end
+
+  local parsed = parse_live_server_header(res.header_values("server"))
+
+  if parsed.status == "missing_server_header" then
+    return {
+      identity = {
+        service = service_name,
+        confidence = "low",
+        signals = base_signals,
+        basis = "Observed an HTTP response with no Server header.",
+      },
+      assessment = {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = "Live HTTP response omitted the Server header; release rules cannot be evaluated.",
+        observations = {
+          checked_path = path,
+          http_method = method,
+          http_status = res.status,
+          classification = "missing_server_header",
+          source_kind = "http_server_header",
+        },
+      },
+      reason = {
+        code = "missing_server_header",
+        detail = "Server header absent from live HTTP response; target inventory is never used as evidence.",
+      },
+    }
+  end
+
+  if parsed.status == "unsupported_http_server_product" then
+    return {
+      identity = {
+        service = service_name,
+        confidence = "low",
+        signals = base_signals,
+        basis = "Observed a live HTTP Server header outside the covered Apache HTTP Server and NGINX Open Source families.",
+      },
+      assessment = {
+        verdict = "unknown",
+        outcome = "not_matched",
+        confidence = "high",
+        summary = "Live HTTP Server header did not identify a covered Apache HTTP Server or NGINX Open Source product; release rules do not apply.",
+        observations = {
+          checked_path = path,
+          http_method = method,
+          http_status = res.status,
+          classification = "unsupported_http_server_product",
+          product_family = "other",
+          source_kind = "http_server_header",
+        },
+      },
+      reason = {
+        code = "unsupported_http_server_product",
+        detail = "Live Server header does not match Apache HTTP Server or NGINX Open Source.",
+      },
+    }
+  end
+
+  if parsed.status == "ambiguous_server_header" then
+    return {
+      identity = {
+        service = service_name,
+        confidence = "low",
+        signals = base_signals,
+        basis = "Observed an ambiguous or multi-server HTTP Server header.",
+      },
+      assessment = {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = "Live HTTP Server header was ambiguous; release rules were not applied.",
+        observations = {
+          checked_path = path,
+          http_method = method,
+          http_status = res.status,
+          classification = "ambiguous_server_header",
+          source_kind = "http_server_header",
+        },
+      },
+      reason = {
+        code = "ambiguous_server_header",
+        detail = parsed.detail or "Server header could not be unambiguously attributed to one HTTP server release.",
+      },
+    }
+  end
+
+  if parsed.status == "commercial_edition_not_oss" then
+    return {
+      identity = {
+        service = service_name,
+        product = parsed.product,
+        confidence = "medium",
+        signals = { "http_status_" .. tostring(res.status), "server_header_nginx_commercial" },
+        basis = "Observed a commercial NGINX Plus or non-OSS NGINX edition marker in the live HTTP Server header.",
+      },
+      assessment = {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = "Live HTTP Server header indicates commercial NGINX Plus rather than NGINX Open Source; upstream open-source lifecycle rules do not apply.",
+        observations = {
+          checked_path = path,
+          http_method = method,
+          http_status = res.status,
+          classification = "commercial_edition_not_oss",
+          product = parsed.product,
+          edition = "nginx_plus_or_commercial",
+          source_kind = "http_server_header",
+          vendor_entitlement = "unknown",
+        },
+      },
+      reason = {
+        code = "commercial_edition_not_oss",
+        detail = parsed.detail or "Commercial NGINX Plus uses a separate F5 support lifecycle outside NGINX Open Source.",
+      },
+    }
+  end
+
+  if parsed.status == "vendor_backport_unverified" then
+    return {
+      identity = {
+        service = service_name,
+        product = parsed.product,
+        version = parsed.release,
+        confidence = "medium",
+        signals = { "http_status_" .. tostring(res.status), "downstream_vendor_qualifier" },
+        basis = "Observed " .. parsed.product .. " with a downstream distribution version suffix in live HTTP Server header.",
+      },
+      assessment = {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = "Live HTTP Server header reported " .. parsed.product .. " with a downstream distribution version suffix (" .. tostring(parsed.vendor_qualifier) .. "); distribution security maintenance and backports cannot be determined from the banner.",
+        observations = {
+          checked_path = path,
+          http_method = method,
+          http_status = res.status,
+          classification = "vendor_backport_unverified",
+          product = parsed.product,
+          release = parsed.release,
+          vendor_qualifier = parsed.vendor_qualifier,
+          backport_risk = true,
+          source_kind = "http_server_header",
+          deployment_source = "unknown",
+          patch_state = "unknown",
+          vendor_entitlement = "unknown",
+        },
+      },
+      reason = {
+        code = "vendor_backport_unverified",
+        detail = "Downstream distribution version suffix detected; upstream lifecycle/advisory status cannot be attributed to this deployment.",
+      },
+    }
+  end
+
+  if parsed.status == "release_redacted" or parsed.status == "release_incomplete"
+    or parsed.status == "prerelease_or_custom_build" or parsed.status == "malformed_release" then
+    local sig = parsed.family == "nginx" and "server_header_nginx_product" or "server_header_apache_product"
+    return {
+      identity = {
+        service = service_name,
+        product = parsed.product,
+        confidence = "medium",
+        signals = { "http_status_" .. tostring(res.status), sig },
+        basis = "Observed " .. parsed.product .. " product token without a complete upstream GA major.minor.patch release.",
+      },
+      assessment = {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = parsed.product .. " identified on live response, but release version is redacted, incomplete, prerelease, or malformed (" .. parsed.status .. ").",
+        observations = {
+          checked_path = path,
+          http_method = method,
+          http_status = res.status,
+          classification = parsed.status,
+          product = parsed.product,
+          source_kind = "http_server_header",
+        },
+      },
+      reason = {
+        code = parsed.status,
+        detail = "Complete upstream major.minor.patch " .. parsed.product .. " release was not published in the live Server header.",
+      },
+    }
+  end
+
+  -- Route NGINX Open Source releases to the rank-160 lifecycle evaluator.
+  if parsed.family == "nginx" then
+    return observe_nginx(parsed, res, service_name, path, method)
+  end
+
+  -- Evaluate ONE observed release against ALL Apache HTTP Server rules locally.
+  local batch, merr, engine_used = evaluate_apache_rules(parsed.release, {
+    platform = parsed.platform,
+    backport_risk = parsed.backport_risk,
+  })
+  if not batch then
+    local unavailable = (merr == "release_matcher_unavailable")
+    return {
+      identity = {
+        service = service_name,
+        product = "Apache HTTP Server",
+        version = parsed.release,
+        confidence = "medium",
+        signals = { "http_status_" .. tostring(res.status), "server_header_apache_release" },
+        basis = "Observed Apache HTTP Server " .. parsed.release .. " in live HTTP Server header.",
+      },
+      assessment = {
+        verdict = "unknown",
+        outcome = unavailable and "unavailable" or "inconclusive",
+        confidence = "none",
+        summary = unavailable
+          and "Live HTTP Server header reported Apache HTTP Server " .. parsed.release .. ", but this Scribe runtime does not expose the required pure Go 'release' matcher library."
+          or "Observed Apache HTTP Server release could not be parsed under explicit Apache HTTP Server semantics.",
+        observations = {
+          checked_path = path,
+          http_method = method,
+          http_status = res.status,
+          classification = unavailable and "release_matcher_unavailable" or "release_parse_failed",
+          product = "Apache HTTP Server",
+          release = parsed.release,
+          source_kind = "http_server_header",
+          matcher_engine = engine_used,
+        },
+      },
+      reason = {
+        code = unavailable and "release_matcher_unavailable" or "release_parse_failed",
+        detail = unavailable
+          and "Scribe runtime lacks the required pure Go 'release' built-in library (SiriusScan/scribe PR #29); failing closed to unknown with zero findings."
+          or tostring(merr or "release parsing failed"),
+      },
+    }
+  end
+
+  local observed_identity = {
+    service = service_name,
+    product = "Apache HTTP Server",
+    version = parsed.release,
+    confidence = parsed.backport_risk and "medium" or "high",
+    signals = {
+      "http_status_" .. tostring(res.status),
+      "server_header_apache_release",
+      parsed.backport_risk and "downstream_vendor_qualifier" or ("platform_" .. parsed.platform),
+    },
+    basis = "Observed Apache HTTP Server " .. parsed.release .. " in live HTTP Server header.",
+  }
+
+  local obs = {
+    checked_path = path,
+    http_method = method,
+    http_status = res.status,
+    product = "Apache HTTP Server",
+    release = parsed.release,
+    branch = batch.release.branch or parsed.branch,
+    branch_class = batch.release.branch_class or "unknown",
+    platform = parsed.platform,
+    source_kind = "http_server_header",
+    matcher_engine = engine_used,
+    rules_evaluated = #batch.results,
+    in_range_count = batch.in_range_count,
+    matched_count = batch.matched_count,
+    unknown_count = batch.unknown_count,
+    backport_risk = parsed.backport_risk,
+  }
+  if parsed.vendor_qualifier then
+    obs.vendor_qualifier = parsed.vendor_qualifier
+  end
+
+  -- Downstream distribution/vendor qualifier: backports cannot be ruled out.
+  if parsed.backport_risk then
+    obs.classification = "vendor_backport_unverified"
+    obs.patch_state = "vendor_backport_unverified"
+    return {
+      identity = observed_identity,
+      assessment = {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = "Live HTTP Server header reported Apache HTTP Server " .. parsed.release .. " with a downstream distribution/vendor qualifier (" .. tostring(parsed.vendor_qualifier) .. "); vendor backports and extended support cannot be determined from the banner.",
+        observations = obs,
+      },
+      reason = {
+        code = "vendor_backport_unverified",
+        detail = "Downstream distribution packages routinely backport security fixes without changing the upstream base version; no affirmative CVE or EOL finding is emitted.",
+      },
+    }
+  end
+
+  -- Odd development branch (e.g. 2.1.x, 2.3.x).
+  if batch.release.branch_class == "development" then
+    obs.classification = "development_branch"
+    obs.patch_state = "development_branch"
+    return {
+      identity = observed_identity,
+      assessment = {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = "Live HTTP Server header reported an Apache HTTP Server odd-minor development branch (" .. parsed.release .. "); GA advisory and EOL rules are not applied.",
+        observations = obs,
+      },
+      reason = {
+        code = "development_branch",
+        detail = "Apache HTTP Server odd-minor branches are alpha/beta development trees outside the GA release matrix.",
+      },
+    }
+  end
+
+  local findings = {}
+  local prereq_gated_ids = {}
+  for i = 1, #batch.results do
+    local rm = batch.results[i]
+    local rule = APACHE_RULE_BY_ID[rm.id]
+    if rm.outcome == "matched" and rule then
+      if rule.kind == "lifecycle" then
+        local eol_date = APACHE_EOL_DATES[obs.branch] or "unknown"
+        findings[#findings + 1] = {
+          id = rule.id,
+          title = rule.title,
+          severity = "info",
+          evidence = "Live HTTP " .. method .. " " .. path .. " reported upstream Apache HTTP Server " .. parsed.release .. " (branch " .. obs.branch .. "), which reached upstream end of security support on " .. eol_date .. ". Downstream or extended support is not evaluated.",
+          references = { APACHE_RELEASE_URL, APACHE_EOL_REF_URL },
+          metadata = {
+            schema_version = 1,
+            catalog_condition_id = rule.catalog_condition_id,
+            evidence_class = "lifecycle",
+            decision_scope = "upstream_lifecycle_observation",
+            product = "Apache HTTP Server",
+            release = parsed.release,
+            branch = obs.branch,
+            platform = parsed.platform,
+            source_kind = "http_server_header",
+            patch_state = "upstream_eol_branch",
+            prerequisites_verified = false,
+            release_in_range = true,
+            applicability_state = "upstream_eol_observed",
+            support_tier = "upstream_eol",
+            end_of_support_date = eol_date,
+            exploitation_verified = false,
+            impact_verified = false,
+          },
+        }
+      else
+        -- Emit a distinct zero-risk review finding (never a canonical CVE ID):
+        -- Community maps this to SIRIUS-REVIEW-<CVE> with review=true,
+        -- risk_score=0, CVEID="", related_cve=<CVE>, tag "patch-review".
+        findings[#findings + 1] = {
+          id = "review-" .. rule.id:lower(),
+          title = rule.title .. ": needs review",
+          severity = "info",
+          evidence = "Live HTTP " .. method .. " " .. path .. " reported Apache HTTP Server " .. parsed.release .. ", within vendor-affected range " .. rule.range_label .. " (fixed in " .. rule.fixed_in .. "). Needs review: banner alone cannot prove unbackported binary or deployment configuration; exploitation not tested.",
+          references = { APACHE_SEC_24_URL, "https://nvd.nist.gov/vuln/detail/" .. rule.id },
+          metadata = {
+            schema_version = 1,
+            evidence_class = "affected_release",
+            review = true,
+            related_cve = rule.id,
+            advisory_id = rule.id,
+            decision_scope = "affected_release_review_signal",
+            product = "Apache HTTP Server",
+            release = parsed.release,
+            branch = obs.branch,
+            platform = parsed.platform,
+            source_kind = "http_server_header",
+            vendor_severity = rule.vendor_severity,
+            fixed_in = rule.fixed_in,
+            affected_range = rule.range_label,
+            patch_state = "upstream_release_observed_unverified",
+            prerequisites_verified = false,
+            release_in_range = true,
+            applicability_state = "affected_release_review_candidate",
+            exploitation_verified = false,
+            impact_verified = false,
+            impact_note = rule.impact_note,
+            cisa_kev = rule.cisa_kev,
+          },
+        }
+      end
+    elseif rm.outcome == "unknown" and rm.in_range then
+      prereq_gated_ids[#prereq_gated_ids + 1] = rm.id
+    end
+  end
+
+  obs.prerequisite_gated_in_range = #prereq_gated_ids
+
+  if #findings > 0 then
+    obs.classification = "affected_release_observed"
+    obs.patch_state = "upstream_release_observed"
+    -- Keep verdict = "unknown" to distinguish affected-release / lifecycle
+    -- observation from verified runtime impact or active exploitation.
+    return {
+      identity = observed_identity,
+      assessment = {
+        verdict = "unknown",
+        outcome = "matched",
+        confidence = "medium",
+        summary = "Live HTTP Server header reported upstream Apache HTTP Server " .. parsed.release .. ", matching " .. tostring(#findings) .. " applicable release rule(s) (" .. tostring(#prereq_gated_ids) .. " conditional rule(s) left unknown). Affected-release observation only; exploitation not verified.",
+        observations = obs,
+      },
+      reason = {
+        code = "affected_release_observed",
+        detail = "Affected upstream release or EOL branch observed on live HTTP response; runtime configuration and exploitation were not verified.",
+      },
+      findings = findings,
+    }
+  end
+
+  if #prereq_gated_ids > 0 then
+    obs.classification = "prerequisites_unverified"
+    obs.patch_state = "upstream_release_observed"
+    return {
+      identity = observed_identity,
+      assessment = {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = "Live HTTP Server header reported upstream Apache HTTP Server " .. parsed.release .. "; " .. tostring(#prereq_gated_ids) .. " conditional advisory rule(s) are in range but require unverified module, platform, or configuration prerequisites.",
+        observations = obs,
+      },
+      reason = {
+        code = "prerequisites_unverified",
+        detail = "No unconditional core advisory or EOL rule matched; conditional module/platform/configuration prerequisites cannot be verified from one ordinary HTTP response.",
+      },
+    }
+  end
+
+  obs.classification = "no_applicable_match"
+  obs.patch_state = "upstream_release_observed"
+  return {
+    identity = observed_identity,
+    assessment = {
+      verdict = "unknown",
+      outcome = "not_matched",
+      confidence = "high",
+      summary = "Live HTTP Server header reported upstream Apache HTTP Server " .. parsed.release .. "; no applicable Apache HTTP Server advisory or EOL rule in this catalog slice matched.",
+      observations = obs,
+    },
+    reason = {
+      code = "no_applicable_release_rule_matched",
+      detail = "Observed upstream Apache HTTP Server release is outside all applicable advisory and EOL ranges in this catalog slice.",
+    },
+  }
+end
+
 local MODULE_SPEC = {
   id = "http-server-release",
   name = "HTTP Server Release Advisory and Lifecycle Observer",
@@ -1322,6 +2600,11 @@ local MODULE_SPEC = {
         return false, "args.method must be 'HEAD' or 'GET'"
       end
     end
+    if args.affected_release_review ~= nil then
+      if type(args.affected_release_review) ~= "string" or not VALID_REVIEW_SCOPES[args.affected_release_review] then
+        return false, "args.affected_release_review must be 'apache' or 'all'"
+      end
+    end
     if args.enabled ~= nil and type(args.enabled) ~= "boolean" then
       return false, "args.enabled must be a boolean"
     end
@@ -1349,6 +2632,36 @@ local MODULE_SPEC = {
     local path = (type(ctx.args.path) == "string" and ctx.args.path ~= "") and ctx.args.path or DEFAULT_PATH
     local method = (type(ctx.args.method) == "string" and trim_ws(ctx.args.method) ~= "")
       and trim_ws(ctx.args.method):upper() or "HEAD"
+    local review_scope = type(ctx.args.affected_release_review) == "string"
+      and ctx.args.affected_release_review or REVIEW_SCOPE_DEFAULT
+
+    -- Opt-in NGINX/lighttpd affected-release review requires Scribe's pure Go
+    -- `release` library; fail closed BEFORE any dial when it is unavailable.
+    if review_scope == "all" and not REVIEW_RELEASE then
+      return {
+        identity = {
+          confidence = "none",
+          basis = "No request was sent: the required release matcher library is unavailable.",
+        },
+        assessment = {
+          verdict = "unknown",
+          outcome = "unavailable",
+          confidence = "none",
+          summary = "Affected-release review was selected, but this Scribe runtime does not expose the required pure Go 'release' matcher library; no request was sent.",
+          observations = {
+            checked_path = path,
+            http_method = method,
+            classification = "release_matcher_unavailable",
+            matcher_engine = "unavailable",
+            affected_release_review = review_summary("release_helper_unavailable", nil, nil, 0, 0, false),
+          },
+        },
+        reason = {
+          code = "release_matcher_unavailable",
+          detail = "Scribe runtime lacks the required pure Go 'release' built-in library; failing closed with zero requests and zero findings.",
+        },
+      }
+    end
 
     local res
     if method == "GET" then
@@ -1357,506 +2670,13 @@ local MODULE_SPEC = {
       res = ctx.http_head(path)
     end
 
-    if not res.ok then
-      return {
-        identity = {
-          confidence = "none",
-          basis = "No valid HTTP response was received.",
-        },
-        assessment = {
-          verdict = "unknown",
-          outcome = "unavailable",
-          confidence = "none",
-          summary = "Single bounded HTTP " .. method .. " to " .. path .. " did not return a valid HTTP response.",
-          observations = {
-            checked_path = path,
-            http_method = method,
-            classification = "request_failed",
-            error_code = res.error_code or "transport_error",
-          },
-        },
-        reason = {
-          code = res.error_code or "request_failed",
-          detail = res.error or "HTTP request failed before a response was received.",
-        },
-      }
+    local result = observe_release_response(ctx, path, method, res)
+    -- Reuse the same observation: the review reads the Server header from the
+    -- response above and never issues a request of its own.
+    if review_scope == "all" and res.ok and not res.header_truncated("server") then
+      result = merge_affected_release_review(result, evaluate_affected_release_review(res.header_values("server")))
     end
-
-    local service_name = ctx.target.tls and "https" or "http"
-    local base_signals = { "http_status_" .. tostring(res.status) }
-
-    if res.header_truncated("server") then
-      return {
-        identity = {
-          service = service_name,
-          confidence = "low",
-          signals = base_signals,
-          basis = "Observed an HTTP response, but the Server header was truncated.",
-        },
-        assessment = {
-          verdict = "unknown",
-          outcome = "inconclusive",
-          confidence = "none",
-          summary = "HTTP Server header was truncated; live release identity could not be verified.",
-          observations = {
-            checked_path = path,
-            http_method = method,
-            http_status = res.status,
-            classification = "server_header_truncated",
-            source_kind = "http_server_header",
-          },
-        },
-        reason = {
-          code = "server_header_truncated",
-          detail = "Truncated Server header prevents reliable product/release attribution.",
-        },
-      }
-    end
-
-    local parsed = parse_live_server_header(res.header_values("server"))
-
-    if parsed.status == "missing_server_header" then
-      return {
-        identity = {
-          service = service_name,
-          confidence = "low",
-          signals = base_signals,
-          basis = "Observed an HTTP response with no Server header.",
-        },
-        assessment = {
-          verdict = "unknown",
-          outcome = "inconclusive",
-          confidence = "none",
-          summary = "Live HTTP response omitted the Server header; release rules cannot be evaluated.",
-          observations = {
-            checked_path = path,
-            http_method = method,
-            http_status = res.status,
-            classification = "missing_server_header",
-            source_kind = "http_server_header",
-          },
-        },
-        reason = {
-          code = "missing_server_header",
-          detail = "Server header absent from live HTTP response; target inventory is never used as evidence.",
-        },
-      }
-    end
-
-    if parsed.status == "unsupported_http_server_product" then
-      return {
-        identity = {
-          service = service_name,
-          confidence = "low",
-          signals = base_signals,
-          basis = "Observed a live HTTP Server header outside the covered Apache HTTP Server and NGINX Open Source families.",
-        },
-        assessment = {
-          verdict = "unknown",
-          outcome = "not_matched",
-          confidence = "high",
-          summary = "Live HTTP Server header did not identify a covered Apache HTTP Server or NGINX Open Source product; release rules do not apply.",
-          observations = {
-            checked_path = path,
-            http_method = method,
-            http_status = res.status,
-            classification = "unsupported_http_server_product",
-            product_family = "other",
-            source_kind = "http_server_header",
-          },
-        },
-        reason = {
-          code = "unsupported_http_server_product",
-          detail = "Live Server header does not match Apache HTTP Server or NGINX Open Source.",
-        },
-      }
-    end
-
-    if parsed.status == "ambiguous_server_header" then
-      return {
-        identity = {
-          service = service_name,
-          confidence = "low",
-          signals = base_signals,
-          basis = "Observed an ambiguous or multi-server HTTP Server header.",
-        },
-        assessment = {
-          verdict = "unknown",
-          outcome = "inconclusive",
-          confidence = "none",
-          summary = "Live HTTP Server header was ambiguous; release rules were not applied.",
-          observations = {
-            checked_path = path,
-            http_method = method,
-            http_status = res.status,
-            classification = "ambiguous_server_header",
-            source_kind = "http_server_header",
-          },
-        },
-        reason = {
-          code = "ambiguous_server_header",
-          detail = parsed.detail or "Server header could not be unambiguously attributed to one HTTP server release.",
-        },
-      }
-    end
-
-    if parsed.status == "commercial_edition_not_oss" then
-      return {
-        identity = {
-          service = service_name,
-          product = parsed.product,
-          confidence = "medium",
-          signals = { "http_status_" .. tostring(res.status), "server_header_nginx_commercial" },
-          basis = "Observed a commercial NGINX Plus or non-OSS NGINX edition marker in the live HTTP Server header.",
-        },
-        assessment = {
-          verdict = "unknown",
-          outcome = "inconclusive",
-          confidence = "none",
-          summary = "Live HTTP Server header indicates commercial NGINX Plus rather than NGINX Open Source; upstream open-source lifecycle rules do not apply.",
-          observations = {
-            checked_path = path,
-            http_method = method,
-            http_status = res.status,
-            classification = "commercial_edition_not_oss",
-            product = parsed.product,
-            edition = "nginx_plus_or_commercial",
-            source_kind = "http_server_header",
-            vendor_entitlement = "unknown",
-          },
-        },
-        reason = {
-          code = "commercial_edition_not_oss",
-          detail = parsed.detail or "Commercial NGINX Plus uses a separate F5 support lifecycle outside NGINX Open Source.",
-        },
-      }
-    end
-
-    if parsed.status == "vendor_backport_unverified" then
-      return {
-        identity = {
-          service = service_name,
-          product = parsed.product,
-          version = parsed.release,
-          confidence = "medium",
-          signals = { "http_status_" .. tostring(res.status), "downstream_vendor_qualifier" },
-          basis = "Observed " .. parsed.product .. " with a downstream distribution version suffix in live HTTP Server header.",
-        },
-        assessment = {
-          verdict = "unknown",
-          outcome = "inconclusive",
-          confidence = "none",
-          summary = "Live HTTP Server header reported " .. parsed.product .. " with a downstream distribution version suffix (" .. tostring(parsed.vendor_qualifier) .. "); distribution security maintenance and backports cannot be determined from the banner.",
-          observations = {
-            checked_path = path,
-            http_method = method,
-            http_status = res.status,
-            classification = "vendor_backport_unverified",
-            product = parsed.product,
-            release = parsed.release,
-            vendor_qualifier = parsed.vendor_qualifier,
-            backport_risk = true,
-            source_kind = "http_server_header",
-            deployment_source = "unknown",
-            patch_state = "unknown",
-            vendor_entitlement = "unknown",
-          },
-        },
-        reason = {
-          code = "vendor_backport_unverified",
-          detail = "Downstream distribution version suffix detected; upstream lifecycle/advisory status cannot be attributed to this deployment.",
-        },
-      }
-    end
-
-    if parsed.status == "release_redacted" or parsed.status == "release_incomplete"
-      or parsed.status == "prerelease_or_custom_build" or parsed.status == "malformed_release" then
-      local sig = parsed.family == "nginx" and "server_header_nginx_product" or "server_header_apache_product"
-      return {
-        identity = {
-          service = service_name,
-          product = parsed.product,
-          confidence = "medium",
-          signals = { "http_status_" .. tostring(res.status), sig },
-          basis = "Observed " .. parsed.product .. " product token without a complete upstream GA major.minor.patch release.",
-        },
-        assessment = {
-          verdict = "unknown",
-          outcome = "inconclusive",
-          confidence = "none",
-          summary = parsed.product .. " identified on live response, but release version is redacted, incomplete, prerelease, or malformed (" .. parsed.status .. ").",
-          observations = {
-            checked_path = path,
-            http_method = method,
-            http_status = res.status,
-            classification = parsed.status,
-            product = parsed.product,
-            source_kind = "http_server_header",
-          },
-        },
-        reason = {
-          code = parsed.status,
-          detail = "Complete upstream major.minor.patch " .. parsed.product .. " release was not published in the live Server header.",
-        },
-      }
-    end
-
-    -- Route NGINX Open Source releases to the rank-160 lifecycle evaluator.
-    if parsed.family == "nginx" then
-      return observe_nginx(parsed, res, service_name, path, method)
-    end
-
-    -- Evaluate ONE observed release against ALL Apache HTTP Server rules locally.
-    local batch, merr, engine_used = evaluate_apache_rules(parsed.release, {
-      platform = parsed.platform,
-      backport_risk = parsed.backport_risk,
-    })
-    if not batch then
-      local unavailable = (merr == "release_matcher_unavailable")
-      return {
-        identity = {
-          service = service_name,
-          product = "Apache HTTP Server",
-          version = parsed.release,
-          confidence = "medium",
-          signals = { "http_status_" .. tostring(res.status), "server_header_apache_release" },
-          basis = "Observed Apache HTTP Server " .. parsed.release .. " in live HTTP Server header.",
-        },
-        assessment = {
-          verdict = "unknown",
-          outcome = unavailable and "unavailable" or "inconclusive",
-          confidence = "none",
-          summary = unavailable
-            and "Live HTTP Server header reported Apache HTTP Server " .. parsed.release .. ", but this Scribe runtime does not expose the required pure Go 'release' matcher library."
-            or "Observed Apache HTTP Server release could not be parsed under explicit Apache HTTP Server semantics.",
-          observations = {
-            checked_path = path,
-            http_method = method,
-            http_status = res.status,
-            classification = unavailable and "release_matcher_unavailable" or "release_parse_failed",
-            product = "Apache HTTP Server",
-            release = parsed.release,
-            source_kind = "http_server_header",
-            matcher_engine = engine_used,
-          },
-        },
-        reason = {
-          code = unavailable and "release_matcher_unavailable" or "release_parse_failed",
-          detail = unavailable
-            and "Scribe runtime lacks the required pure Go 'release' built-in library (SiriusScan/scribe PR #29); failing closed to unknown with zero findings."
-            or tostring(merr or "release parsing failed"),
-        },
-      }
-    end
-
-    local observed_identity = {
-      service = service_name,
-      product = "Apache HTTP Server",
-      version = parsed.release,
-      confidence = parsed.backport_risk and "medium" or "high",
-      signals = {
-        "http_status_" .. tostring(res.status),
-        "server_header_apache_release",
-        parsed.backport_risk and "downstream_vendor_qualifier" or ("platform_" .. parsed.platform),
-      },
-      basis = "Observed Apache HTTP Server " .. parsed.release .. " in live HTTP Server header.",
-    }
-
-    local obs = {
-      checked_path = path,
-      http_method = method,
-      http_status = res.status,
-      product = "Apache HTTP Server",
-      release = parsed.release,
-      branch = batch.release.branch or parsed.branch,
-      branch_class = batch.release.branch_class or "unknown",
-      platform = parsed.platform,
-      source_kind = "http_server_header",
-      matcher_engine = engine_used,
-      rules_evaluated = #batch.results,
-      in_range_count = batch.in_range_count,
-      matched_count = batch.matched_count,
-      unknown_count = batch.unknown_count,
-      backport_risk = parsed.backport_risk,
-    }
-    if parsed.vendor_qualifier then
-      obs.vendor_qualifier = parsed.vendor_qualifier
-    end
-
-    -- Downstream distribution/vendor qualifier: backports cannot be ruled out.
-    if parsed.backport_risk then
-      obs.classification = "vendor_backport_unverified"
-      obs.patch_state = "vendor_backport_unverified"
-      return {
-        identity = observed_identity,
-        assessment = {
-          verdict = "unknown",
-          outcome = "inconclusive",
-          confidence = "none",
-          summary = "Live HTTP Server header reported Apache HTTP Server " .. parsed.release .. " with a downstream distribution/vendor qualifier (" .. tostring(parsed.vendor_qualifier) .. "); vendor backports and extended support cannot be determined from the banner.",
-          observations = obs,
-        },
-        reason = {
-          code = "vendor_backport_unverified",
-          detail = "Downstream distribution packages routinely backport security fixes without changing the upstream base version; no affirmative CVE or EOL finding is emitted.",
-        },
-      }
-    end
-
-    -- Odd development branch (e.g. 2.1.x, 2.3.x).
-    if batch.release.branch_class == "development" then
-      obs.classification = "development_branch"
-      obs.patch_state = "development_branch"
-      return {
-        identity = observed_identity,
-        assessment = {
-          verdict = "unknown",
-          outcome = "inconclusive",
-          confidence = "none",
-          summary = "Live HTTP Server header reported an Apache HTTP Server odd-minor development branch (" .. parsed.release .. "); GA advisory and EOL rules are not applied.",
-          observations = obs,
-        },
-        reason = {
-          code = "development_branch",
-          detail = "Apache HTTP Server odd-minor branches are alpha/beta development trees outside the GA release matrix.",
-        },
-      }
-    end
-
-    local findings = {}
-    local prereq_gated_ids = {}
-    for i = 1, #batch.results do
-      local rm = batch.results[i]
-      local rule = APACHE_RULE_BY_ID[rm.id]
-      if rm.outcome == "matched" and rule then
-        if rule.kind == "lifecycle" then
-          local eol_date = APACHE_EOL_DATES[obs.branch] or "unknown"
-          findings[#findings + 1] = {
-            id = rule.id,
-            title = rule.title,
-            severity = "info",
-            evidence = "Live HTTP " .. method .. " " .. path .. " reported upstream Apache HTTP Server " .. parsed.release .. " (branch " .. obs.branch .. "), which reached upstream end of security support on " .. eol_date .. ". Downstream or extended support is not evaluated.",
-            references = { APACHE_RELEASE_URL, APACHE_EOL_REF_URL },
-            metadata = {
-              schema_version = 1,
-              catalog_condition_id = rule.catalog_condition_id,
-              evidence_class = "lifecycle",
-              decision_scope = "upstream_lifecycle_observation",
-              product = "Apache HTTP Server",
-              release = parsed.release,
-              branch = obs.branch,
-              platform = parsed.platform,
-              source_kind = "http_server_header",
-              patch_state = "upstream_eol_branch",
-              prerequisites_verified = false,
-              release_in_range = true,
-              applicability_state = "upstream_eol_observed",
-              support_tier = "upstream_eol",
-              end_of_support_date = eol_date,
-              exploitation_verified = false,
-              impact_verified = false,
-            },
-          }
-        else
-          -- Emit a distinct zero-risk review finding (never a canonical CVE ID):
-          -- Community maps this to SIRIUS-REVIEW-<CVE> with review=true,
-          -- risk_score=0, CVEID="", related_cve=<CVE>, tag "patch-review".
-          findings[#findings + 1] = {
-            id = "review-" .. rule.id:lower(),
-            title = rule.title .. ": needs review",
-            severity = "info",
-            evidence = "Live HTTP " .. method .. " " .. path .. " reported Apache HTTP Server " .. parsed.release .. ", within vendor-affected range " .. rule.range_label .. " (fixed in " .. rule.fixed_in .. "). Needs review: banner alone cannot prove unbackported binary or deployment configuration; exploitation not tested.",
-            references = { APACHE_SEC_24_URL, "https://nvd.nist.gov/vuln/detail/" .. rule.id },
-            metadata = {
-              schema_version = 1,
-              evidence_class = "affected_release",
-              review = true,
-              related_cve = rule.id,
-              advisory_id = rule.id,
-              decision_scope = "affected_release_review_signal",
-              product = "Apache HTTP Server",
-              release = parsed.release,
-              branch = obs.branch,
-              platform = parsed.platform,
-              source_kind = "http_server_header",
-              vendor_severity = rule.vendor_severity,
-              fixed_in = rule.fixed_in,
-              affected_range = rule.range_label,
-              patch_state = "upstream_release_observed_unverified",
-              prerequisites_verified = false,
-              release_in_range = true,
-              applicability_state = "affected_release_review_candidate",
-              exploitation_verified = false,
-              impact_verified = false,
-              impact_note = rule.impact_note,
-              cisa_kev = rule.cisa_kev,
-            },
-          }
-        end
-      elseif rm.outcome == "unknown" and rm.in_range then
-        prereq_gated_ids[#prereq_gated_ids + 1] = rm.id
-      end
-    end
-
-    obs.prerequisite_gated_in_range = #prereq_gated_ids
-
-    if #findings > 0 then
-      obs.classification = "affected_release_observed"
-      obs.patch_state = "upstream_release_observed"
-      -- Keep verdict = "unknown" to distinguish affected-release / lifecycle
-      -- observation from verified runtime impact or active exploitation.
-      return {
-        identity = observed_identity,
-        assessment = {
-          verdict = "unknown",
-          outcome = "matched",
-          confidence = "medium",
-          summary = "Live HTTP Server header reported upstream Apache HTTP Server " .. parsed.release .. ", matching " .. tostring(#findings) .. " applicable release rule(s) (" .. tostring(#prereq_gated_ids) .. " conditional rule(s) left unknown). Affected-release observation only; exploitation not verified.",
-          observations = obs,
-        },
-        reason = {
-          code = "affected_release_observed",
-          detail = "Affected upstream release or EOL branch observed on live HTTP response; runtime configuration and exploitation were not verified.",
-        },
-        findings = findings,
-      }
-    end
-
-    if #prereq_gated_ids > 0 then
-      obs.classification = "prerequisites_unverified"
-      obs.patch_state = "upstream_release_observed"
-      return {
-        identity = observed_identity,
-        assessment = {
-          verdict = "unknown",
-          outcome = "inconclusive",
-          confidence = "none",
-          summary = "Live HTTP Server header reported upstream Apache HTTP Server " .. parsed.release .. "; " .. tostring(#prereq_gated_ids) .. " conditional advisory rule(s) are in range but require unverified module, platform, or configuration prerequisites.",
-          observations = obs,
-        },
-        reason = {
-          code = "prerequisites_unverified",
-          detail = "No unconditional core advisory or EOL rule matched; conditional module/platform/configuration prerequisites cannot be verified from one ordinary HTTP response.",
-        },
-      }
-    end
-
-    obs.classification = "no_applicable_match"
-    obs.patch_state = "upstream_release_observed"
-    return {
-      identity = observed_identity,
-      assessment = {
-        verdict = "unknown",
-        outcome = "not_matched",
-        confidence = "high",
-        summary = "Live HTTP Server header reported upstream Apache HTTP Server " .. parsed.release .. "; no applicable Apache HTTP Server advisory or EOL rule in this catalog slice matched.",
-        observations = obs,
-      },
-      reason = {
-        code = "no_applicable_release_rule_matched",
-        detail = "Observed upstream Apache HTTP Server release is outside all applicable advisory and EOL ranges in this catalog slice.",
-      },
-    }
+    return result
   end,
 }
 
