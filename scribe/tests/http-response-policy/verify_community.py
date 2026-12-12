@@ -21,7 +21,7 @@ def main():
     fixture = Path(__file__).resolve().with_name("community_test.go")
     replacements = {str(destination): str(fixture)}
     packages = ["./internal/scribe"]
-    tests = "TestPublishedHTTPResponsePolicy"
+    tests = "TestPublishedHTTPResponsePolicy|TestPublishedHTTPResponsePolicyObservedChecks"
     if args.saved_profile:
         if not (destination.parent / "policy_args.go").is_file():
             parser.error("the saved-profile fixture requires Community's profile policy arguments")
@@ -29,7 +29,7 @@ def main():
             fixture.with_name("profile_test.go")
         )
         packages.append("./internal/scan")
-        tests += "|TestPublishedMixedActiveSavedProfile"
+        tests += "|TestPublishedMixedActiveSavedProfile|TestPublishedObservedChecksSavedProfile"
     with tempfile.TemporaryDirectory() as temp:
         overlay = Path(temp) / "overlay.json"
         overlay.write_text(json.dumps({"Replace": replacements}))

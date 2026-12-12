@@ -5,6 +5,8 @@ local REFERENCES = {
   nosniff = "https://fetch.spec.whatwg.org/#x-content-type-options-header",
   csp = "https://www.w3.org/TR/CSP3/",
   mixed = "https://www.w3.org/TR/mixed-content/",
+  trace = "https://www.rfc-editor.org/rfc/rfc9110.html#name-trace",
+  internal_ip = "https://www.rfc-editor.org/rfc/rfc1918.html",
 }
 local VANTAGES = { internal = true, external = true, loopback = true }
 
@@ -194,6 +196,123 @@ local function report_only_state(resp, enforcing)
   return "report-only"
 end
 
+-- Server-generated fields that name a redirect target, the serving software or
+-- an intermediary. Arbitrary application fields are outside this check.
+local ADDRESS_HEADERS = {
+  "location", "content-location", "server", "x-backend-server", "x-server-ip", "x-upstream",
+  "x-forwarded-server", "via",
+}
+
+local function octet(text)
+  if #text > 3 or (#text > 1 and text:sub(1, 1) == "0") then return nil end
+  local value = tonumber(text)
+  return value and value <= 255 and value or nil
+end
+
+local function private_block(a, b)
+  if a == 10 then return "10.0.0.0/8" end
+  if a == 172 and b >= 16 and b <= 31 then return "172.16.0.0/12" end
+  if a == 192 and b == 168 then return "192.168.0.0/16" end
+end
+
+-- Dotted-quad literals delimited by characters outside [%w.]. In Server, a
+-- product version such as nginx/10.0.0.1 is not an address.
+local function ipv4_literals(text, product_field)
+  local found, pos = {}, 1
+  for _ = 1, 64 do
+    local s, e, a, b, c, d = text:find("(%d+)%.(%d+)%.(%d+)%.(%d+)", pos)
+    if not s then break end
+    local before, after = text:sub(s - 1, s - 1), text:sub(e + 1, e + 1)
+    local delimited = not before:match("[%w%.]") and not after:match("[%w%.]")
+    local version = product_field and before == "/" and text:sub(s - 2, s - 2) ~= "/"
+    a, b, c, d = octet(a), octet(b), octet(c), octet(d)
+    if delimited and not version and a and b and c and d then
+      found[#found + 1] = { ip = text:sub(s, e), a = a, b = b }
+    end
+    pos = e + 1
+  end
+  return found
+end
+
+-- Literals in the endpoint, the logical host and the requested path are
+-- authority or client input, not a disclosure.
+local function internal_ip_state(resp, target, path)
+  local excluded = {}
+  for _, source in ipairs({ target.ip, target.host, path }) do
+    if type(source) == "string" and source ~= "" then
+      excluded[source] = true
+      for _, literal in ipairs(ipv4_literals(source, false)) do excluded[literal.ip] = true end
+    end
+  end
+  local match, named, uncertain = nil, {}, false
+  for _, name in ipairs(ADDRESS_HEADERS) do
+    -- A cut field value could split a literal, so a truncated field is unknown.
+    if resp.header_truncated(name) then
+      uncertain = true
+    else
+      local hit = false
+      for _, value in ipairs(resp.header_values(name)) do
+        for _, literal in ipairs(ipv4_literals(value, name == "server")) do
+          local block = private_block(literal.a, literal.b)
+          if block and not excluded[literal.ip] then
+            hit = true
+            match = match or { header = name, ip = literal.ip, block = block }
+          end
+        end
+      end
+      if hit then named[#named + 1] = name end
+    end
+  end
+  if match then return "disclosed", match, named end
+  return uncertain and "unknown" or "absent"
+end
+
+local function message_http(resp)
+  if resp.header_truncated("content-type") then return false end
+  local types = resp.header_values("content-type")
+  if #types ~= 1 then return false end
+  local value = trim(types[1]):lower()
+  return value == "message/http" or value:match("^message/http[ \t]*;") ~= nil
+end
+
+-- The echoed message must start with this request's TRACE line for the
+-- selected path and carry the probe field in its header section.
+local function echoes_trace(resp)
+  local probe = resp.trace_probe
+  local prefix = probe.request_line:match("^(TRACE [^ ]+ )")
+  local request_line, probe_seen = nil, false
+  local lines = 0
+  for raw_line in (resp.body_slice .. "\n"):gmatch("([^\n]*)\n") do
+    lines = lines + 1
+    if lines > 256 then break end
+    local line = raw_line:gsub("\r$", "")
+    if request_line == nil then
+      if trim(line) ~= "" then
+        request_line = line
+        if request_line ~= prefix:sub(1, -2) and request_line:sub(1, #prefix) ~= prefix then return false end
+      end
+    elseif line == "" then
+      break
+    else
+      local name, value = line:match("^([^:]+):(.*)$")
+      if name and trim(name):lower() == probe.header and trim(value):lower() == probe.value then
+        probe_seen = true
+      end
+    end
+  end
+  return request_line ~= nil and probe_seen
+end
+
+local function trace_state(trace)
+  if not trace.ok then return "unknown" end
+  if (trace.http_version == "1.0" or trace.http_version == "1.1") and trace.status == 200
+      and message_http(trace) and echoes_trace(trace) then
+    return "echoed"
+  end
+  -- Only a complete reply without the affirmative echo is a negative.
+  return trace.body_truncated and "unknown" or "not-echoed"
+end
+
 local function observe(ctx)
   local policy = selected_policy(ctx.args)
   local path = policy and policy.path or "/"
@@ -206,6 +325,10 @@ local function observe(ctx)
     }
   end
   local check_mixed = policy and policy.require_no_mixed_active == true
+  -- Explicit opt-in checks. INTERNAL-IP reads the same response; TRACE adds
+  -- one request and is sent only after the GET established an HTTP origin.
+  local check_internal_ip = ctx.args.check_internal_ip == true
+  local check_trace = ctx.args.check_trace == true
   local resp = check_mixed and ctx.http_get_mixed_active(path) or ctx.http_get_selected_origin(path)
   local findings, states = {}, {}
   local scope_known = resp.ok and resp.headers_complete and resp.origin_scheme and resp.origin_class
@@ -289,13 +412,48 @@ local function observe(ctx)
     end
   end
 
+  if check_internal_ip then
+    states.internal_ip = "unknown"
+    if scope_known then
+      local state, match, named = internal_ip_state(resp, ctx.target, path)
+      states.internal_ip = state
+      if state == "disclosed" then
+        add("internal-ip", "HTTP response header discloses a private backend address", state, match.header,
+          REFERENCES.internal_ip)
+        local metadata = findings[#findings].metadata
+        metadata.address_scope = "rfc1918"
+        metadata.cidr_block = match.block
+        metadata.disclosed_ip = match.ip
+        metadata.matched_headers = named
+      end
+    end
+  end
+
+  if check_trace then
+    states.trace = "unknown"
+    if scope_known then
+      local trace = ctx.http_trace(path)
+      states.trace = trace_state(trace)
+      if states.trace == "echoed" then
+        add("trace", "HTTP TRACE echoes the request", "echoed", "TRACE", REFERENCES.trace)
+        local metadata = findings[#findings].metadata
+        metadata.response_status = trace.status
+        metadata.http_version = trace.http_version
+        metadata.content_type = "message/http"
+        metadata.probe_header_echoed = true
+      end
+    end
+  end
+
   return {
     identity = { service = resp.origin_scheme, confidence = scope_known and "high" or "none" },
     assessment = {
       verdict = "unknown",
       outcome = #findings > 0 and "matched" or "inconclusive",
       confidence = #findings > 0 and "high" or "none",
-      summary = #findings > 0 and "Matched policy conditions on the selected GET response."
+      summary = check_trace and (#findings > 0 and "Matched policy conditions on the selected GET and TRACE responses."
+          or "No policy finding established on the selected GET and TRACE responses.")
+        or #findings > 0 and "Matched policy conditions on the selected GET response."
         or "No policy finding established on the selected GET response.",
       observations = { conditions = states, response_status = resp.status, origin_class = resp.origin_class,
         response_scheme = resp.origin_scheme },
@@ -308,7 +466,11 @@ local MODULE_SPEC = {
   id = "http-response-policy",
   name = "HTTP Response Policy",
   transport = "tcp",
-  capabilities = { "http.get" },
-  limits = { max_requests = 1, max_read_bytes = 16384 },
+  capabilities = { "http.get", "tcp.exchange" },
+  limits = { max_requests = 2, max_read_bytes = 16384 },
+  -- One selected GET unless TRACE is selected.
+  request_budget = function(args)
+    return args.check_trace == true and 2 or 1
+  end,
   observe = observe,
 }

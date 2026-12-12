@@ -575,13 +575,14 @@
     "http-response-policy": {
       "id": "http-response-policy",
       "path": "scribe/http-response-policy.lua",
-      "sha256": "294be31676e0fc525731a2fa54f46ab9e1affbd52bd6cec1263cf397de8f2ffa",
+      "sha256": "044796720ec69adb64b7795777d70c459e76b5dd0923ce0ca9dd6d97fc37fe8d",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Response Policy",
-      "description": "Evaluates response headers and active HTTP declarations from one ordinary GET of the selected HTTP origin.",
+      "description": "Evaluates response headers and active HTTP declarations from one ordinary GET of the selected HTTP origin. Opt-in checks classify private RFC1918 addresses in server-generated fields of that response and send one TRACE to confirm an echoed request.",
       "capabilities": [
-        "http.get"
+        "http.get",
+        "tcp.exchange"
       ],
       "enabled_by_default": false,
       "policy_args": {
@@ -613,6 +614,12 @@
         },
         "path": {
           "type": "path"
+        },
+        "check_internal_ip": {
+          "type": "boolean"
+        },
+        "check_trace": {
+          "type": "boolean"
         }
       },
       "target_hints": {
