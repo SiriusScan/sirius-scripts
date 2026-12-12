@@ -32,6 +32,7 @@ func TestPublishedCoreCatalog(t *testing.T) {
 		"ftp-capabilities",
 		"http-content-exposure",
 		"http-response-policy",
+		"http-runtime-release",
 		"management-read-policy",
 		"mqtt-policy",
 		"rfb-security",
