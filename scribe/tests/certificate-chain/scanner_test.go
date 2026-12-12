@@ -710,29 +710,16 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		if daMeta["list_revision"] != "distrust-2026-01" || daMeta["effective_after_unix"] != effTime || daMeta["path_basis"] != "verified_path" {
 			t.Fatalf("unexpected distrusted-anchor metadata: %#v", daMeta)
 		}
-		// ROCA finding must stay zero-risk informational review signal even with vulnerable siblings!
-		var rocaVuln *sirius.Vulnerability
+		// Ensure no synthetic ROCA review record is emitted.
 		for i := range vulns {
-			if vulns[i].VID == "SIRIUS-REVIEW-CVE-2017-15361" || vulns[i].VID == "SCRIBE-CERTIFICATE-CHAIN-REVIEW-CVE-2017-15361" {
-				rocaVuln = &vulns[i]
-				break
+			if vulns[i].VID == "SIRIUS-REVIEW-CVE-2017-15361" || vulns[i].VID == "SCRIBE-CERTIFICATE-CHAIN-REVIEW-CVE-2017-15361" || vulns[i].VID == "CVE-2017-15361" {
+				t.Fatalf("unexpected ROCA review record emitted: %+v", vulns[i])
 			}
-		}
-		if rocaVuln == nil {
-			t.Fatalf("missing ROCA review finding in %+v", vulns)
-		}
-		if rocaVuln.CVEID != "" || rocaVuln.RiskScore != 0 || rocaVuln.CVSSScore != 0 || rocaVuln.Severity != "informational" {
-			t.Fatalf("ROCA review record must be zero-risk informational with empty CVEID: %+v", *rocaVuln)
-		}
-		rocaMeta := rocaVuln.Metadata["finding_metadata"].(map[string]any)
-		if rocaMeta["review"] != true || rocaMeta["related_cve"] != "CVE-2017-15361" ||
-			rocaMeta["evidence_class"] != "prerequisite" || rocaMeta["prerequisite_met"] != true || rocaMeta["impact_demonstrated"] != false {
-			t.Fatalf("unexpected ROCA review finding_metadata: %#v", rocaMeta)
 		}
 	})
 
-	// --- Case 6: ROCA-only valid trusted cert yields verdict=unknown + zero-risk review finding ---
-	t.Run("roca_only_valid_cert_verdict_unknown_zero_risk", func(t *testing.T) {
+	// --- Case 6: ROCA-only valid trusted cert yields verdict=unknown + zero records ---
+	t.Run("roca_only_valid_cert_verdict_unknown_zero_records", func(t *testing.T) {
 		rocaKey := generateROCARSAKey(t)
 		leafTmpl := &x509.Certificate{
 			SerialNumber: big.NewInt(42),
@@ -751,19 +738,19 @@ func TestCertificateChainAll22ConditionsAndControls(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if out.Verdict != sdk.Unknown || len(vulns) != 1 || vulns[0].RiskScore != 0 || vulns[0].CVEID != "" {
-			t.Fatalf("ROCA-only must stay verdict=unknown and zero-risk: verdict=%s vulns=%+v", out.Verdict, vulns)
+		if out.Verdict != sdk.Unknown || len(vulns) != 0 {
+			t.Fatalf("ROCA-only must stay verdict=unknown and emit zero records: verdict=%s vulns=%+v", out.Verdict, vulns)
 		}
 	})
 
-	// Verify all 22 catalog conditions were exercised (21 confirmed VIDs + 1 ROCA review signal).
-	if len(testedConditionIDs) != 22 {
+	// Verify all 21 confirmed certificate-chain catalog conditions were exercised.
+	if len(testedConditionIDs) != 21 {
 		var got []string
 		for k := range testedConditionIDs {
 			got = append(got, k)
 		}
 		slices.Sort(got)
-		t.Fatalf("tested catalog conditions = %d (want 22): %v", len(testedConditionIDs), got)
+		t.Fatalf("tested catalog conditions = %d (want 21): %v", len(testedConditionIDs), got)
 	}
 
 	// --- Case 7: Forged args, caller shared-key args, and conflicting scalar/list records rejected BEFORE dialing ---

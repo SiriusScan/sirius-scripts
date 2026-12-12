@@ -3,7 +3,6 @@
 
 Requires an app-scanner checkout containing:
   - SiriusScan/app-scanner#33 (scribe_policy_args / manifest policy_args)
-  - SiriusScan/app-scanner#36 (per-finding SIRIUS-REVIEW mapping)
   - SiriusScan/app-scanner#39 (thin tlscap adapter)
 """
 
@@ -17,7 +16,7 @@ import tempfile
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scanner", type=Path, help="app-scanner checkout with #33, #36, and #39")
+    parser.add_argument("scanner", type=Path, help="app-scanner checkout with #33 and #39")
     scanner = parser.parse_args().scanner.resolve()
     scan_pkg = scanner / "internal/scan"
     if not (scan_pkg / "admitted_plan.go").is_file() or not (scanner / "internal/scribe/policy_args.go").is_file():

@@ -46,8 +46,6 @@ func TestPublishedCoreCatalog(t *testing.T) {
 	expectedIDs := []string{
 		"amqp-negotiation",
 		"amqp-server-properties",
-		"atlassian-release",
-		"ats-squid-release",
 		"certificate-chain",
 		"cve-2026-142748",
 		"data-service-policy",
@@ -57,7 +55,6 @@ func TestPublishedCoreCatalog(t *testing.T) {
 		"email-domain-policy",
 		"file-service-policy",
 		"ftp-capabilities",
-		"ftp-greeting",
 		"http-app-release",
 		"http-auth-policy",
 		"http-container-release",
@@ -67,7 +64,6 @@ func TestPublishedCoreCatalog(t *testing.T) {
 		"http-response-extras",
 		"http-runtime-release",
 		"http-server-release",
-		"jenkins-release",
 		"mail-capabilities",
 		"management-read-policy",
 		"mqtt-policy",
@@ -76,9 +72,7 @@ func TestPublishedCoreCatalog(t *testing.T) {
 		"published-server-info",
 		"rfb-security",
 		"service-exposure",
-		"smtp-greeting",
 		"ssh-algorithms",
-		"ssh-identification",
 		"tds-prelogin-build",
 		"virtualization-public-build",
 		"web-origin-policy",
@@ -126,6 +120,9 @@ func TestPublishedCoreCatalog(t *testing.T) {
 		// Standalone release modules folded into the Wave 3 canonical modules.
 		"cms-release", "http-middleware-release", "mysql-server-release", "nginx-lighttpd-release",
 		"php-release", "redis-mongo-release", "tomcat-release",
+		// Retired standalone affected-release review modules (SIRIUS-REVIEW removed).
+		"atlassian-release", "ats-squid-release", "ftp-greeting", "jenkins-release",
+		"smtp-greeting", "ssh-identification",
 		// The separate HTTP response policy is outside this catalog.
 		"http-response-policy",
 	}

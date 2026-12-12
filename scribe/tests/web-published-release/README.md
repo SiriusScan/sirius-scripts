@@ -13,7 +13,7 @@ Enable `scribe:web-published-release` and select the public MediaWiki Action API
 }
 ```
 
-Supply exactly one path per invocation. Use `drupal_path` for a selected public Drupal HTML page, `siteinfo_path` for the MediaWiki Action API, or `zabbix_api_path` for the Zabbix JSON-RPC endpoint. The [affected-release review](#affected-release-review) adds `wordpress_path`, `joomla_manifest_path` and `phpmyadmin_path`. The module sends one credentialless request to the selected TCP origin and path.
+Supply exactly one path per invocation. Use `drupal_path` for a selected public Drupal HTML page, `siteinfo_path` for the MediaWiki Action API, or `zabbix_api_path` for the Zabbix JSON-RPC endpoint. The module sends one credentialless request to the selected TCP origin and path.
 
 Drupal and MediaWiki use GET. MediaWiki adds the fixed query `action=query&meta=siteinfo&siprop=general&format=json&formatversion=2`. It leaves redirects unfollowed and treats absent, partial, ambiguous or intermediary-marked responses as inconclusive. The MediaWiki core Action API emits `query.general.generator` directly from `MW_VERSION`. The rule requires this field in a complete Siteinfo response with the surrounding runtime fields and a published stable patch number. A fully emulated Siteinfo response can reproduce the same evidence. [API documentation](https://www.mediawiki.org/wiki/API:Siteinfo) · [Core response construction](https://github.com/wikimedia/mediawiki/blob/1.44.6/includes/api/ApiQuerySiteinfo.php#L231-L254)
 
@@ -31,53 +31,12 @@ The MediaWiki calendar covers published patch releases of 1.42–1.47 as of 2026
 | 170 | MediaWiki EOL | Implemented as `SCRIBE-WEB-PUBLISHED-RELEASE-MEDIAWIKI-EOL`. Requires an exact, published release declared by the selected installation's core Action API and an elapsed upstream security-support window. |
 | 171 | Zabbix EOL | Implemented as `SCRIBE-WEB-PUBLISHED-RELEASE-ZABBIX-EOL` for the declared web frontend API release. An unsupported branch or passed cutoff refers to the frontend. The server daemon and other release branches remain unknown. |
 
-## Affected-release review
-
-The module also carries the WordPress, Drupal, Joomla and phpMyAdmin core affected-release review that was developed as `cms-release` (PR #58). It covers the same 121 catalog rows with the same rules, extractors and finding contract, so each match still maps to `SIRIUS-REVIEW-<CVE>` (zero risk, empty `CVEID`, `evidence_class=affected_release`, tags `scribe` and `patch-review`). The review is opt-in. Lifecycle-only profiles behave as before.
-
-```json
-{
-  "enabled_scripts": ["scribe:web-published-release"],
-  "scribe_policy_args": {
-    "web-published-release": {
-      "endpoint_ip": "192.0.2.10",
-      "endpoint_port": 443,
-      "wordpress_path": "/",
-      "review_affected_releases": true
-    }
-  }
-}
-```
-
-| Product | Resource argument | Typical resource | Attribution and precision | Rows |
-| --- | --- | --- | --- | ---: |
-| WordPress | `wordpress_path` | `/` or `/feed/` | `<meta name="generator" content="WordPress X.Y[.Z]">` or an RSS/Atom generator (`X.Y` normalizes to `X.Y.0`) | 34 |
-| Drupal | `drupal_path` | `/CHANGELOG.txt` or an HTML page | Exact `Drupal X.Y.Z` (`6.Y`/`7.Y` accepted) whose major agrees with `X-Generator`; a major-only generator stays unknown | 33 |
-| Joomla | `joomla_manifest_path` | `/administrator/manifests/files/joomla.xml` | Joomla manifest markers (`<name>files_joomla</name>` or `<extension>`, no third-party name) with an exact `<version>X.Y.Z</version>` | 36 |
-| phpMyAdmin | `phpmyadmin_path` | `/` | Explicit `phpMyAdmin` attribution with an exact 3- or 4-part release | 18 |
-
-- `wordpress_path`, `joomla_manifest_path` and `phpmyadmin_path` require `review_affected_releases=true`. With `drupal_path`, the flag adds the review to the lifecycle check. Both evaluate the same response, so the invocation still sends one request.
-- The review rejects distribution and backport tokens (`+deb`, `ubuntu`, `el8` and similar), prereleases (`-rc1`, `-beta`, `-alpha`, `-dev`), cross-product generator signals, non-core Joomla manifests and markers inside HTML comments. It records no finding when any of these appear.
-- A truncated response, one above 512 KiB, or one whose status is not 200 is inconclusive. Lifecycle rules keep their 16 KiB response window.
-- If the scanner lacks the `release` comparator (app-scanner PR #36), a review invocation returns `release_comparator_unavailable` before any request. That includes the Drupal lifecycle read it would otherwise share.
-- `endpoint_ip` and `endpoint_port` are optional and must be supplied together. When present, the module skips every other endpoint before any request. They apply to lifecycle and review invocations alike.
-- The module returns `verdict=unknown` for every outcome. A clean review is reported as `not_matched` in `assessment.observations.affected_release_review`. `cms-release` returned `not_vulnerable` instead. The engine reports that verdict as `skipped` unless the target matches the module's declared match hints.
-- `cms-release` defaulted to a resource per product and retried the alternate HTTP scheme. This module reads only the operator-selected resource on the scheme from the scan's TLS fact.
-
-The review fixture in `affected_release_test.go` ports every `cms-release` case. It adds a Drupal 9 page that yields the lifecycle finding and nine review records from one request, and WordPress 4.4.1, which matches 29 rules, the most of any cataloged release.
-
-## Running the fixtures
-
 Run the fixtures from the scripts checkout.
 
 ```sh
 lua scribe/tests/web-published-release/clock_test.lua
-lua scribe/tests/web-published-release/review_guard_test.lua
 python3 scribe/tests/web-published-release/verify_community.py /path/to/app-scanner
-python3 scribe/tests/web-published-release/verify_community.py --fail-closed /path/to/app-scanner-main
 ```
-
-The first `verify_community.py` command needs a scanner with app-scanner PRs #36 and #52, the latter stacked on #44 and #32. `--fail-closed` runs only the review fail-closed fixture. It is meaningful on a scanner that has the selected-origin GET (#32) but not the release comparator (#36), as well as on `main`.
 
 The fixtures exercise saved profiles, origin-preserving GET and POST, the shared Go release parser, typed scanner mapping and source-aware report submission. They used combined scanner head `1043f79` with Scribe `3f7096026a88`. Local Docker fixtures served Drupal 9.5.11 and the Zabbix 7.2.15 and 6.0.40 frontends. The scanner emitted Drupal and Zabbix 7.2 findings and no Zabbix 6.0 finding during its Limited Support term. All three condition records passed Community API ingestion, PostgreSQL JSONB readback, source-aware API retrieval and static rendering with the Community vulnerability evidence components. [Selected origin](https://github.com/SiriusScan/app-scanner/pull/32) · [Profile arguments](https://github.com/SiriusScan/app-scanner/pull/33) · [Scanner parser pin](https://github.com/SiriusScan/app-scanner/pull/36) · [Receipt timestamp](https://github.com/SiriusScan/app-scanner/pull/44) · [Release parser](https://github.com/SiriusScan/scribe/pull/29)
 

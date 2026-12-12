@@ -43,13 +43,9 @@ The worklist assigns every catalog ID to a collector and, for release checks, a 
 
 The `testing/scribe-policy-settings/run` harness exercised local ValKey catalog publication, save, reopen, edit and scanner admission. It preserved booleans, integers, cookie names, case-sensitive DNS input and DS digests. Cookie and DNS settings used separate scanner builds because their validator PRs overlap. The editor reads types from the manifest, so a saved type can still be refused by an older scanner. Browser interaction and deployed session middleware remain unverified. [Editor and harness](https://github.com/SiriusScan/Sirius/pull/236) · [Cookie validator](https://github.com/SiriusScan/app-scanner/pull/35) · [DNS validators](https://github.com/SiriusScan/app-scanner/pull/49)
 
-### Advisory review records
+### Advisory review records (retired)
 
-A module that establishes an affected release can return a finding with `severity = "info"` and `metadata = { review = true, evidence_class = "affected_release", related_cve = "CVE-YYYY-NNNN" }`. Use a local ID such as `review-cve-yyyy-nnnn`. In the proposed Community mapper, that entry becomes `SIRIUS-REVIEW-CVE-YYYY-NNNN`, carries zero risk and retains the advisory reference in its typed source snapshot. Set `review = true` explicitly on a prerequisite-only advisory. The mapper applies this decision independently to each finding, including when a sibling in the same invocation establishes an affirmative condition. Count review rows separately in the Tenable comparison. [Mapper contract and mixed-result tests](https://github.com/SiriusScan/app-scanner/pull/36)
-
-The Apache loopback suite exercised eight advisory reviews and one upstream lifecycle ID. The database fixture stored six simultaneous reviews from one response plus the lifecycle result from another response. It found zero canonical CVE rows. The other 73 Apache catalog rows require evidence beyond this check. [Apache module and fixtures](https://github.com/SiriusScan/sirius-scripts/pull/16)
-
-The SSH Terrapin and RSA ROCA fixtures now exercise the same mapper contract with both solitary and mixed findings. Each prerequisite keeps its own zero-risk review ID when another finding in the same response is affirmative. The expired certificate and CBC siblings retain their independent IDs and risk. [SSH fixture](https://github.com/SiriusScan/sirius-scripts/pull/24) · [Certificate fixture](https://github.com/SiriusScan/sirius-scripts/pull/20)
+Synthetic `SIRIUS-REVIEW-*` review records (`metadata.review = true`, `evidence_class = "affected_release"`) have been retired and removed from Scribe modules and the Community scanner mapper. Modules must not synthesize fake advisories from version banners or prerequisite-only heuristics; emit findings only for confirmed vulnerabilities, directly observed transport/protocol/policy posture, or upstream lifecycle end-of-support observations. The Community mapper drops any legacy finding flagged with `metadata.review = true` or `metadata.evidence_class = "affected_release"`.
 
 ### Release declarations and deployment scope
 

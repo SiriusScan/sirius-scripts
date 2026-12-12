@@ -25,17 +25,13 @@ func BenchmarkHttpServerReleaseApache(b *testing.B) {
 		wantFindings int
 		args         map[string]any
 	}{
-		{"apache_2449_unix_6_findings", "Apache/2.4.49 (Unix)", 6, nil},
+		{"apache_2449_unix_active", "Apache/2.4.49 (Unix)", 0, nil},
 		{"apache_2472_unix_patched", "Apache/2.4.72 (Unix)", 0, nil},
 		{"apache_2449_ubuntu_backport", "Apache/2.4.49 (Ubuntu)", 0, nil},
 		{"apache_2234_unix_eol", "Apache/2.2.34 (Unix)", 1, nil},
 		{"nginx_1283_eol", "nginx/1.28.3", 1, nil},
 		{"nginx_1309_active_stable", "nginx/1.30.9", 0, nil},
 		{"nginx_1283_ubuntu_backport", "nginx/1.28.3 (Ubuntu)", 0, nil},
-		// Opt-in NGINX/lighttpd affected-release review on the same response.
-		{"nginx_1253_review_all_eol_plus_19", "nginx/1.25.3", 20, map[string]any{"affected_release_review": "all"}},
-		{"lighttpd_1433_review_all_4", "lighttpd/1.4.33", 4, map[string]any{"affected_release_review": "all"}},
-		{"nginx_1283_ubuntu_review_all_backport", "nginx/1.28.3 (Ubuntu)", 0, map[string]any{"affected_release_review": "all"}},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			stubHead := func(_ context.Context, _ scribe.Target, _ []any) (any, error) {
