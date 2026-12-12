@@ -1,5 +1,5 @@
 -- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
--- scribe: {"match":{"protocols":["tcp"]}}
+-- scribe: {"protocols":["tcp"]}
 
 local allowed_args = {
   endpoint_ip = true,
@@ -72,20 +72,20 @@ local function action(target, args)
     { "@RSYNCD: 31.0\n#list\n", -1 },
   })
   if not ok or type(response) ~= "table" or type(response.replies) ~= "table" or #response.replies ~= 2 then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local greeting = response.replies[1]
   local listing = response.replies[2]
   if type(greeting) ~= "table" or type(greeting.data) ~= "string" then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
   if not greeting.data:match("^@RSYNCD:%s*%d+%.?%d*[%w%s%-]*\r?\n$") then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   if type(listing) ~= "table" or listing.eof ~= true or listing.truncated == true or type(listing.data) ~= "string" then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local lines = split_lines(listing.data)
@@ -94,6 +94,7 @@ local function action(target, args)
   for _, line in ipairs(lines) do
     if line:match("^@ERROR:") or line == "@ERROR" then
       return {
+        verdict = "not_vulnerable",
         data = {
           outcome = "not_matched",
           observation = {
@@ -117,11 +118,12 @@ local function action(target, args)
   end
 
   if not saw_exit then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   if count == 0 then
     return {
+      verdict = "not_vulnerable",
       data = {
         outcome = "not_matched",
         observation = {
@@ -147,6 +149,7 @@ local function action(target, args)
   }
 
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "rsync-modules",
       title = "rsync daemon exposes module inventory without authentication",

@@ -1,5 +1,5 @@
 -- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
--- scribe: {"match":{"protocols":["tcp","udp"]}}
+-- scribe: {"protocols":["tcp","udp"]}
 
 local allowed_args = {
   endpoint_ip = true,
@@ -66,6 +66,9 @@ local function is_valid_qotd(data)
 end
 
 local function check_echo(target, args)
+  if args.disallow_legacy_small_services == false then
+    return { verdict = "unknown", data = { outcome = "not_assessed", reason = "policy_disabled" } }
+  end
   if target.protocol == "tcp" then
     local ok, response = pcall(sirius.call, "tcp.exchange", {
       { ECHO_PROBE_1, #ECHO_PROBE_1 },
@@ -75,14 +78,15 @@ local function check_echo(target, args)
       or type(response) ~= "table"
       or type(response.replies) ~= "table"
       or #response.replies ~= 2 then
-      return { data = { outcome = "inconclusive" } }
+      return { verdict = "unknown", data = { outcome = "inconclusive" } }
     end
     local r1, r2 = response.replies[1], response.replies[2]
     if type(r1) ~= "table" or type(r2) ~= "table" then
-      return { data = { outcome = "inconclusive" } }
+      return { verdict = "unknown", data = { outcome = "inconclusive" } }
     end
     if r1.data ~= ECHO_PROBE_1 or r2.data ~= ECHO_PROBE_2 then
       return {
+        verdict = "not_vulnerable",
         data = {
           outcome = "not_matched",
           observation = {
@@ -96,14 +100,15 @@ local function check_echo(target, args)
   elseif target.protocol == "udp" then
     local ok, replies = pcall(sirius.call, "udp.exchange", { ECHO_PROBE_1, ECHO_PROBE_2 }, 128)
     if not ok or type(replies) ~= "table" or #replies ~= 2 then
-      return { data = { outcome = "inconclusive" } }
+      return { verdict = "unknown", data = { outcome = "inconclusive" } }
     end
     local r1, r2 = replies[1], replies[2]
     if type(r1) ~= "table" or type(r2) ~= "table" then
-      return { data = { outcome = "inconclusive" } }
+      return { verdict = "unknown", data = { outcome = "inconclusive" } }
     end
     if r1.data ~= ECHO_PROBE_1 or r2.data ~= ECHO_PROBE_2 then
       return {
+        verdict = "not_vulnerable",
         data = {
           outcome = "not_matched",
           observation = {
@@ -126,6 +131,7 @@ local function check_echo(target, args)
   }
 
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "echo",
       title = "Legacy echo service reachable",
@@ -153,18 +159,18 @@ local function check_qotd(target, args)
         or response.eof ~= true
         or response.truncated == true
         or not is_valid_qotd(response.data) then
-        return { data = { outcome = "inconclusive" } }
+        return { verdict = "unknown", data = { outcome = "inconclusive" } }
       end
     end
   elseif target.protocol == "udp" then
     local ok, replies = pcall(sirius.call, "udp.exchange", { "", "" }, 512)
     if not ok or type(replies) ~= "table" or #replies ~= 2 then
-      return { data = { outcome = "inconclusive" } }
+      return { verdict = "unknown", data = { outcome = "inconclusive" } }
     end
     for i = 1, 2 do
       local r = replies[i]
       if type(r) ~= "table" or not is_valid_qotd(r.data) then
-        return { data = { outcome = "inconclusive" } }
+        return { verdict = "unknown", data = { outcome = "inconclusive" } }
       end
     end
   else
@@ -180,6 +186,7 @@ local function check_qotd(target, args)
   }
 
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "qotd",
       title = "Legacy Quote of the Day service reachable",

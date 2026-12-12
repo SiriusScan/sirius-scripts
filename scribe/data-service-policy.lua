@@ -1,5 +1,5 @@
 -- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
--- scribe: {"match":{"protocols":["tcp","udp"]}}
+-- scribe: {"protocols":["tcp","udp"]}
 
 local allowed_args = {
   endpoint_ip = true,
@@ -388,29 +388,29 @@ local function check_redis_info(target, args)
     { "*1\r\n$4\r\nQUIT\r\n", -1 },
   })
   if not ok or type(resp) ~= "table" or type(resp.replies) ~= "table" or #resp.replies < 1 then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local r1 = resp.replies[1]
   if type(r1) ~= "table" or type(r1.data) ~= "string" then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
   if r1.data:match("^%-NOAUTH") or r1.data:match("^%-ERR") then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local len_s = r1.data:match("^%$(%d+)\r\n$")
   local bulk_len = tonumber(len_s)
   if not bulk_len or bulk_len < 1 or bulk_len > 65534 then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local r2 = resp.replies[2]
   if type(r2) ~= "table" or r2.truncated == true or type(r2.data) ~= "string" then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
   if #r2.data < bulk_len + 2 or r2.data:sub(bulk_len + 1, bulk_len + 2) ~= "\r\n" then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local body = r2.data:sub(1, bulk_len)
@@ -444,7 +444,7 @@ local function check_redis_info(target, args)
   end
 
   if not (has_server_hdr and has_version and secondary >= 2 and kv_count >= 4) then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local metadata = {
@@ -456,6 +456,7 @@ local function check_redis_info(target, args)
     observation_complete = true,
   }
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "redis-info",
       title = "Redis server INFO metadata accessible without authentication",
@@ -478,19 +479,19 @@ local function check_mongo_rest(target, args)
   local req_path = args.path or "/listDatabases"
   local ok, resp = pcall(sirius.call, "http.get", req_path)
   if not ok or type(resp) ~= "table" or resp.truncated == true or resp.status ~= 200 or type(resp.body) ~= "string" then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
   if find_plain(resp.body, "REST is not enabled", 1) then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
   local mt = media_type(resp.headers)
   if mt == "text/html" or mt == "application/xhtml+xml" then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local root, arrays = parse_json(resp.body)
   if not is_object(root, arrays) or root.ok ~= 1 or not is_array(root.databases, arrays) or #root.databases < 1 then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   for _, entry in ipairs(root.databases) do
@@ -498,7 +499,7 @@ local function check_mongo_rest(target, args)
       or type(entry.name) ~= "string"
       or entry.name == ""
       or (type(entry.sizeOnDisk) ~= "number" and type(entry.empty) ~= "boolean") then
-      return { data = { outcome = "not_matched" } }
+      return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
     end
   end
 
@@ -511,6 +512,7 @@ local function check_mongo_rest(target, args)
     observation_complete = true,
   }
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "mongo-rest",
       title = "Legacy MongoDB REST interface exposes database metadata without authentication",
@@ -538,20 +540,20 @@ local function check_elastic_indices(target, args)
   local base_path = args.path or "/_cat/indices"
   local ok, resp = pcall(sirius.call, "http.get", base_path .. "?format=json")
   if not ok or type(resp) ~= "table" or resp.truncated == true or resp.status ~= 200 or type(resp.body) ~= "string" then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
   local mt = media_type(resp.headers)
   if mt ~= "application/json" then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
   local es_product = header_first(resp.headers, "x-elastic-product")
   if es_product ~= nil and es_product ~= "Elasticsearch" then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local root, arrays = parse_json(resp.body)
   if not is_array(root, arrays) or #root < 1 then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   for _, row in ipairs(root) do
@@ -562,7 +564,7 @@ local function check_elastic_indices(target, args)
       or not VALID_ES_STATUS[row.status]
       or (type(row.pri) ~= "string" and type(row.pri) ~= "number")
       or (type(row.rep) ~= "string" and type(row.rep) ~= "number") then
-      return { data = { outcome = "not_matched" } }
+      return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
     end
   end
 
@@ -577,6 +579,7 @@ local function check_elastic_indices(target, args)
     policy_match = true,
   }
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "elastic-indices",
       title = "Elasticsearch index inventory readable without credentials",
@@ -601,11 +604,11 @@ local function check_couchdb_inventory(target, args)
   local req_path = args.path or "/_all_dbs"
   local ok, resp = pcall(sirius.call, "http.get", req_path)
   if not ok or type(resp) ~= "table" or resp.truncated == true or resp.status ~= 200 or type(resp.body) ~= "string" then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
   local mt = media_type(resp.headers)
   if mt ~= "application/json" then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local server_hdr = header_first(resp.headers, "server")
@@ -613,16 +616,16 @@ local function check_couchdb_inventory(target, args)
   local attributed = (server_hdr and find_plain(server_hdr:lower(), "couchdb", 1) ~= nil)
     or (couch_req_id ~= nil and couch_req_id ~= "")
   if not attributed then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
 
   local root, arrays = parse_json(resp.body)
   if not is_array(root, arrays) or #root < 1 then
-    return { data = { outcome = "not_matched" } }
+    return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
   end
   for _, name in ipairs(root) do
     if type(name) ~= "string" or name == "" then
-      return { data = { outcome = "not_matched" } }
+      return { verdict = "not_vulnerable", data = { outcome = "not_matched" } }
     end
   end
 
@@ -637,6 +640,7 @@ local function check_couchdb_inventory(target, args)
     policy_match = true,
   }
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "couchdb-inventory",
       title = "CouchDB database inventory readable without credentials",
@@ -676,20 +680,20 @@ local function check_memcached_stats(target, args)
     { "quit\r\n", 0 },
   })
   if not ok or type(resp) ~= "table" or type(resp.replies) ~= "table" or #resp.replies < 1 then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local r1 = resp.replies[1]
   if type(r1) ~= "table" or r1.truncated == true or type(r1.data) ~= "string" then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
   if r1.data:sub(-5) ~= "END\r\n" then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local body = r1.data:sub(1, -6)
   if body == "" then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
   local lines = split_lines_crlf(body)
   local count = 0
@@ -699,7 +703,7 @@ local function check_memcached_stats(target, args)
   for _, line in ipairs(lines) do
     local k, v = line:match("^STAT ([%w_%-]+) ([^\r\n]+)$")
     if not k or v == "" then
-      return { data = { outcome = "inconclusive" } }
+      return { verdict = "unknown", data = { outcome = "inconclusive" } }
     end
     count = count + 1
     if MEMCACHED_CORE_KEYS[k] and not seen_core[k] then
@@ -709,7 +713,7 @@ local function check_memcached_stats(target, args)
   end
 
   if core_hits < 4 then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local metadata = {
@@ -723,6 +727,7 @@ local function check_memcached_stats(target, args)
     policy_match = true,
   }
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "memcached-stats",
       title = "Memcached statistics accessible outside trusted clients",
@@ -748,18 +753,18 @@ local function check_memcached_udp(target, args)
   local probe = "\x00\x2a\x00\x00\x00\x01\x00\x00version\r\n"
   local ok, resp = pcall(sirius.call, "udp.exchange", probe, 512)
   if not ok or type(resp) ~= "table" or type(resp.data) ~= "string" or #resp.data < 18 then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local b1, b2, b3, b4, b5, b6, b7, b8 = resp.data:byte(1, 8)
   if b1 ~= 0x00 or b2 ~= 0x2a or b3 ~= 0x00 or b4 ~= 0x00
     or b5 ~= 0x00 or b6 < 1 or b7 ~= 0x00 or b8 ~= 0x00 then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local payload = resp.data:sub(9)
   if not payload:match("^VERSION [%w%.%-_]+\r\n$") then
-    return { data = { outcome = "inconclusive" } }
+    return { verdict = "unknown", data = { outcome = "inconclusive" } }
   end
 
   local metadata = {
@@ -773,6 +778,7 @@ local function check_memcached_udp(target, args)
     policy_match = true,
   }
   return {
+    verdict = "vulnerable",
     findings = {{
       id = "memcached-udp",
       title = "Memcached UDP transport exposed outside trusted scope",
