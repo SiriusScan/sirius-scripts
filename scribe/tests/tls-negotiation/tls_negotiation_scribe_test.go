@@ -176,8 +176,10 @@ func TestTLSNegotiationProductionModuleLoopback(t *testing.T) {
 	if !ok {
 		t.Fatal("tls-negotiation not found in catalog")
 	}
-	if !slices.Equal(mod.Capabilities, []string{CapTLSNegotiation}) {
-		t.Fatalf("capabilities = %v, want [%s]", mod.Capabilities, CapTLSNegotiation)
+	// tls.wire_probe serves the opt-in wire_posture check; the default
+	// negotiation check only calls tls.negotiation.
+	if !slices.Equal(mod.Capabilities, []string{CapTLSNegotiation, "tls.wire_probe"}) {
+		t.Fatalf("capabilities = %v, want [%s tls.wire_probe]", mod.Capabilities, CapTLSNegotiation)
 	}
 
 	httpClient := newTestClient(t)

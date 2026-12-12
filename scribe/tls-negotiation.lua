@@ -1,31 +1,56 @@
 -- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
--- Native Sirius Scribe module for single-handshake TLS protocol negotiation observation.
---
--- Scope (initial catalog slice):
---   SCRIBE-TLS-NEGOTIATION-TLS10  (observed: server selected TLS 1.0 in a completed negotiation)
---   SCRIBE-TLS-NEGOTIATION-TLS11  (observed: server selected TLS 1.1 in a completed negotiation)
+-- Native Sirius Scribe module for TLS/SSL protocol negotiation observation.
 --
 -- Runs ONLY on an explicitly selected TLS TCP endpoint (target.tls == true matching
--- endpoint_ip and endpoint_port) when an applicable operator minimum-version policy
--- (policy_id, vantage_class, min_tls_version) is configured.
+-- endpoint_ip and endpoint_port). The `check` policy argument selects what runs:
 --
--- Performs at most ONE ordinary standard-library TLS handshake via tls.negotiation
--- advertising TLS 1.0 through TLS 1.3 with standard-library default cipher suites
--- (no fallback enumeration, no exploit probes, no SSLv2/SSLv3, no renegotiation
--- testing, no forced weak suites, no endpoint sweep, no credentials).
+-- check = "negotiation" (default; the behaviour of every profile saved before
+-- `check` existed):
+--   SCRIBE-TLS-NEGOTIATION-TLS10  (observed: server selected TLS 1.0 in a completed negotiation)
+--   SCRIBE-TLS-NEGOTIATION-TLS11  (observed: server selected TLS 1.1 in a completed negotiation)
+--   Requires an operator minimum-version policy (policy_id, vantage_class,
+--   min_tls_version). Performs at most ONE ordinary standard-library TLS handshake
+--   via tls.negotiation advertising TLS 1.0 through TLS 1.3 with standard-library
+--   default cipher suites (no fallback enumeration, no exploit probes, no SSLv2/SSLv3,
+--   no renegotiation testing, no forced weak suites, no endpoint sweep, no
+--   credentials). A modern negotiation (TLS 1.2 or TLS 1.3) records the observed
+--   protocol and yields verdict "unknown" with zero findings because a single modern
+--   handshake does not prove older TLS versions are disabled.
 --
--- Records only the protocol actually selected by the peer: a modern negotiation
--- (TLS 1.2 or TLS 1.3) records the observed protocol and yields verdict "unknown"
--- with zero findings because a single modern handshake does not prove older TLS
--- versions are disabled. Target facts, inventory, and caller-supplied evidence
--- never establish a positive or clean result.
+-- check = "wire_posture" (opt-in): at most 13 bounded, read-only ClientHello wire
+-- probes via tls.wire_probe (one connection each, no application data, no
+-- renegotiation, no downgrade attack, no credentials):
+--   SCRIBE-TLS-NEGOTIATION-SSL3, SCRIBE-TLS-NEGOTIATION-SSL2,
+--   CVE-2014-3566 (POODLE prerequisite), CVE-2016-2183 (SWEET32 prerequisite),
+--   SCRIBE-TLS-NEGOTIATION-RC4, SCRIBE-TLS-NEGOTIATION-MEDIUM,
+--   SCRIBE-TLS-NEGOTIATION-NULL-ENCRYPTION, SCRIBE-TLS-NEGOTIATION-ANONYMOUS,
+--   SCRIBE-TLS-NEGOTIATION-SHORT-DH, SCRIBE-TLS-NEGOTIATION-COMPRESSION,
+--   SCRIBE-TLS-NEGOTIATION-EXPORT-SUITE, and (with require_tls12_min plus
+--   policy_id and vantage_class) SCRIBE-TLS-NEGOTIATION-NO-TLS12PLUS.
+--   CVE-2009-3555 is evidence-limited: renegotiation_info presence is recorded as
+--   telemetry only and never emitted as a finding.
+--
+-- check = "all" (opt-in): the wire posture check followed by the negotiation check,
+-- under the negotiation policy requirements, at most 14 requests.
+--
+-- A runtime without tls.wire_probe still runs check = "negotiation" unchanged;
+-- "wire_posture" and "all" fail closed there before any dial (verdict unknown). Target facts,
+-- inventory, and caller-supplied evidence never establish a positive or clean result.
 --
 -- scribe: {"match":{"protocols":["tcp"]}}
 
 local MODULE_ID = "tls-negotiation"
 local MODULE_NAME = "TLS Protocol Negotiation Observer"
-local MAX_REQUESTS = 1
 local RFC8996_URL = "https://www.rfc-editor.org/rfc/rfc8996.html"
+
+local DEFAULT_CHECK = "negotiation"
+
+-- Request budget per selected check (one TCP connection per request).
+local MAX_REQUESTS_BY_CHECK = {
+  negotiation = 1,
+  wire_posture = 13,
+  all = 14,
+}
 
 local VALID_DISPATCH_MODES = {
   disabled = true,
@@ -62,6 +87,8 @@ local ALLOWED_ARG_KEYS = {
   endpoint_ip = true,
   endpoint_port = true,
   sni = true,
+  check = true,
+  require_tls12_min = true,
 }
 
 local ALLOWED_STATES = {
@@ -204,7 +231,20 @@ local function validate_args(args)
   if args.sni ~= nil and not is_valid_dns_name(args.sni) then
     error("sni must be a valid DNS hostname")
   end
+  local check = DEFAULT_CHECK
+  if args.check ~= nil then
+    if type(args.check) ~= "string" or not MAX_REQUESTS_BY_CHECK[args.check] then
+      error("check must be 'negotiation', 'wire_posture', or 'all'")
+    end
+    check = args.check
+  end
+  if args.require_tls12_min ~= nil and type(args.require_tls12_min) ~= "boolean" then
+    error("require_tls12_min must be a boolean")
+  end
   return {
+    check = check,
+    max_requests = MAX_REQUESTS_BY_CHECK[check],
+    require_tls12_min = args.require_tls12_min == true,
     mode = mode,
     policy_id = args.policy_id,
     vantage_class = args.vantage_class,
@@ -308,11 +348,15 @@ local function build_envelope(target, cfg, io_state, observed_identity, assessme
         requests_attempted = io_state.requests_attempted,
         requests_succeeded = io_state.requests_succeeded,
         requests_failed = io_state.requests_failed,
-        max_requests = MAX_REQUESTS,
+        max_requests = cfg.max_requests,
       },
     },
     findings = findings or {},
   }
+  -- The default check keeps the envelope of profiles saved before `check` existed.
+  if cfg.check ~= DEFAULT_CHECK then
+    out.data.dispatch.check = cfg.check
+  end
   return out
 end
 
@@ -394,6 +438,863 @@ local function parse_negotiation_response(resp)
   }
 end
 
+-- Returns the assessment pieces build_envelope needs, so each check can be
+-- assembled into one envelope.
+local function assessment_parts(identity, assessment, reason, findings)
+  return identity, assessment, reason, findings
+end
+
+-- Negotiation check (check = "negotiation" or "all") via tls.negotiation. Returns
+-- (observed_identity, assessment, reason, findings) for build_envelope.
+local function assess_negotiation(cfg, io_state, none_identity)
+  -- Require an applicable operator minimum-version policy.
+  if cfg.policy_id == nil or cfg.vantage_class == nil or cfg.min_tls_version == nil then
+    return assessment_parts(
+      none_identity,
+      {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = "Applicable operator minimum-version policy (policy_id, vantage_class, min_tls_version) is required.",
+        observations = { observation_complete = false },
+      },
+      {
+        status = "unknown",
+        code = "missing_policy",
+        detail = "Provide policy_id, vantage_class, and min_tls_version to evaluate TLS protocol negotiation.",
+      },
+      {}
+    )
+  end
+
+  -- Perform at most one ordinary standard-library TLS handshake.
+  io_state.requests_attempted = io_state.requests_attempted + 1
+  local ok_call, raw_resp
+  if cfg.sni ~= nil then
+    ok_call, raw_resp = pcall(sirius.call, "tls.negotiation", { sni = cfg.sni })
+  else
+    ok_call, raw_resp = pcall(sirius.call, "tls.negotiation")
+  end
+  if not ok_call or type(raw_resp) ~= "table" then
+    io_state.requests_failed = io_state.requests_failed + 1
+    local msg = (not ok_call and raw_resp ~= nil) and tostring(raw_resp) or "no TLS negotiation response received"
+    local err_code = classify_call_error(msg)
+    return assessment_parts(
+      none_identity,
+      {
+        verdict = "unknown",
+        outcome = err_code == "capability_unavailable" and "unavailable" or "inconclusive",
+        confidence = "none",
+        summary = err_code == "capability_unavailable"
+          and "The host runtime does not provide the tls.negotiation capability."
+          or "Single ordinary TLS handshake did not complete on the selected endpoint.",
+        observations = {
+          observation_complete = false,
+          policy_id = cfg.policy_id,
+          vantage_class = cfg.vantage_class,
+          min_tls_version = cfg.min_tls_version,
+        },
+      },
+      {
+        status = "unknown",
+        code = err_code,
+        detail = sanitize_text(msg, 160),
+      },
+      {}
+    )
+  end
+
+  io_state.requests_succeeded = io_state.requests_succeeded + 1
+  local neg = parse_negotiation_response(raw_resp)
+  if not neg then
+    return assessment_parts(
+      none_identity,
+      {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = "TLS negotiation capability returned incomplete or unrecognized protocol evidence.",
+        observations = {
+          observation_complete = false,
+          policy_id = cfg.policy_id,
+          vantage_class = cfg.vantage_class,
+          min_tls_version = cfg.min_tls_version,
+        },
+      },
+      {
+        status = "unknown",
+        code = "incomplete_observation",
+        detail = "Negotiated protocol version or suite fields were incomplete.",
+      },
+      {}
+    )
+  end
+
+  local observed_identity = {
+    service = "tls",
+    confidence = "high",
+    signals = { "tls_handshake_completed", "tls_protocol_" .. neg.protocol:lower():gsub("[^a-z0-9]+", "_") },
+    basis = "Completed one ordinary standard-library TLS handshake on the selected endpoint.",
+  }
+
+  local policy_min_code = POLICY_MIN_VERSION_CODES[cfg.min_tls_version]
+  local base_observations = {
+    observation_complete = true,
+    observed_at_unix = neg.observed_at_unix,
+    protocol = neg.protocol,
+    tls_version = neg.tls_version,
+    tls_version_code = neg.tls_version_code,
+    suite = neg.suite,
+    cipher_suite = neg.cipher_suite,
+    cipher_suite_code = neg.cipher_suite_code,
+    bulk_cipher = neg.bulk_cipher,
+    block_bits = neg.block_bits,
+    effective_key_bits = neg.effective_key_bits,
+    dh_bits = neg.dh_bits,
+    offered_min_version = neg.offered_min_version,
+    offered_max_version = neg.offered_max_version,
+    sni = neg.sni,
+    policy_id = cfg.policy_id,
+    vantage_class = cfg.vantage_class,
+    min_tls_version = cfg.min_tls_version,
+  }
+
+  local finding_id, finding_title = nil, nil
+  if neg.tls_version_code == 0x0301 and neg.tls_version_code < policy_min_code then
+    finding_id = "tls10"
+    finding_title = "TLS 1.0 accepted"
+  elseif neg.tls_version_code == 0x0302 and neg.tls_version_code < policy_min_code then
+    finding_id = "tls11"
+    finding_title = "TLS 1.1 accepted"
+  end
+
+  if finding_id ~= nil then
+    base_observations.policy_match = true
+    local finding_meta = {
+      schema_version = 1,
+      evidence_class = "observed",
+      source_kind = "live-tls-negotiation",
+      protocol = neg.protocol,
+      suite = neg.suite,
+      bulk_cipher = neg.bulk_cipher,
+      block_bits = neg.block_bits,
+      effective_key_bits = neg.effective_key_bits,
+      dh_bits = neg.dh_bits,
+      observation_complete = true,
+      tls_version = neg.tls_version,
+      tls_version_code = neg.tls_version_code,
+      cipher_suite = neg.cipher_suite,
+      cipher_suite_code = neg.cipher_suite_code,
+      observed_at_unix = neg.observed_at_unix,
+      offered_min_version = neg.offered_min_version,
+      offered_max_version = neg.offered_max_version,
+      sni = neg.sni,
+      policy_id = cfg.policy_id,
+      vantage_class = cfg.vantage_class,
+      min_tls_version = cfg.min_tls_version,
+      policy_match = true,
+    }
+    local findings = {
+      {
+        id = finding_id,
+        title = finding_title,
+        severity = "medium",
+        evidence = "Server selected " .. neg.protocol .. " (" .. neg.suite
+          .. ") during one ordinary TLS handshake offering " .. neg.offered_min_version
+          .. " through " .. neg.offered_max_version .. ", below operator minimum-version policy '"
+          .. cfg.policy_id .. "' (" .. cfg.min_tls_version .. ").",
+        references = { RFC8996_URL },
+        metadata = finding_meta,
+      },
+    }
+    return assessment_parts(
+      observed_identity,
+      {
+        verdict = "vulnerable",
+        outcome = "matched",
+        confidence = "high",
+        summary = "Selected endpoint negotiated " .. neg.protocol .. ", below operator minimum-version policy '" .. cfg.policy_id .. "'.",
+        observations = base_observations,
+      },
+      {
+        status = "none",
+        code = "assessed",
+        detail = "Server selected a deprecated TLS protocol version below the configured minimum-version policy.",
+      },
+      findings
+    )
+  end
+
+  -- Server selected a modern protocol (TLS 1.2 / TLS 1.3) or a version meeting
+  -- the configured minimum (e.g. TLS 1.1 when min_tls_version == "tls1.1").
+  -- A single ordinary handshake does NOT prove older versions are disabled.
+  base_observations.policy_match = false
+  base_observations.older_versions_disabled_proven = false
+  local reason_code = neg.tls_version_code >= 0x0303 and "modern_protocol_selected" or "meets_minimum_policy"
+  return assessment_parts(
+    observed_identity,
+    {
+      verdict = "unknown",
+      outcome = "observed",
+      confidence = "high",
+      summary = "Selected endpoint negotiated " .. neg.protocol .. " during one ordinary handshake; this does not prove older TLS versions are disabled.",
+      observations = base_observations,
+    },
+    {
+      status = "unknown",
+      code = reason_code,
+      detail = "Server selected " .. neg.protocol .. "; a single modern negotiation does not prove older TLS versions are disabled.",
+    },
+    {}
+  )
+end
+
+-- ---------------------------------------------------------------------------
+-- Wire posture check (check = "wire_posture" or "all") via tls.wire_probe.
+-- ---------------------------------------------------------------------------
+
+local WIRE_REMAINING_PROFILES = {
+  "ssl3",
+  "ssl2",
+  "ssl3_cbc",
+  "tls_64bit_block",
+  "tls_rc4",
+  "tls_medium",
+  "tls_null",
+  "tls_anon",
+  "tls_dhe",
+  "tls_compression",
+  "tls_export",
+}
+
+local WIRE_PROFILE_ORDER = {
+  "tls_modern",
+  "ssl3",
+  "ssl2",
+  "ssl3_cbc",
+  "tls_64bit_block",
+  "tls_rc4",
+  "tls_medium",
+  "tls_null",
+  "tls_anon",
+  "tls_dhe",
+  "tls_compression",
+  "tls_export",
+  "tls_legacy",
+}
+
+local function is_wire_capability_unavailable(err)
+  if type(err) ~= "string" then
+    return false
+  end
+  local lower = err:lower()
+  return lower:find("unregistered", 1, true) ~= nil
+    or lower:find('capability "tls.wire_probe" denied', 1, true) ~= nil
+    or lower:find("not granted", 1, true) ~= nil
+    or lower:find("not registered", 1, true) ~= nil
+    or lower:find("not allowed", 1, true) ~= nil
+    or lower:find("unknown capability", 1, true) ~= nil
+    or lower:find("unknown function", 1, true) ~= nil
+    or lower:find("unsupported function", 1, true) ~= nil
+    or lower:find("no such function", 1, true) ~= nil
+end
+
+local function classify_wire_error(err)
+  if type(err) ~= "string" then
+    return "probe_error"
+  end
+  local lower = err:lower()
+  if lower:find("timeout", 1, true) or lower:find("deadline exceeded", 1, true) then
+    return "timeout"
+  end
+  if lower:find("non-tls", 1, true)
+    or lower:find("non-ssl", 1, true)
+    or lower:find("unexpected tls record", 1, true) then
+    return "non_tls_response"
+  end
+  if lower:find("dial", 1, true)
+    or lower:find("refused", 1, true)
+    or lower:find("reset", 1, true)
+    or lower:find("eof", 1, true) then
+    return "connection_error"
+  end
+  return "probe_error"
+end
+
+local function wire_probe(profile, sni)
+  if type(sirius) ~= "table" or type(sirius.call) ~= "function" then
+    return nil, "capability_unavailable", true
+  end
+  local opts = { profile = profile }
+  if type(sni) == "string" and sni ~= "" then
+    opts.sni = sni
+  end
+  local ok, res = pcall(sirius.call, "tls.wire_probe", opts)
+  if not ok then
+    local err_str = type(res) == "string" and res or tostring(res or "probe_error")
+    if is_wire_capability_unavailable(err_str) then
+      return nil, "capability_unavailable", true
+    end
+    return nil, classify_wire_error(err_str), false
+  end
+  if type(res) ~= "table" then
+    return nil, "invalid_probe_response", false
+  end
+  return res, nil, false
+end
+
+local function wire_str(v, fallback)
+  if type(v) == "string" and v ~= "" then
+    return sanitize_text(v, 128)
+  end
+  return fallback or "unknown"
+end
+
+local function find_matching_probe(results, primary_profile, predicate)
+  if primary_profile and results[primary_profile] then
+    local primary = results[primary_profile]
+    if primary.accepted == true and predicate(primary) then
+      return primary_profile, primary
+    end
+  end
+  for _, name in ipairs(WIRE_PROFILE_ORDER) do
+    if name ~= primary_profile then
+      local r = results[name]
+      if r and r.accepted == true and predicate(r) then
+        return name, r
+      end
+    end
+  end
+  return nil, nil
+end
+
+local function wire_finding(id, title, severity, evidence, references, condition_id, evidence_class, extra)
+  local meta = {
+    schema_version = 1,
+    condition_id = condition_id,
+    evidence_class = evidence_class,
+    source_kind = "live-tls-wire-probe",
+    observation_complete = true,
+  }
+  for k, v in pairs(extra) do
+    meta[k] = v
+  end
+  return {
+    id = id,
+    title = title,
+    severity = severity,
+    evidence = evidence,
+    references = references,
+    metadata = meta,
+  }
+end
+
+-- Mirrors a simple accepted-suite class check: find the first accepted probe whose
+-- response sets `flag`, preferring `primary`.
+local function suite_class_finding(results, primary, flag, id, title, severity, phrase, references, condition_id)
+  local prof, r = find_matching_probe(results, primary, function(x)
+    return x[flag] == true
+  end)
+  if not r then
+    return nil
+  end
+  local proto = wire_str(r.protocol_version, "TLS")
+  local suite = wire_str(r.cipher_suite_name, "unknown")
+  return wire_finding(id, title, severity,
+    string.format("Completed %s negotiation selected %s cipher suite %s (profile %s).", proto, phrase, suite, prof),
+    references, condition_id, "observed",
+    { protocol = proto, suite = suite, profile = prof })
+end
+
+local function wire_findings(cfg, results, modern_res, check_tls12_min)
+  local findings = {}
+  local function add(f)
+    if f then
+      findings[#findings + 1] = f
+    end
+  end
+
+  -- Rank 14: SSL 3.0 accepted.
+  do
+    local prof, r = find_matching_probe(results, "ssl3", function(x)
+      return x.protocol_code == 0x0300 or x.protocol_version == "SSL 3.0"
+    end)
+    if r then
+      local proto = wire_str(r.protocol_version, "SSL 3.0")
+      local suite = wire_str(r.cipher_suite_name, "unknown")
+      add(wire_finding("ssl3", "TLS service accepts SSL 3.0", "medium",
+        string.format("Completed wire negotiation accepted %s with cipher suite %s (profile %s).", proto, suite, prof),
+        { "https://www.rfc-editor.org/rfc/rfc7568.html", "https://www.tenable.com/plugins/nessus/20007" },
+        "SCRIBE-TLS-NEGOTIATION-SSL3", "observed",
+        { protocol = proto, suite = suite, profile = prof }))
+    end
+  end
+
+  -- Rank 15: SSL 2.0 accepted.
+  do
+    local r = results["ssl2"]
+    if r and r.accepted == true and (r.protocol_code == 0x0002 or r.protocol_version == "SSL 2.0") then
+      local proto = wire_str(r.protocol_version, "SSL 2.0")
+      local suite = wire_str(r.cipher_suite_name, "unknown")
+      add(wire_finding("ssl2", "TLS service accepts SSL 2.0", "high",
+        string.format("Completed wire negotiation accepted %s with cipher suite %s (profile ssl2).", proto, suite),
+        { "https://www.rfc-editor.org/rfc/rfc6176.html", "https://www.tenable.com/plugins/nessus/20007" },
+        "SCRIBE-TLS-NEGOTIATION-SSL2", "observed",
+        { protocol = proto, suite = suite, profile = "ssl2" }))
+    end
+  end
+
+  -- Rank 16: CVE-2014-3566 POODLE prerequisite (SSL 3.0 + CBC in the same session).
+  do
+    local prof, r = find_matching_probe(results, "ssl3_cbc", function(x)
+      return x.protocol_code == 0x0300 and x.is_cbc == true
+    end)
+    if r then
+      local proto = wire_str(r.protocol_version, "SSL 3.0")
+      local suite = wire_str(r.cipher_suite_name, "unknown")
+      add(wire_finding("CVE-2014-3566", "SSLv3 CBC support meets the protocol prerequisite for POODLE", "low",
+        string.format("Completed %s negotiation selected CBC cipher suite %s (profile %s); protocol prerequisite met without impact demonstration.", proto, suite, prof),
+        { "https://www.rapid7.com/db/vulnerabilities/cve-2014-3566/", "https://www.tenable.com/plugins/nessus/78479" },
+        "CVE-2014-3566", "prerequisite",
+        { protocol = proto, suite = suite, profile = prof, prerequisite_met = true, impact_demonstrated = false }))
+    end
+  end
+
+  -- Rank 17: CVE-2016-2183 SWEET32 prerequisite (64-bit block cipher).
+  do
+    local prof, r = find_matching_probe(results, "tls_64bit_block", function(x)
+      return x.is_64bit_block == true
+    end)
+    if r then
+      local proto = wire_str(r.protocol_version, "TLS")
+      local suite = wire_str(r.cipher_suite_name, "unknown")
+      add(wire_finding("CVE-2016-2183", "TLS accepts a cipher with a 64-bit block (SWEET32)", "medium",
+        string.format("Completed %s negotiation selected 64-bit block cipher suite %s (profile %s); protocol prerequisite met without impact demonstration.", proto, suite, prof),
+        { "https://sweet32.info/", "https://www.tenable.com/plugins/nessus/94437" },
+        "CVE-2016-2183", "prerequisite",
+        { protocol = proto, suite = suite, block_bits = 64, profile = prof, prerequisite_met = true, impact_demonstrated = false }))
+    end
+  end
+
+  -- Ranks 18-21: accepted weak suite classes.
+  add(suite_class_finding(results, "tls_rc4", "is_rc4", "rc4", "TLS accepts RC4", "medium", "RC4",
+    { "https://www.rfc-editor.org/rfc/rfc7465.html", "https://www.tenable.com/plugins/nessus/65821" },
+    "SCRIBE-TLS-NEGOTIATION-RC4"))
+  add(suite_class_finding(results, "tls_medium", "is_medium", "medium", "TLS accepts a medium-strength suite", "medium", "medium-strength",
+    { "https://www.rfc-editor.org/rfc/rfc9325.html", "https://www.tenable.com/plugins/nessus/42873" },
+    "SCRIBE-TLS-NEGOTIATION-MEDIUM"))
+  add(suite_class_finding(results, "tls_null", "is_null_encryption", "null-encryption", "TLS accepts a NULL-encryption suite", "high", "NULL-encryption",
+    { "https://www.rfc-editor.org/rfc/rfc9325.html", "https://www.tenable.com/plugins/nessus/66848" },
+    "SCRIBE-TLS-NEGOTIATION-NULL-ENCRYPTION"))
+  add(suite_class_finding(results, "tls_anon", "is_anonymous", "anonymous", "TLS accepts an anonymous-authentication suite", "high", "anonymous-authentication",
+    { "https://www.rfc-editor.org/rfc/rfc9325.html", "https://www.tenable.com/plugins/nessus/31705" },
+    "SCRIBE-TLS-NEGOTIATION-ANONYMOUS"))
+
+  -- Rank 22: short finite-field DHE modulus (<= 1024 bits).
+  do
+    local prof, r = find_matching_probe(results, "tls_dhe", function(x)
+      return type(x.dhe_modulus_bits) == "number" and x.dhe_modulus_bits > 0 and x.dhe_modulus_bits <= 1024
+    end)
+    if r then
+      local proto = wire_str(r.protocol_version, "TLS")
+      local suite = wire_str(r.cipher_suite_name, "unknown")
+      local dh_bits = math.floor(r.dhe_modulus_bits)
+      add(wire_finding("short-dh", "Finite-field DHE modulus at most 1024 bits", "medium",
+        string.format("Completed %s DHE negotiation selected cipher suite %s with %d-bit DH modulus (profile %s).", proto, suite, dh_bits, prof),
+        { "https://www.rfc-editor.org/rfc/rfc7919.html", "https://www.tenable.com/plugins/nessus/83875" },
+        "SCRIBE-TLS-NEGOTIATION-SHORT-DH", "observed",
+        { protocol = proto, suite = suite, dh_bits = dh_bits, profile = prof }))
+    end
+  end
+
+  -- Rank 54: non-null pre-TLS-1.3 record compression accepted.
+  do
+    local prof, r = find_matching_probe(results, "tls_compression", function(x)
+      return x.protocol_version ~= "TLS 1.3"
+        and x.protocol_code ~= 0x0304
+        and type(x.compression_method) == "number"
+        and x.compression_method > 0
+    end)
+    if r then
+      local proto = wire_str(r.protocol_version, "TLS")
+      local suite = wire_str(r.cipher_suite_name, "unknown")
+      local comp = math.floor(r.compression_method)
+      add(wire_finding("compression", "Non-null TLS record compression accepted", "medium",
+        string.format("Completed %s negotiation accepted non-null compression method %d with cipher suite %s (profile %s).", proto, comp, suite, prof),
+        { "https://www.rfc-editor.org/rfc/rfc9325.html", "https://www.tenable.com/plugins/nessus/62563" },
+        "SCRIBE-TLS-NEGOTIATION-COMPRESSION", "observed",
+        { protocol = proto, suite = suite, compression_method = comp, profile = prof }))
+    end
+  end
+
+  -- Rank 56: export-grade cipher suite accepted.
+  add(suite_class_finding(results, "tls_export", "is_export", "export-suite", "TLS export-grade cipher accepted", "high", "export-grade",
+    { "https://www.rfc-editor.org/rfc/rfc9325.html", "https://www.tenable.com/plugins/nessus/26928" },
+    "SCRIBE-TLS-NEGOTIATION-EXPORT-SUITE"))
+
+  -- Rank 92: endpoint fails a minimum TLS 1.2 support policy. Requires explicit
+  -- policy scope, legacy acceptance, and an explicit modern TLS alert (never a timeout).
+  if check_tls12_min then
+    local legacy_res = results["tls_legacy"]
+    local modern_explicit_reject = modern_res ~= nil
+      and modern_res.accepted == false
+      and modern_res.alert_received == true
+    local legacy_accepted = legacy_res ~= nil
+      and legacy_res.accepted == true
+      and (type(legacy_res.protocol_code) ~= "number" or legacy_res.protocol_code < 0x0303)
+    if modern_explicit_reject and legacy_accepted then
+      local proto = wire_str(legacy_res.protocol_version, "TLS")
+      local suite = wire_str(legacy_res.cipher_suite_name, "unknown")
+      local alert_level = type(modern_res.alert_level) == "number" and math.floor(modern_res.alert_level) or 0
+      local alert_desc = type(modern_res.alert_description) == "number" and math.floor(modern_res.alert_description) or 0
+      add(wire_finding("no-tls12plus", "Endpoint fails a minimum TLS 1.2 support policy", "medium",
+        string.format("Policy %s (%s): legacy negotiation accepted %s (%s) while modern TLS 1.2/1.3 offer was explicitly rejected with TLS alert level=%d description=%d.",
+          cfg.policy_id, cfg.vantage_class, proto, suite, alert_level, alert_desc),
+        { RFC8996_URL },
+        "SCRIBE-TLS-NEGOTIATION-NO-TLS12PLUS", "policy",
+        {
+          protocol = proto,
+          suite = suite,
+          policy_id = cfg.policy_id,
+          vantage_class = cfg.vantage_class,
+          policy_match = true,
+          modern_alert_level = alert_level,
+          modern_alert_description = alert_desc,
+          profile = "tls_legacy",
+        }))
+    end
+  end
+
+  return findings
+end
+
+-- Runs the wire posture probes and returns
+-- (observed_identity, assessment, reason, findings) for build_envelope.
+local function assess_wire_posture(cfg, io_state, none_identity)
+  local results = {}
+  local probe_status = {}
+  local attempted, completed, failed = 0, 0, 0
+
+  local function counts()
+    return {
+      observation_complete = false,
+      probes_attempted = attempted,
+      probes_completed = completed,
+      probes_failed = failed,
+      probe_status = probe_status,
+    }
+  end
+
+  local function sync_io()
+    io_state.requests_attempted = io_state.requests_attempted + attempted
+    io_state.requests_succeeded = io_state.requests_succeeded + completed
+    io_state.requests_failed = io_state.requests_failed + failed
+  end
+
+  local function unavailable()
+    -- The capability error happens before any dial; report it as one failed request.
+    attempted = attempted + 1
+    failed = failed + 1
+    sync_io()
+    return assessment_parts(
+      none_identity,
+      {
+        verdict = "unknown",
+        outcome = "unavailable",
+        confidence = "none",
+        summary = "The host runtime does not provide the tls.wire_probe capability.",
+        observations = counts(),
+      },
+      {
+        status = "unknown",
+        code = "capability_unavailable",
+        detail = "tls.wire_probe is not registered on this runtime; no wire posture probe was sent.",
+      },
+      {}
+    )
+  end
+
+  local function run_profile(name)
+    if probe_status[name] ~= nil then
+      return results[name], nil, false
+    end
+    local res, err_tag, cap_unavail = wire_probe(name, cfg.sni)
+    if cap_unavail then
+      return nil, err_tag, true
+    end
+    attempted = attempted + 1
+    if res == nil then
+      failed = failed + 1
+      probe_status[name] = err_tag or "probe_error"
+      return nil, err_tag, false
+    end
+    completed = completed + 1
+    results[name] = res
+    if res.accepted == true then
+      probe_status[name] = "accepted"
+    elseif res.alert_received == true then
+      probe_status[name] = "alert"
+    else
+      probe_status[name] = "rejected"
+    end
+    return res, nil, false
+  end
+
+  -- Probe tls_modern first to establish TLS listener presence.
+  local modern_res, modern_err, cap_unavail = run_profile("tls_modern")
+  if cap_unavail then
+    return unavailable()
+  end
+
+  local tls_responsive = modern_res ~= nil and (modern_res.accepted == true or modern_res.alert_received == true)
+  if not tls_responsive then
+    -- Probe ssl2 once in case an SSLv2-only legacy listener rejects TLS ClientHellos.
+    local ssl2_res, ssl2_err, ssl2_unavail = run_profile("ssl2")
+    if ssl2_unavail then
+      return unavailable()
+    end
+    local ssl2_responsive = ssl2_res ~= nil and (ssl2_res.accepted == true or ssl2_res.alert_received == true)
+    if not ssl2_responsive then
+      local code = "not_tls_service"
+      if modern_err == "timeout" or ssl2_err == "timeout" then
+        code = "probe_timeout"
+      elseif modern_err == "non_tls_response" or ssl2_err == "non_tls_response" then
+        code = "non_tls_response"
+      elseif modern_err == "connection_error" and ssl2_err == "connection_error" then
+        code = "connection_error"
+      end
+      sync_io()
+      return assessment_parts(
+        none_identity,
+        {
+          verdict = "unknown",
+          outcome = "inconclusive",
+          confidence = "none",
+          summary = "Selected endpoint did not answer TLS or SSL 2.0 wire probes.",
+          observations = counts(),
+        },
+        {
+          status = "unknown",
+          code = code,
+          detail = "Neither the modern TLS nor the SSL 2.0 probe received a TLS/SSL response.",
+        },
+        {}
+      )
+    end
+  end
+
+  for _, profile in ipairs(WIRE_REMAINING_PROFILES) do
+    local _, _, unavail = run_profile(profile)
+    if unavail then
+      return unavailable()
+    end
+  end
+
+  local check_tls12_min = cfg.require_tls12_min and cfg.policy_id ~= nil and cfg.vantage_class ~= nil
+  local policy_scope_missing = cfg.require_tls12_min and not check_tls12_min
+  if check_tls12_min then
+    local _, _, unavail = run_profile("tls_legacy")
+    if unavail then
+      return unavailable()
+    end
+  end
+  sync_io()
+
+  local findings = wire_findings(cfg, results, modern_res, check_tls12_min)
+
+  -- Rank 55 (CVE-2009-3555) is evidence-limited: record renegotiation_info_present
+  -- strictly as diagnostic telemetry and never emit a CVE-2009-3555 finding.
+  local reneg_info = nil
+  for _, name in ipairs(WIRE_PROFILE_ORDER) do
+    if name ~= "ssl2" then
+      local r = results[name]
+      if r and r.accepted == true and type(r.renegotiation_info_present) == "boolean" then
+        reneg_info = r.renegotiation_info_present
+        break
+      end
+    end
+  end
+
+  local observations = counts()
+  observations.observation_complete = failed == 0 and not policy_scope_missing
+  observations.finding_count = #findings
+  if modern_res and modern_res.accepted == true then
+    observations.modern_protocol = wire_str(modern_res.protocol_version, "")
+    observations.modern_suite = wire_str(modern_res.cipher_suite_name, "")
+  end
+  if reneg_info ~= nil then
+    observations.renegotiation_info_present = reneg_info
+  end
+  local dhe = results["tls_dhe"]
+  if dhe and dhe.accepted == true and type(dhe.dhe_modulus_bits) == "number" and dhe.dhe_modulus_bits > 0 then
+    observations.dhe_modulus_bits = math.floor(dhe.dhe_modulus_bits)
+  end
+  if check_tls12_min then
+    observations.policy_tls12_checked = true
+    observations.policy_id = cfg.policy_id
+    observations.vantage_class = cfg.vantage_class
+  elseif policy_scope_missing then
+    observations.policy_tls12_checked = false
+    observations.policy_scope_missing = true
+  end
+
+  local observed_identity = {
+    service = "tls",
+    confidence = "high",
+    signals = { "tls_wire_probe_response" },
+    basis = "Received TLS/SSL wire responses on the selected endpoint.",
+  }
+
+  if #findings > 0 then
+    return assessment_parts(
+      observed_identity,
+      {
+        verdict = "vulnerable",
+        outcome = "matched",
+        confidence = "high",
+        summary = "Selected endpoint accepted " .. #findings .. " legacy or weak TLS/SSL configuration(s) in completed wire negotiations.",
+        observations = observations,
+      },
+      {
+        status = "none",
+        code = "assessed",
+        detail = "Completed wire negotiations accepted legacy protocol versions or weak cipher classes.",
+      },
+      findings
+    )
+  end
+
+  if failed > 0 then
+    return assessment_parts(
+      observed_identity,
+      {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = "One or more wire posture probes did not complete.",
+        observations = observations,
+      },
+      {
+        status = "unknown",
+        code = "incomplete_observation",
+        detail = "Some wire posture probes failed, so a clean result cannot be claimed.",
+      },
+      {}
+    )
+  end
+
+  if policy_scope_missing then
+    return assessment_parts(
+      observed_identity,
+      {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = "require_tls12_min needs policy_id and vantage_class before the minimum TLS 1.2 policy can be evaluated.",
+        observations = observations,
+      },
+      {
+        status = "unknown",
+        code = "missing_policy_scope",
+        detail = "Provide policy_id and vantage_class with require_tls12_min.",
+      },
+      {}
+    )
+  end
+
+  return assessment_parts(
+    observed_identity,
+    {
+      verdict = "not_vulnerable",
+      outcome = "not_matched",
+      confidence = "high",
+      summary = "All wire posture probes completed and none accepted a legacy protocol or weak cipher class.",
+      observations = observations,
+    },
+    {
+      status = "none",
+      code = "not_matched",
+      detail = "No probed legacy protocol or weak cipher class was accepted.",
+    },
+    {}
+  )
+end
+
+-- Runs the wire posture check then the negotiation check (check = "all"). Both
+-- share the negotiation policy precondition, checked before any dial. Wire probes
+-- run first so a runtime without tls.wire_probe stops the check before any dial.
+local function assess_all(cfg, io_state, none_identity)
+  if cfg.policy_id == nil or cfg.vantage_class == nil or cfg.min_tls_version == nil then
+    return assess_negotiation(cfg, io_state, none_identity)
+  end
+  local wire_identity, wire_assessment, wire_reason, wire_findings_list = assess_wire_posture(cfg, io_state, none_identity)
+  if wire_reason.code == "capability_unavailable" then
+    -- check = "all" needs both capabilities; stop before the negotiation dial.
+    return wire_identity, wire_assessment, wire_reason, wire_findings_list
+  end
+  local neg_identity, neg_assessment, neg_reason, neg_findings = assess_negotiation(cfg, io_state, none_identity)
+
+  local findings = {}
+  for _, f in ipairs(neg_findings) do
+    findings[#findings + 1] = f
+  end
+  for _, f in ipairs(wire_findings_list) do
+    findings[#findings + 1] = f
+  end
+
+  local observations = neg_assessment.observations
+  local wire_obs = wire_assessment.observations
+  wire_obs.verdict = wire_assessment.verdict
+  wire_obs.outcome = wire_assessment.outcome
+  wire_obs.reason_code = wire_reason.code
+  observations.wire_posture = wire_obs
+
+  local identity = neg_identity
+  if identity.service == "" then
+    identity = wire_identity
+  end
+
+  if #findings > 0 then
+    return assessment_parts(
+      identity,
+      {
+        verdict = "vulnerable",
+        outcome = "matched",
+        confidence = "high",
+        summary = "Selected endpoint negotiated " .. #findings .. " legacy or weak TLS/SSL configuration(s).",
+        observations = observations,
+      },
+      {
+        status = "none",
+        code = "assessed",
+        detail = "Completed negotiations observed deprecated protocol versions or weak cipher classes.",
+      },
+      findings
+    )
+  end
+
+  -- Without findings the negotiation check never proves a clean result, so the
+  -- combined verdict stays unknown with the negotiation reason.
+  return assessment_parts(
+    identity,
+    {
+      verdict = "unknown",
+      outcome = neg_assessment.outcome,
+      confidence = neg_assessment.confidence,
+      summary = neg_assessment.summary,
+      observations = observations,
+    },
+    neg_reason,
+    {}
+  )
+end
+
+local ASSESSORS = {
+  negotiation = assess_negotiation,
+  wire_posture = assess_wire_posture,
+  all = assess_all,
+}
+
 return {
   api_version = 1,
 
@@ -463,220 +1364,6 @@ return {
       )
     end
 
-    -- Require an applicable operator minimum-version policy.
-    if cfg.policy_id == nil or cfg.vantage_class == nil or cfg.min_tls_version == nil then
-      return build_envelope(
-        target,
-        cfg,
-        io_state,
-        none_identity,
-        {
-          verdict = "unknown",
-          outcome = "inconclusive",
-          confidence = "none",
-          summary = "Applicable operator minimum-version policy (policy_id, vantage_class, min_tls_version) is required.",
-          observations = { observation_complete = false },
-        },
-        {
-          status = "unknown",
-          code = "missing_policy",
-          detail = "Provide policy_id, vantage_class, and min_tls_version to evaluate TLS protocol negotiation.",
-        },
-        {}
-      )
-    end
-
-    -- Perform at most one ordinary standard-library TLS handshake.
-    io_state.requests_attempted = 1
-    local ok_call, raw_resp
-    if cfg.sni ~= nil then
-      ok_call, raw_resp = pcall(sirius.call, "tls.negotiation", { sni = cfg.sni })
-    else
-      ok_call, raw_resp = pcall(sirius.call, "tls.negotiation")
-    end
-    if not ok_call or type(raw_resp) ~= "table" then
-      io_state.requests_failed = 1
-      local msg = (not ok_call and raw_resp ~= nil) and tostring(raw_resp) or "no TLS negotiation response received"
-      local err_code = classify_call_error(msg)
-      return build_envelope(
-        target,
-        cfg,
-        io_state,
-        none_identity,
-        {
-          verdict = "unknown",
-          outcome = err_code == "capability_unavailable" and "unavailable" or "inconclusive",
-          confidence = "none",
-          summary = err_code == "capability_unavailable"
-            and "The host runtime does not provide the tls.negotiation capability."
-            or "Single ordinary TLS handshake did not complete on the selected endpoint.",
-          observations = {
-            observation_complete = false,
-            policy_id = cfg.policy_id,
-            vantage_class = cfg.vantage_class,
-            min_tls_version = cfg.min_tls_version,
-          },
-        },
-        {
-          status = "unknown",
-          code = err_code,
-          detail = sanitize_text(msg, 160),
-        },
-        {}
-      )
-    end
-
-    io_state.requests_succeeded = 1
-    local neg = parse_negotiation_response(raw_resp)
-    if not neg then
-      return build_envelope(
-        target,
-        cfg,
-        io_state,
-        none_identity,
-        {
-          verdict = "unknown",
-          outcome = "inconclusive",
-          confidence = "none",
-          summary = "TLS negotiation capability returned incomplete or unrecognized protocol evidence.",
-          observations = {
-            observation_complete = false,
-            policy_id = cfg.policy_id,
-            vantage_class = cfg.vantage_class,
-            min_tls_version = cfg.min_tls_version,
-          },
-        },
-        {
-          status = "unknown",
-          code = "incomplete_observation",
-          detail = "Negotiated protocol version or suite fields were incomplete.",
-        },
-        {}
-      )
-    end
-
-    local observed_identity = {
-      service = "tls",
-      confidence = "high",
-      signals = { "tls_handshake_completed", "tls_protocol_" .. neg.protocol:lower():gsub("[^a-z0-9]+", "_") },
-      basis = "Completed one ordinary standard-library TLS handshake on the selected endpoint.",
-    }
-
-    local policy_min_code = POLICY_MIN_VERSION_CODES[cfg.min_tls_version]
-    local base_observations = {
-      observation_complete = true,
-      observed_at_unix = neg.observed_at_unix,
-      protocol = neg.protocol,
-      tls_version = neg.tls_version,
-      tls_version_code = neg.tls_version_code,
-      suite = neg.suite,
-      cipher_suite = neg.cipher_suite,
-      cipher_suite_code = neg.cipher_suite_code,
-      bulk_cipher = neg.bulk_cipher,
-      block_bits = neg.block_bits,
-      effective_key_bits = neg.effective_key_bits,
-      dh_bits = neg.dh_bits,
-      offered_min_version = neg.offered_min_version,
-      offered_max_version = neg.offered_max_version,
-      sni = neg.sni,
-      policy_id = cfg.policy_id,
-      vantage_class = cfg.vantage_class,
-      min_tls_version = cfg.min_tls_version,
-    }
-
-    local finding_id, finding_title = nil, nil
-    if neg.tls_version_code == 0x0301 and neg.tls_version_code < policy_min_code then
-      finding_id = "tls10"
-      finding_title = "TLS 1.0 accepted"
-    elseif neg.tls_version_code == 0x0302 and neg.tls_version_code < policy_min_code then
-      finding_id = "tls11"
-      finding_title = "TLS 1.1 accepted"
-    end
-
-    if finding_id ~= nil then
-      base_observations.policy_match = true
-      local finding_meta = {
-        schema_version = 1,
-        evidence_class = "observed",
-        source_kind = "live-tls-negotiation",
-        protocol = neg.protocol,
-        suite = neg.suite,
-        bulk_cipher = neg.bulk_cipher,
-        block_bits = neg.block_bits,
-        effective_key_bits = neg.effective_key_bits,
-        dh_bits = neg.dh_bits,
-        observation_complete = true,
-        tls_version = neg.tls_version,
-        tls_version_code = neg.tls_version_code,
-        cipher_suite = neg.cipher_suite,
-        cipher_suite_code = neg.cipher_suite_code,
-        observed_at_unix = neg.observed_at_unix,
-        offered_min_version = neg.offered_min_version,
-        offered_max_version = neg.offered_max_version,
-        sni = neg.sni,
-        policy_id = cfg.policy_id,
-        vantage_class = cfg.vantage_class,
-        min_tls_version = cfg.min_tls_version,
-        policy_match = true,
-      }
-      local findings = {
-        {
-          id = finding_id,
-          title = finding_title,
-          severity = "medium",
-          evidence = "Server selected " .. neg.protocol .. " (" .. neg.suite
-            .. ") during one ordinary TLS handshake offering " .. neg.offered_min_version
-            .. " through " .. neg.offered_max_version .. ", below operator minimum-version policy '"
-            .. cfg.policy_id .. "' (" .. cfg.min_tls_version .. ").",
-          references = { RFC8996_URL },
-          metadata = finding_meta,
-        },
-      }
-      return build_envelope(
-        target,
-        cfg,
-        io_state,
-        observed_identity,
-        {
-          verdict = "vulnerable",
-          outcome = "matched",
-          confidence = "high",
-          summary = "Selected endpoint negotiated " .. neg.protocol .. ", below operator minimum-version policy '" .. cfg.policy_id .. "'.",
-          observations = base_observations,
-        },
-        {
-          status = "none",
-          code = "assessed",
-          detail = "Server selected a deprecated TLS protocol version below the configured minimum-version policy.",
-        },
-        findings
-      )
-    end
-
-    -- Server selected a modern protocol (TLS 1.2 / TLS 1.3) or a version meeting
-    -- the configured minimum (e.g. TLS 1.1 when min_tls_version == "tls1.1").
-    -- A single ordinary handshake does NOT prove older versions are disabled.
-    base_observations.policy_match = false
-    base_observations.older_versions_disabled_proven = false
-    local reason_code = neg.tls_version_code >= 0x0303 and "modern_protocol_selected" or "meets_minimum_policy"
-    return build_envelope(
-      target,
-      cfg,
-      io_state,
-      observed_identity,
-      {
-        verdict = "unknown",
-        outcome = "observed",
-        confidence = "high",
-        summary = "Selected endpoint negotiated " .. neg.protocol .. " during one ordinary handshake; this does not prove older TLS versions are disabled.",
-        observations = base_observations,
-      },
-      {
-        status = "unknown",
-        code = reason_code,
-        detail = "Server selected " .. neg.protocol .. "; a single modern negotiation does not prove older TLS versions are disabled.",
-      },
-      {}
-    )
+    return build_envelope(target, cfg, io_state, ASSESSORS[cfg.check](cfg, io_state, none_identity))
   end,
 }
