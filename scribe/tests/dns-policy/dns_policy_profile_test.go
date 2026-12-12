@@ -509,7 +509,10 @@ func dnsPolicyProfileAssertAffirmative(t *testing.T, v sirius.Vulnerability, por
 	if strings.HasPrefix(v.VID, "SIRIUS-REVIEW-") {
 		t.Fatalf("unexpected review VID %q for affirmative policy finding", v.VID)
 	}
-	if v.Metadata["review"] != false || v.Metadata["verdict"] != "vulnerable" ||
+	if _, hasReview := v.Metadata["review"]; hasReview {
+		t.Fatalf("unexpected retired review key for %s: %+v", v.VID, v)
+	}
+	if v.Metadata["verdict"] != "vulnerable" ||
 		v.Metadata["port"] != float64(port) || v.Metadata["protocol"] != proto ||
 		v.Confidence != 0.9 || !slices.Equal(v.Tags, []string{"scribe"}) {
 		t.Fatalf("unexpected affirmative record envelope for %s: %+v", v.VID, v)
