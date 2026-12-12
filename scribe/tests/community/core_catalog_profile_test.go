@@ -33,6 +33,8 @@ func TestPublishedCoreCatalog(t *testing.T) {
 		"http-container-release",
 		"http-content-exposure",
 		"http-response-extras",
+		"http-response-policy",
+		"http-runtime-release",
 		"http-server-release",
 		"management-read-policy",
 		"mqtt-policy",
