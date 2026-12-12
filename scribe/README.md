@@ -15,7 +15,7 @@ All 12 published modules on `main` set `enabled_by_default: false`. The catalog 
 | [file-service-policy](file-service-policy.lua) | `tcp.exchange` | Checks a cleartext rsync daemon for unauthenticated module-list disclosure disallowed by policy, retaining module counts only. |
 | [ftp-capabilities](ftp-capabilities.lua) | `tcp.exchange` | Checks a cleartext FTP endpoint via greeting and `USER` command without sending `PASS` to determine whether plaintext password exchange is offered. |
 | [http-content-exposure](http-content-exposure.lua) | `http.get` | Evaluates a single endpoint-bound HTTP GET for directory autoindex, Apache `mod_status`, `phpinfo`, or nginx `stub_status` exposure without retaining file names, request rows, or configuration values. |
-| [http-response-extras](http-response-extras.lua) | `http.get`, `http.head`, `tcp.exchange` | Evaluates server-generated HTTP response headers for internal RFC1918 IPv4 disclosure and verifies whether HTTP `TRACE` returns an affirmative `message/http` echo of the request. |
+| [http-response-policy](http-response-policy.lua) | `http.get`, `tcp.exchange` | Evaluates HSTS, framing, nosniff, report-only CSP and mixed active declarations on one selected-origin GET. Opt-in checks classify private RFC1918 addresses in server-generated fields of that response (`check_internal_ip`) and send one `TRACE` to confirm an affirmative `message/http` echo (`check_trace`). |
 | [management-read-policy](management-read-policy.lua) | `http.get` | Evaluates unauthenticated management API read exposure across Kubernetes, Kubelet, Docker, etcd, Prometheus, Consul, RabbitMQ, Spring Boot Actuator, HDFS NameNode, and HBase Master without retaining resource names, secrets, or hostnames. |
 | [mqtt-policy](mqtt-policy.lua) | `tcp.exchange` | Checks an MQTT endpoint for credentialless `CONNECT` acceptance when deployment policy requires client authentication. |
 | [rfb-security](rfb-security.lua) | `tcp.exchange` | Evaluates pre-auth RFB 3.7/3.8 security-type offers for `None` authentication and unencrypted security types on non-TLS transports. |
@@ -31,7 +31,7 @@ Each policy module's fixtures and verification harness live under [tests/](tests
 
 | Removed legacy module | Superseding policy module | Status |
 | --- | --- | --- |
-| `http-internal-ip-disclosure` | [http-response-extras](http-response-extras.lua) (`SCRIBE-HTTP-RESPONSE-POLICY-INTERNAL-IP`) | Merged on `main` |
+| `http-internal-ip-disclosure` | [http-response-policy](http-response-policy.lua) (`check_internal_ip`, `SCRIBE-HTTP-RESPONSE-POLICY-INTERNAL-IP`) | Merged on `main` |
 | `http-ls` | [http-content-exposure](http-content-exposure.lua) (`check=autoindex`, `SCRIBE-HTTP-CONTENT-EXPOSURE-AUTOINDEX`) | Merged on `main` |
 | `http-apache-server-status` | [http-content-exposure](http-content-exposure.lua) (`check=apache_status`, `SCRIBE-HTTP-CONTENT-EXPOSURE-APACHE-STATUS`) | Merged on `main` |
 | `hadoop-namenode-info` | [management-read-policy](management-read-policy.lua) (`check=hadoop_nodes`, `SCRIBE-MANAGEMENT-READ-POLICY-HADOOP-NODES`) | Merged on `main` |

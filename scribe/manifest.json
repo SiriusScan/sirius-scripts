@@ -499,45 +499,6 @@
         ]
       }
     },
-    "http-response-extras": {
-      "id": "http-response-extras",
-      "path": "scribe/http-response-extras.lua",
-      "sha256": "01f3cf70ebc1d7f6ad9bb29b4c987906c1da21f179b377267b2cfc0f88111be1",
-      "dialect": "sirius",
-      "min_api_version": 1,
-      "title": "HTTP Response Extras Policy",
-      "description": "Evaluates server-generated HTTP response headers for internal RFC1918 IPv4 disclosure and verifies whether HTTP TRACE returns an affirmative message/http echo of the request.",
-      "capabilities": [
-        "http.get",
-        "http.head",
-        "tcp.exchange"
-      ],
-      "enabled_by_default": false,
-      "policy_args": {
-        "endpoint_ip": {
-          "type": "host"
-        },
-        "endpoint_port": {
-          "type": "integer",
-          "min": 1,
-          "max": 65535
-        },
-        "path": {
-          "type": "path"
-        },
-        "check_internal_ip": {
-          "type": "boolean"
-        },
-        "check_trace": {
-          "type": "boolean"
-        }
-      },
-      "target_hints": {
-        "protocols": [
-          "tcp"
-        ]
-      }
-    },
     "rfb-security": {
       "id": "rfb-security",
       "path": "scribe/rfb-security.lua",
