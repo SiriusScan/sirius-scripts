@@ -538,6 +538,119 @@
         ]
       }
     },
+    "debug-protocol-policy": {
+      "id": "debug-protocol-policy",
+      "path": "scribe/debug-protocol-policy.lua",
+      "sha256": "abd2b1e49ee94ad01bf8bba3261dee5438a671abe9a1cd741a83a0fba4661fc6",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Debug and Servlet Wire Protocol Exposure Policy",
+      "description": "Evaluates cleartext JDWP debugger (TCP), VxWorks WDB target debug agent (UDP), and AJP13 servlet connector (TCP) exposure without retaining VM descriptions, bootlines, BSPs, cookies, auth tokens, or response bodies.",
+      "capabilities": [
+        "tcp.exchange",
+        "udp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "jdwp",
+            "wdb",
+            "ajp"
+          ]
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_exposure": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp",
+          "udp"
+        ]
+      }
+    },
+    "ot-clinical-exposure-policy": {
+      "id": "ot-clinical-exposure-policy",
+      "path": "scribe/ot-clinical-exposure-policy.lua",
+      "sha256": "d37606199e50ddcd513f326a6a75ce8532cf2125f961c01bad6973dd9b4b46e4",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "OT and Clinical Binary Protocol Exposure Policy",
+      "description": "Evaluates unauthenticated cleartext Modbus TCP MEI Read Device Identification, HART-IP Session Initiate + Command 0, and DICOM A-ASSOCIATE-RQ acceptance exposure without retaining device strings, serial IDs, AE titles, or implementation UIDs.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "modbus",
+            "hartip",
+            "dicom"
+          ]
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_exposure": {
+          "type": "boolean"
+        },
+        "unit_id": {
+          "type": "integer",
+          "min": 1,
+          "max": 246
+        },
+        "calling_aet": {
+          "type": "identifier"
+        },
+        "called_aet": {
+          "type": "identifier"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "rfb-security": {
       "id": "rfb-security",
       "path": "scribe/rfb-security.lua",
