@@ -4,6 +4,10 @@
 local MODULE_ID = "email-domain-policy"
 local MODULE_NAME = "Email Domain Policy"
 local MAX_REQUESTS = 4
+-- Opt-in SMTP DANE check (check_dane=true): one dns.dane_smtp_check
+-- STARTTLS observation, only on the operator-pinned SMTP endpoint.
+local DANE_MAX_REQUESTS = 1
+local DANE_CAPABILITY = "dns.dane_smtp_check"
 
 local REFERENCES = {
   spf = "https://www.rfc-editor.org/rfc/rfc7208.html",
@@ -11,6 +15,7 @@ local REFERENCES = {
   dmarc = "https://www.rfc-editor.org/rfc/rfc9989.html",
   dkim = "https://www.rfc-editor.org/rfc/rfc8301.html",
   dkim_rfc6376 = "https://www.rfc-editor.org/rfc/rfc6376.html",
+  dane = "https://www.rfc-editor.org/rfc/rfc7672.html",
 }
 
 local VALID_DISPATCH_MODES = {
@@ -32,6 +37,11 @@ local ALLOWED_STATES = {
 local DNS_SERVICES = {
   dns = true,
   domain = true,
+}
+
+local SMTP_SERVICES = {
+  smtp = true,
+  submission = true,
 }
 
 local VALID_VANTAGES = {
@@ -172,7 +182,8 @@ local function selected_policy(args)
   local require_spf, ok3 = optional_bool(args, "require_spf", false)
   local require_dmarc_enforcement, ok4 = optional_bool(args, "require_dmarc_enforcement", false)
   local require_dmarc, ok5 = optional_bool(args, "require_dmarc", false)
-  if not (ok1 and ok2 and ok3 and ok4 and ok5) then
+  local check_dane, ok6 = optional_bool(args, "check_dane", false)
+  if not (ok1 and ok2 and ok3 and ok4 and ok5 and ok6) then
     return nil, "invalid_policy_flag"
   end
 
@@ -186,14 +197,15 @@ local function selected_policy(args)
       return nil, "vantage_class_missing_or_invalid"
     end
     has_policy_ctx = true
-  elseif not dkim_selector then
+  elseif not dkim_selector and not check_dane then
     return nil, "policy_id_missing_or_invalid"
   end
 
   local run_spf = has_policy_ctx and check_spf
   local run_mx = has_policy_ctx and check_mx
   local run_dmarc = has_policy_ctx and require_dmarc_enforcement
-  if not run_spf and not run_mx and not run_dmarc and not (has_policy_ctx and require_dmarc) and not dkim_selector then
+  if not run_spf and not run_mx and not run_dmarc and not (has_policy_ctx and require_dmarc) and not dkim_selector
+      and not check_dane then
     return nil, "no_checks_enabled"
   end
 
@@ -207,10 +219,83 @@ local function selected_policy(args)
     require_dmarc_enforcement = run_dmarc,
     require_dmarc = has_policy_ctx and require_dmarc,
     dkim_selector = dkim_selector,
+    check_dane = check_dane,
+    dns_checks = run_spf or run_mx or run_dmarc or (has_policy_ctx and require_dmarc) or dkim_selector ~= nil,
   }, nil
 end
 
-local function evaluate_dispatch(target, args)
+-- === RFC 7672 SMTP DANE (opt-in, check_dane=true) ===
+
+local function parse_tlsa_uint(raw, max_val)
+  if type(raw) ~= "string" or #raw == 0 or #raw > 3 or not raw:match("^[0-9]+$") then
+    return nil
+  end
+  local n = tonumber(raw, 10)
+  if not is_integer(n) or n < 0 or n > max_val then return nil end
+  return n
+end
+
+-- Parses "<usage>-<selector>-<matching_type>-<hex>" into
+-- "<usage> <selector> <matching_type> <hex>". Rejects malformed syntax,
+-- out-of-range fields, and invalid SHA-256/SHA-512 association lengths.
+local function parse_tlsa_identifier(raw)
+  if type(raw) ~= "string" or #raw == 0 or #raw > 253 then return nil end
+  local u_s, sel_s, mt_s, hex_s = raw:match("^([0-9]+)%-([0-9]+)%-([0-9]+)%-([0-9A-Fa-f]+)$")
+  if not u_s then return nil end
+  local usage = parse_tlsa_uint(u_s, 255)
+  local selector = parse_tlsa_uint(sel_s, 255)
+  local matching_type = parse_tlsa_uint(mt_s, 255)
+  if not usage or not selector or not matching_type then return nil end
+  if #hex_s == 0 or (#hex_s % 2) ~= 0 then return nil end
+  if usage <= 3 and selector <= 1 and matching_type <= 2 then
+    if matching_type == 1 and #hex_s ~= 64 then return nil end
+    if matching_type == 2 and #hex_s ~= 128 then return nil end
+  end
+  return string.format("%d %d %d %s", usage, selector, matching_type, hex_s:lower())
+end
+
+-- True only when the operator enabled check_dane and pinned this exact
+-- endpoint (IP and port). Every other endpoint never reaches the DANE path.
+local function dane_endpoint_selected(target, args)
+  if type(args) ~= "table" or args.check_dane ~= true or type(target) ~= "table" then
+    return false
+  end
+  local ip, port = args.dane_endpoint_ip, args.dane_endpoint_port
+  if type(ip) ~= "string" or ip == "" or type(port) ~= "number" or port ~= math.floor(port)
+      or port < 1 or port > 65535 then
+    return false
+  end
+  return type(target.ip) == "string" and target.ip:lower() == ip:lower() and target.port == port
+end
+
+-- Returns "dane" for the pinned SMTP endpoint, "dane_unselected" for any
+-- other endpoint of a DANE-only selection (no DNS checks), and "dns" for
+-- every other invocation, including all invocations without check_dane.
+local function invocation_role(target, args)
+  if dane_endpoint_selected(target, args) then return "dane" end
+  if type(args) == "table" and args.check_dane == true then
+    local policy = selected_policy(args)
+    if policy and not policy.dns_checks then return "dane_unselected" end
+  end
+  return "dns"
+end
+
+local function selected_dane(args)
+  local mail_host = normalize_mail_domain(args.dane_mail_host)
+  if not mail_host then return nil, "invalid_mail_host" end
+  if args.dane_tlsa_dnssec_validated ~= true then return nil, "tlsa_not_dnssec_validated" end
+  local primary = parse_tlsa_identifier(args.dane_tlsa_record)
+  if not primary then return nil, "invalid_tlsa_record" end
+  local records = { primary }
+  if args.dane_tlsa_record_rollover ~= nil then
+    local rollover = parse_tlsa_identifier(args.dane_tlsa_record_rollover)
+    if not rollover then return nil, "invalid_tlsa_record_rollover" end
+    records[#records + 1] = rollover
+  end
+  return { mail_host = mail_host, tlsa_records = records }, nil
+end
+
+local function evaluate_dispatch(target, args, role)
   if args ~= nil and type(args) ~= "table" then
     error("script args must be a table")
   end
@@ -245,6 +330,24 @@ local function evaluate_dispatch(target, args)
     return { allow = false, mode = mode, code = "invalid_port", detail = "DNS observation requires an explicit port in 1..65535." }
   end
   local proto = type(target.protocol) == "string" and trim(target.protocol):lower() or ""
+  if role == "dane" then
+    if proto ~= "tcp" then
+      return { allow = false, mode = mode, code = "protocol_mismatch", detail = "SMTP DANE observation requires tcp transport." }
+    end
+    if target.tls == true then
+      return { allow = false, mode = mode, code = "tls_forbidden", detail = "SMTP DANE observation requires a cleartext STARTTLS endpoint." }
+    end
+    if mode == "identity-filtered" then
+      local service = type(target.service) == "string" and trim(target.service):lower() or ""
+      if not SMTP_SERVICES[service] then
+        return { allow = false, mode = mode, code = "identity_mismatch", detail = "Identity-filtered dispatch requires an smtp or submission service label." }
+      end
+    end
+    return { allow = true, mode = mode, code = "allowed", detail = "Target is the pinned SMTP DANE endpoint." }
+  end
+  if role == "dane_unselected" then
+    return { allow = false, mode = mode, code = "dane_endpoint_not_selected", detail = "DANE-only selection skips endpoints other than the pinned SMTP endpoint." }
+  end
   if proto ~= "udp" and proto ~= "tcp" then
     return { allow = false, mode = mode, code = "protocol_mismatch", detail = "DNS observation requires udp or tcp transport." }
   end
@@ -1329,7 +1432,7 @@ local function evaluate_mx_rrset(resp, policy)
   }
 end
 
-local function build_skipped_output(target, decision)
+local function build_skipped_output(target, decision, max_requests)
   return {
     verdict = "unknown",
     data = {
@@ -1360,10 +1463,175 @@ local function build_skipped_output(target, decision)
         requests_succeeded = 0,
         requests_failed = 0,
         bytes_received = 0,
-        max_requests = MAX_REQUESTS,
+        max_requests = max_requests or MAX_REQUESTS,
       },
     },
   }
+end
+
+-- Opt-in SMTP DANE evaluation for the pinned endpoint. Sends no DNS query;
+-- the single dns.dane_smtp_check call negotiates STARTTLS with SNI set to
+-- dane_mail_host and compares the presented chain with the operator-supplied,
+-- DNSSEC-validated TLSA associations. Certificate payloads, SNI, and TLSA
+-- data are never echoed into output.
+local function run_dane(target, args, mode)
+  local io_state = {
+    requests_attempted = 0,
+    requests_succeeded = 0,
+    requests_failed = 0,
+    bytes_received = 0,
+    max_requests = DANE_MAX_REQUESTS,
+  }
+
+  local function build(verdict, outcome, confidence, code, summary, policy, dane_obs, findings)
+    local observations = {
+      conditions = { dane_bogus = dane_obs.state },
+      dane = dane_obs,
+    }
+    if policy then
+      observations.mail_domain = policy.mail_domain
+      if policy.policy_id then observations.policy_id = policy.policy_id end
+      if policy.vantage_class then observations.vantage_class = policy.vantage_class end
+    end
+    local output = {
+      verdict = verdict,
+      data = {
+        schema_version = 1,
+        module = { id = MODULE_ID, name = MODULE_NAME, transport = target.protocol, dispatch_mode = mode },
+        identity = {
+          supplied = build_supplied_identity(target),
+          observed = {
+            service = dane_obs.starttls_supported == true and "smtp" or nil,
+            confidence = dane_obs.observation_complete == true and "high" or "none",
+          },
+        },
+        assessment = {
+          verdict = verdict,
+          outcome = outcome,
+          confidence = confidence,
+          summary = summary,
+          observations = observations,
+        },
+        reason = { status = verdict, code = code, detail = summary },
+        io = io_state,
+      },
+    }
+    if findings and #findings > 0 then output.findings = findings end
+    return output
+  end
+
+  local function unknown(code, summary, policy, extra)
+    local dane_obs = { state = "unknown", detail_code = code, observation_complete = false }
+    if type(extra) == "table" then
+      for k, v in pairs(extra) do dane_obs[k] = v end
+    end
+    return build("unknown", "inconclusive", "none", code, summary, policy, dane_obs, nil)
+  end
+
+  local policy, policy_err = selected_policy(args)
+  if not policy then
+    return unknown(policy_err, "Mail domain policy arguments are absent or incomplete; no SMTP connection was attempted.", nil)
+  end
+  local dane, dane_err = selected_dane(args)
+  if not dane then
+    return unknown(dane_err, "SMTP DANE arguments are absent or invalid; no SMTP connection was attempted.", policy)
+  end
+
+  io_state.requests_attempted = 1
+  local ok, res = pcall(sirius.call, DANE_CAPABILITY, {
+    mail_host = dane.mail_host,
+    tlsa_records = dane.tlsa_records,
+  })
+  if not ok or type(res) ~= "table" then
+    io_state.requests_failed = 1
+    return unknown("capability_unavailable_or_failed", "SMTP STARTTLS DANE observation failed; no DANE verdict was established.", policy,
+      { tlsa_record_count = #dane.tlsa_records })
+  end
+  io_state.requests_succeeded = 1
+
+  local complete = res.complete == true
+  local starttls_supported = res.starttls_supported == true
+  local peer_cert_count = is_integer(res.peer_cert_count) and res.peer_cert_count or 0
+  local supported_tlsa_count = is_integer(res.supported_tlsa_count) and res.supported_tlsa_count or 0
+  local matched_tlsa_count = is_integer(res.matched_tlsa_count) and res.matched_tlsa_count or 0
+  local counts = {
+    starttls_supported = starttls_supported,
+    peer_cert_count = peer_cert_count,
+    supported_tlsa_count = supported_tlsa_count,
+    matched_tlsa_count = matched_tlsa_count,
+    tlsa_record_count = #dane.tlsa_records,
+    dane_mismatch = false,
+  }
+
+  if not starttls_supported then
+    return unknown("starttls_not_supported", "The pinned SMTP endpoint did not complete STARTTLS; no DANE verdict was established.", policy, counts)
+  end
+  if supported_tlsa_count <= 0 then
+    return unknown("unsupported_tlsa_parameters", "No supplied TLSA association uses supported usage, selector, and matching parameters.", policy, counts)
+  end
+  if not complete or peer_cert_count <= 0 then
+    return unknown("incomplete_dane_observation", "The STARTTLS certificate chain observation was incomplete.", policy, counts)
+  end
+
+  if res.dane_mismatch == true then
+    counts.dane_mismatch = true
+    local dane_obs = {
+      state = "matched",
+      effective_mode = "mismatch",
+      observation_complete = true,
+    }
+    for k, v in pairs(counts) do dane_obs[k] = v end
+    local metadata = {
+      schema_version = 1,
+      condition_id = "SCRIBE-EMAIL-DOMAIN-POLICY-DANE-BOGUS",
+      evidence_class = "observed",
+      policy_kind = "dane",
+      effective_mode = "mismatch",
+      scope = "smtp_starttls",
+      mail_domain = policy.mail_domain,
+      rrset_complete = true,
+      selector_supplied = true,
+      key_bits = 0,
+      tlsa_dnssec_validated = true,
+      starttls_supported = true,
+      peer_cert_count = peer_cert_count,
+      supported_tlsa_count = supported_tlsa_count,
+      matched_tlsa_count = matched_tlsa_count,
+      tlsa_record_count = #dane.tlsa_records,
+      observation_complete = true,
+    }
+    if policy.policy_id then metadata.policy_id = policy.policy_id end
+    if policy.vantage_class then metadata.vantage_class = policy.vantage_class end
+    return build("vulnerable", "matched", "high", "policy_violation_matched",
+      "DNSSEC-validated TLSA associations do not match the certificate chain presented during SMTP STARTTLS.",
+      policy, dane_obs, {
+        {
+          id = "dane-bogus",
+          title = "Authenticated TLSA association mismatches the mail service certificate",
+          severity = "high",
+          evidence = string.format(
+            "SMTP STARTTLS presented %d peer certificate(s), but 0 of %d DNSSEC-validated supported TLSA association(s) matched; certificate payloads were not retained.",
+            peer_cert_count, supported_tlsa_count
+          ),
+          references = { REFERENCES.dane },
+          metadata = metadata,
+        },
+      })
+  end
+
+  if matched_tlsa_count >= 1 then
+    local dane_obs = {
+      state = "not_matched",
+      effective_mode = "matched",
+      observation_complete = true,
+    }
+    for k, v in pairs(counts) do dane_obs[k] = v end
+    return build("not_vulnerable", "not_matched", "high", "policy_checked",
+      "At least one DNSSEC-validated TLSA association matched the SMTP STARTTLS certificate chain.",
+      policy, dane_obs, nil)
+  end
+
+  return unknown("dane_inconsistent_state", "The DANE observation was internally inconsistent; no verdict was established.", policy, counts)
 end
 
 local admitted_mode
@@ -1371,7 +1639,7 @@ local admitted_mode
 return {
   api_version = 1,
   rule = function(target, args)
-    local decision = evaluate_dispatch(target, args)
+    local decision = evaluate_dispatch(target, args, invocation_role(target, args))
     if not decision.allow then
       log("dispatch_skip module=" .. MODULE_ID .. " mode=" .. decision.mode .. " code=" .. decision.code)
       return false
@@ -1380,14 +1648,19 @@ return {
     return true
   end,
   action = function(target, args)
+    local role = invocation_role(target, args)
     local mode = admitted_mode
     admitted_mode = nil
     if not mode then
-      local decision = evaluate_dispatch(target, args)
+      local decision = evaluate_dispatch(target, args, role)
       if not decision.allow then
-        return build_skipped_output(target, decision)
+        return build_skipped_output(target, decision, role == "dane" and DANE_MAX_REQUESTS or nil)
       end
       mode = decision.mode
+    end
+
+    if role == "dane" then
+      return run_dane(target, args, mode)
     end
 
     local io_state = {
@@ -1770,6 +2043,10 @@ return {
     if dmarc_obs then observations.dmarc = dmarc_obs end
     if dkim_obs then observations.dkim = dkim_obs end
     if mx_obs then observations.mx = mx_obs end
+    if policy.check_dane then
+      -- DANE runs only on the pinned SMTP endpoint; this DNS invocation sends nothing for it.
+      observations.dane = { state = "not_evaluated", detail_code = "dane_endpoint_not_selected" }
+    end
 
     local output = {
       verdict = verdict,

@@ -193,14 +193,15 @@
     "service-exposure": {
       "id": "service-exposure",
       "path": "scribe/service-exposure.lua",
-      "sha256": "de1d27501ae9f1afa4688ccea59a5afffd90f9c8d156bf1155acff0a8b20c377",
+      "sha256": "c46760dcce8958668b28ffc07518e10934beb41cc26ee915da52f97589650c57",
       "dialect": "sirius",
       "min_api_version": 1,
-      "title": "Legacy Small-Service Exposure Policy",
-      "description": "Checks cleartext TCP or UDP endpoints for legacy echo (RFC 862) and bounded QOTD (RFC 865) exposure under operator policy.",
+      "title": "Legacy Small-Service and Routed mDNS Exposure Policy",
+      "description": "Checks cleartext TCP or UDP endpoints for legacy echo (RFC 862) and bounded QOTD (RFC 865) exposure under operator policy, and (check mdns-routed) for unicast mDNS (RFC 6762) replies from an endpoint the operator declares outside the local segment, without retaining mDNS record names.",
       "capabilities": [
         "tcp.exchange",
-        "udp.exchange"
+        "udp.exchange",
+        "net.legacy_probe"
       ],
       "enabled_by_default": false,
       "policy_args": {
@@ -216,7 +217,8 @@
           "type": "enum",
           "values": [
             "echo",
-            "qotd"
+            "qotd",
+            "mdns-routed"
           ]
         },
         "vantage_class": {
@@ -232,6 +234,9 @@
         },
         "disallow_legacy_small_services": {
           "type": "boolean"
+        },
+        "outside_local_segment": {
+          "type": "boolean"
         }
       },
       "target_hints": {
@@ -244,13 +249,14 @@
     "file-service-policy": {
       "id": "file-service-policy",
       "path": "scribe/file-service-policy.lua",
-      "sha256": "ccee71bbd66255415b784f913cdca5535697dd5d971dfedcd165c5ffbf7c071b",
+      "sha256": "4ec37382ccb2017fc429f940a0b3d6408dae9da6f90e6f122ec73271b1dd31ed",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "File Service Exposure Policy",
-      "description": "Checks a cleartext rsync daemon for unauthenticated module-list disclosure disallowed by policy, retaining module counts only.",
+      "description": "Checks a cleartext rsync daemon for unauthenticated module-list disclosure disallowed by policy, retaining module counts only (check rsync_modules, the default when check is omitted), or an IPP/IPPS endpoint for unauthenticated Get-Jobs print-job metadata exposure disallowed by policy, retaining attribute category names and counts only (check ipp_jobs).",
       "capabilities": [
-        "tcp.exchange"
+        "tcp.exchange",
+        "net.legacy_probe"
       ],
       "enabled_by_default": false,
       "policy_args": {
@@ -275,6 +281,19 @@
         },
         "disallow_public_module_list": {
           "type": "boolean"
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "rsync_modules",
+            "ipp_jobs"
+          ]
+        },
+        "disallow_public_jobs": {
+          "type": "boolean"
+        },
+        "ipp_path": {
+          "type": "path"
         }
       },
       "target_hints": {
@@ -370,13 +389,14 @@
     "directory-policy": {
       "id": "directory-policy",
       "path": "scribe/directory-policy.lua",
-      "sha256": "47caf9ef94f91575feda084a7887e6ed6eeb13670d36774470d2b22bf23cbf3d",
+      "sha256": "68496fca04c00c3c28f83e53f0e8d780a8b07f41ce6e3919f138d19ead4b71fa",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "LDAP Directory Policy",
-      "description": "Checks the selected cleartext LDAP Root DSE for a SASL PLAIN advertisement disallowed by policy.",
+      "description": "Checks the selected cleartext LDAP Root DSE for a SASL PLAIN advertisement disallowed by policy (check ldap_plain_sasl, the default when check is omitted), or runs one anonymous typesOnly baseObject search for a policy-designated protected attribute of a controlled entry without retaining attribute values (check ldap_anon_search).",
       "capabilities": [
-        "ldap.rootdse"
+        "ldap.rootdse",
+        "ldap.anon_search"
       ],
       "enabled_by_default": false,
       "policy_args": {
@@ -392,6 +412,39 @@
           "type": "boolean"
         },
         "policy_id": {
+          "type": "identifier"
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "ldap_plain_sasl",
+            "ldap_anon_search"
+          ]
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_anonymous_read": {
+          "type": "boolean"
+        },
+        "base_domain": {
+          "type": "host"
+        },
+        "entry_rdn_value": {
+          "type": "identifier"
+        },
+        "entry_rdn_attr": {
+          "type": "identifier"
+        },
+        "container_ou": {
+          "type": "identifier"
+        },
+        "protected_attribute": {
           "type": "identifier"
         }
       },
@@ -445,13 +498,14 @@
     "email-domain-policy": {
       "id": "email-domain-policy",
       "path": "scribe/email-domain-policy.lua",
-      "sha256": "c8f5c3f0a782f3fb840a1f8ae4364bce77a5164f9fa05ffd2a2c77482fbb548a",
+      "sha256": "3066d5a2bbcc640b9a2b173c69e675a7baf211c0b207073f5c3d2a9a58fdc6e2",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Email Domain Policy",
-      "description": "Evaluates authoritative non-recursive TXT (SPF duplicate, reachable +all, configured-sender absence), _dmarc TXT (monitoring-only and RFC 9989 policy discovery), <selector>._domainkey TXT (DKIM RSA key length), and MX (null MX conflict) RRsets for an operator-designated mail domain.",
+      "description": "Evaluates authoritative non-recursive TXT (SPF duplicate, reachable +all, configured-sender absence), _dmarc TXT (monitoring-only and RFC 9989 policy discovery), <selector>._domainkey TXT (DKIM RSA key length), and MX (null MX conflict) RRsets for an operator-designated mail domain. With check_dane=true it also compares operator-supplied DNSSEC-validated RFC 6698/7672 TLSA associations with the certificate chain presented during SMTP STARTTLS on one pinned endpoint, without retaining certificate payloads.",
       "capabilities": [
-        "dns.query"
+        "dns.query",
+        "dns.dane_smtp_check"
       ],
       "enabled_by_default": false,
       "policy_args": {
@@ -486,6 +540,29 @@
         },
         "dkim_selector": {
           "type": "identifier"
+        },
+        "check_dane": {
+          "type": "boolean"
+        },
+        "dane_endpoint_ip": {
+          "type": "host"
+        },
+        "dane_endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "dane_mail_host": {
+          "type": "host"
+        },
+        "dane_tlsa_record": {
+          "type": "identifier"
+        },
+        "dane_tlsa_record_rollover": {
+          "type": "identifier"
+        },
+        "dane_tlsa_dnssec_validated": {
+          "type": "boolean"
         }
       },
       "target_hints": {
@@ -684,7 +761,7 @@
     "http-cross-domain": {
       "id": "http-cross-domain",
       "path": "scribe/http-cross-domain.lua",
-      "sha256": "05fc799cf52cf43fa6ce76202e6a82bbe44edf9af4080f30a0494ac304974c0a",
+      "sha256": "ed57f4fe79d7f691ce2a73a6a609e9921aebd86641cf0372df9c997e89fbbd82",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Cross-Domain Policy Assessment",
@@ -718,7 +795,7 @@
     "http-proxy-policy": {
       "id": "http-proxy-policy",
       "path": "scribe/http-proxy-policy.lua",
-      "sha256": "c4b30b069103c460463bdd1ad860e8b3bc6f54b2e1ae400bc248eec83b2f700a",
+      "sha256": "f544843a8523bd4ac9756d1ac775de717bfe8b427ea699c148793c42ea5837b5",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP proxy requests Basic credentials on a cleartext client connection",
@@ -740,7 +817,7 @@
     "web-origin-policy": {
       "id": "web-origin-policy",
       "path": "scribe/web-origin-policy.lua",
-      "sha256": "19c7171f0a4611da0ee9a2c5301d33f8dc71785c24d3bb91b514c891ddc0ce37",
+      "sha256": "a0d64cd543cc2686f2079d49849a6e977ad8af712459a825a87b57c9b71c2598",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Protected Resource CORS Policy",
@@ -844,7 +921,7 @@
     "certificate-chain": {
       "id": "certificate-chain",
       "path": "scribe/certificate-chain.lua",
-      "sha256": "8d8655dc20cfdf3a1e0011f748976cb476e8c25394c106d0339ceba39c0b81d3",
+      "sha256": "e5caea520edbebfc2e643bd4c4dfa990ac3f413503ecda2bd3152a314e561f73",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "TLS Certificate Chain Observer",
@@ -944,7 +1021,7 @@
     "http-auth-policy": {
       "id": "http-auth-policy",
       "path": "scribe/http-auth-policy.lua",
-      "sha256": "ab55f4bfff033fcf2762cd1a5b08de70df90682438238cd43a13329144c87632",
+      "sha256": "b6ae8e8a3d6304d98ac6e3acfb9ef8b109091da9523f10482eaf559601f2bc5b",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Origin Authentication Policy",
@@ -1175,7 +1252,7 @@
     "http-server-release": {
       "id": "http-server-release",
       "path": "scribe/http-server-release.lua",
-      "sha256": "1bdb7599537e22cce161645e6340b930bf19919074b9140450b4564730eec126",
+      "sha256": "0c3a4eb9d9676c03ac6e6c3ff54ff5e3ffe01387b94be8d192b87d4077dee679",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Server Lifecycle Observer",
@@ -1239,7 +1316,7 @@
     "http-container-release": {
       "id": "http-container-release",
       "path": "scribe/http-container-release.lua",
-      "sha256": "dbb590749b90d2429766f6add9d0a0cfdf3a235d170df75fd23513d9a0524815",
+      "sha256": "501582984bd94d31ff93540836dd06fe02f87685bc61bde208ff1a49d3f86f39",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Container Release",
@@ -1282,7 +1359,7 @@
     "http-runtime-release": {
       "id": "http-runtime-release",
       "path": "scribe/http-runtime-release.lua",
-      "sha256": "3ab66b610abcce3c1c67aaab60c361a41df919785f785e25a7ea663559468e11",
+      "sha256": "26ace2e67a4771fc9e781b0b3eae091acc92579b6a4ca0a4e6dba4a1d3723674",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP runtime release declarations and lifecycle",
@@ -1322,7 +1399,7 @@
     "http-app-release": {
       "id": "http-app-release",
       "path": "scribe/http-app-release.lua",
-      "sha256": "7d7be7deaa789b27d3ab493398034b5c3bbd8093d1ad758880fe15487710ff72",
+      "sha256": "29cd9d4a1fc0db8261a8bce87b2f5c2031526c3a2e8a70c450ed4e2d8549ff7d",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Application Release Lifecycle",
@@ -1340,7 +1417,7 @@
     "web-published-release": {
       "id": "web-published-release",
       "path": "scribe/web-published-release.lua",
-      "sha256": "630884865aa9f7191283ef0be57534074e11a8a8ed56f0bdb291bc1f15e7496e",
+      "sha256": "4aaa0e8ba697e5e33b264a46c7672721357d6682c27024540193495cb7591e35",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Web-published Release Lifecycle",
@@ -1387,6 +1464,666 @@
         "ports": [
           6379
         ]
+      }
+    },
+    "dns-policy": {
+      "id": "dns-policy",
+      "path": "scribe/dns-policy.lua",
+      "sha256": "68a0950374fa2705fb97a936721fa5aac443edb577a10f27ba0fb88bd7f12479",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "DNS Policy",
+      "description": "Evaluates operator-scoped DNS policy conditions against the selected plaintext UDP/TCP DNS endpoint. By default (no check argument) it evaluates trust-anchored authoritative DNSSEC signature validity windows for a designated signed RRset. The check argument opts in to one of: open recursion (dns.recursion_probe), CHAOS version.bind release disclosure (dns.chaos_txt), unauthenticated zone transfer (dns.axfr_summary, counts only), parent DS to child DNSKEY mismatch (dns.ds_check), or RFC 8976 ZONEMD verification failure (dns.zonemd_verify).",
+      "capabilities": [
+        "dns.dnssec_rrset",
+        "dns.recursion_probe",
+        "dns.chaos_txt",
+        "dns.axfr_summary",
+        "dns.ds_check",
+        "dns.zonemd_verify"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc4035.html",
+        "https://www.rfc-editor.org/rfc/rfc5358.html",
+        "https://www.rfc-editor.org/rfc/rfc4892.html",
+        "https://www.rfc-editor.org/rfc/rfc5936.html",
+        "https://www.rfc-editor.org/rfc/rfc8976.html"
+      ],
+      "policy_args": {
+        "zone_name": {
+          "type": "dns-name"
+        },
+        "rrset_name": {
+          "type": "dns-name"
+        },
+        "rrtype": {
+          "type": "enum",
+          "values": [
+            "SOA",
+            "NS",
+            "A",
+            "AAAA",
+            "MX",
+            "TXT",
+            "DNSKEY",
+            "CAA"
+          ]
+        },
+        "trust_anchor_ds": {
+          "type": "dnssec-ds"
+        },
+        "trust_anchor_ds_alt": {
+          "type": "dnssec-ds"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "clock_uncertainty_seconds": {
+          "type": "integer",
+          "min": 0,
+          "max": 86400
+        },
+        "clock_reliable": {
+          "type": "boolean"
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "dnssec_expired",
+            "open_recursion",
+            "dns_version",
+            "open_recursion_and_dns_version",
+            "transfer",
+            "dnssec_ds_mismatch",
+            "zonemd_failure"
+          ]
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "endpoint_protocol": {
+          "type": "enum",
+          "values": [
+            "udp",
+            "tcp"
+          ]
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "probe_domain": {
+          "type": "dns-name"
+        },
+        "probe_qtype": {
+          "type": "enum",
+          "values": [
+            "A",
+            "AAAA",
+            "TXT",
+            "NS"
+          ]
+        },
+        "disallow_axfr": {
+          "type": "boolean"
+        },
+        "ds_validated": {
+          "type": "boolean"
+        },
+        "zonemd_authenticated": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "udp",
+          "tcp"
+        ]
+      }
+    },
+    "rdp-negotiation": {
+      "id": "rdp-negotiation",
+      "path": "scribe/rdp-negotiation.lua",
+      "sha256": "b8de5a3a935b0074dbf64039b496ad00bf929951313c0642c98dbdfe17bf2147",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "RDP Pre-Authentication Negotiation Check",
+      "description": "Evaluates whether an explicit TCP Remote Desktop endpoint accepts non-NLA security modes or negotiates weak (Low or Client Compatible) legacy Standard RDP encryption.",
+      "severity": "medium",
+      "capabilities": [
+        "rdp.negotiate"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpbcgr/",
+        "https://www.tenable.com/plugins/nessus/58453",
+        "https://www.tenable.com/plugins/nessus/57690"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check_legacy_encryption": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "ipsec-negotiation": {
+      "id": "ipsec-negotiation",
+      "path": "scribe/ipsec-negotiation.lua",
+      "sha256": "caef674eab09ec0f7b6b7ed2b17987c58430e00952c944f11fe1da7a4523f0ea",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "IPsec IKE Negotiation Posture",
+      "description": "Evaluates pre-auth IPsec IKEv1 Main Mode negotiation posture over UDP for deprecated IKEv1 acceptance under policy, single DES encryption, 768-bit MODP group 1, and 1024-bit MODP group 2.",
+      "capabilities": [
+        "ipsec.ike_probe"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc9395.html",
+        "https://www.rfc-editor.org/rfc/rfc8247.html"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "disallow_ikev1": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "udp"
+        ]
+      }
+    },
+    "dtls-negotiation": {
+      "id": "dtls-negotiation",
+      "path": "scribe/dtls-negotiation.lua",
+      "sha256": "c4b9cfd5879b900b56c5e3c97c2b7c2aea4b5a5963b2f966ef6c9b247161bc8f",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "DTLS Protocol Negotiation Posture",
+      "description": "Evaluates pre-auth Datagram TLS (DTLS) protocol negotiation over UDP to detect acceptance of deprecated DTLS 1.0.",
+      "capabilities": [
+        "dtls.wire_probe"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc8996.html"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "udp"
+        ]
+      }
+    },
+    "cleartext-services": {
+      "id": "cleartext-services",
+      "path": "scribe/cleartext-services.lua",
+      "sha256": "05543ef0b85a8620233860e445fa514035f6bf31476a5b9f896e8e5de802e794",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Legacy Cleartext Services Policy",
+      "description": "Evaluates unencrypted Telnet, rexecd, and XDMCP protocol posture using bounded, zero-credential probes without retaining raw banners, usernames, or hostnames.",
+      "capabilities": [
+        "net.legacy_probe"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "service": {
+          "type": "enum",
+          "values": [
+            "telnet",
+            "rexec",
+            "xdmcp"
+          ]
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp",
+          "udp"
+        ]
+      }
+    },
+    "ntp-control": {
+      "id": "ntp-control",
+      "path": "scribe/ntp-control.lua",
+      "sha256": "b6f15b3c22f7eed8c9b9891fc0c767d56979e453d2428a917f6c457a1bc55ef6",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "NTP Mode 6 Control Exposure Policy",
+      "description": "Evaluates whether a cleartext UDP NTP endpoint answers an unauthenticated mode 6 (control) READVAR request, recording only the reply class (mode, opcode, status word, error bit) and never control variable values or hostnames.",
+      "capabilities": [
+        "net.legacy_probe"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "udp"
+        ]
+      }
+    },
+    "nfs-policy": {
+      "id": "nfs-policy",
+      "path": "scribe/nfs-policy.lua",
+      "sha256": "423bedbb2b597716d3477cc433387829cd53fb489e6b8b5ffa5683ba49030640",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "NFS Export Access Policy",
+      "description": "Evaluates unauthenticated ONC-RPC MOUNT EXPORT replies over cleartext TCP or UDP to detect unrestricted world-accessible NFS exports without retaining export paths or client hostnames.",
+      "capabilities": [
+        "net.legacy_probe"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc1813.html",
+        "https://www.tenable.com/plugins/nessus/42256"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_world_export": {
+          "type": "boolean"
+        },
+        "mount_version": {
+          "type": "integer",
+          "min": 1,
+          "max": 3
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp",
+          "udp"
+        ]
+      }
+    },
+    "http-cookie-policy": {
+      "id": "http-cookie-policy",
+      "path": "scribe/http-cookie-policy.lua",
+      "sha256": "e49f19fdc014af6b948bb5ee5123016f305631d28cd8cb64e27e533f8b4701dd",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Cookie Policy",
+      "description": "Checks cookie attributes and recognizable BIG-IP persistence disclosure from a credential-free GET of the selected origin.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "session_cookie_name": {
+          "type": "cookie-name"
+        },
+        "require_httponly": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-response-policy": {
+      "id": "http-response-policy",
+      "path": "scribe/http-response-policy.lua",
+      "sha256": "cbdb46b7956a6f539b2f7d7205cc45903768d223ca5a19c9965f2b93a2f893dd",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Response Policy",
+      "description": "Evaluates response headers and active HTTP declarations from one ordinary GET of the selected HTTP origin. Opt-in checks classify private RFC1918 addresses in server-generated fields of that response and send one TRACE to confirm an echoed request.",
+      "capabilities": [
+        "http.get",
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "require_hsts": {
+          "type": "boolean"
+        },
+        "require_frame_restriction": {
+          "type": "boolean"
+        },
+        "require_nosniff": {
+          "type": "boolean"
+        },
+        "require_script_enforcement": {
+          "type": "boolean"
+        },
+        "require_no_mixed_active": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "path"
+        },
+        "check_internal_ip": {
+          "type": "boolean"
+        },
+        "check_trace": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "smb-negotiate": {
+      "id": "smb-negotiate",
+      "path": "scribe/smb-negotiate.lua",
+      "sha256": "167f484210d70bdccabcbaed304cc48b21892ab3b46259979e138a843f5d8681",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "SMB2/3 Pre-Session Negotiate Observation",
+      "description": "Collects one ordinary pre-session SMB2/3 NEGOTIATE response on the explicitly selected plaintext TCP endpoint and independently evaluates signing requirement and encryption-capable dialect support under policy. With check_smb1=true it first sends one pre-session SMBv1 COM_NEGOTIATE (NT LM 0.12) and reports whether SMBv1 is accepted.",
+      "severity": "medium",
+      "capabilities": [
+        "smb.negotiate",
+        "smb.negotiate_v1"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing-overview",
+        "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security",
+        "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/",
+        "https://learn.microsoft.com/en-us/windows-server/storage/file-server/troubleshoot/detect-enable-and-disable-smbv1-v2-v3",
+        "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb/"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          445
+        ],
+        "services": [
+          "microsoft-ds",
+          "smb",
+          "smbd",
+          "smb2",
+          "smb3",
+          "cifs"
+        ]
+      },
+      "policy_args": {
+        "require_signing": {
+          "type": "boolean"
+        },
+        "require_encryption": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "encryption_policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check_smb1": {
+          "type": "boolean"
+        }
+      }
+    },
+    "tls-negotiation": {
+      "id": "tls-negotiation",
+      "path": "scribe/tls-negotiation.lua",
+      "sha256": "afb712204cb86246775320c0e894bf7fbe278447bcdf7f3611741f3d86810b21",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "TLS Protocol Negotiation Observer",
+      "description": "Observes TLS/SSL protocol negotiation on an explicitly selected endpoint. The default check runs only on endpoints flagged as TLS and performs one ordinary standard-library TLS handshake under an operator minimum-version policy and records only the negotiated TLS protocol version (TLS 1.0/1.1). The opt-in wire_posture check sends at most 13 bounded read-only ClientHello wire probes for SSL 2.0/3.0, POODLE and SWEET32 prerequisites, RC4, medium-strength, NULL, anonymous and export-grade suites, short DHE moduli, pre-TLS-1.3 compression, and a minimum TLS 1.2 support policy; it also probes an explicitly selected endpoint that inventory did not flag as TLS, such as an SSL 2.0/3.0-only listener.",
+      "severity": "medium",
+      "capabilities": [
+        "tls.negotiation",
+        "tls.wire_probe"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc8996.html",
+        "https://www.rfc-editor.org/rfc/rfc7568.html",
+        "https://www.rfc-editor.org/rfc/rfc6176.html",
+        "https://www.rfc-editor.org/rfc/rfc7465.html",
+        "https://www.rfc-editor.org/rfc/rfc9325.html"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "external",
+            "internal",
+            "scanner",
+            "loopback"
+          ]
+        },
+        "min_tls_version": {
+          "type": "enum",
+          "values": [
+            "tls1.1",
+            "tls1.2",
+            "tls1.3"
+          ]
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "sni": {
+          "type": "host"
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "negotiation",
+            "wire_posture",
+            "all"
+          ]
+        },
+        "require_tls12_min": {
+          "type": "boolean"
+        }
+      }
+    },
+    "xmpp-stream-policy": {
+      "id": "xmpp-stream-policy",
+      "path": "scribe/xmpp-stream-policy.lua",
+      "sha256": "2bed1a77d4212e92dcb6fe7627f1df1168a617b4efb68b2d564c71e25d2dd609",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "XMPP Stream Policy",
+      "description": "Acquires live pre-authentication XMPP stream features to evaluate policy-required STARTTLS omission and unencrypted SASL PLAIN advertisement.",
+      "severity": "medium",
+      "capabilities": [
+        "xmpp.features"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc6120.html"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          5222,
+          5223,
+          5269,
+          5270
+        ],
+        "services": [
+          "xmpp",
+          "xmpp-client",
+          "xmpps-client",
+          "xmpp-server",
+          "xmpps-server",
+          "jabber",
+          "jabber-client",
+          "jabber-server"
+        ]
+      },
+      "policy_args": {
+        "require_starttls": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "stream_role": {
+          "type": "enum",
+          "values": [
+            "c2s",
+            "s2s"
+          ]
+        },
+        "xmpp_domain": {
+          "type": "host"
+        }
       }
     }
   }

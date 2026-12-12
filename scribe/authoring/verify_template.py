@@ -1041,6 +1041,45 @@ local MODULE_SPEC = {
                 "oversized output rejected clearly by max_output_bytes bound",
             )
 
+            # A category module publishes every unique match or fails as a whole.
+            family = write_fixture(
+                "condition-family.lua",
+                (AUTHORING_DIR / "examples" / "condition-family.spec.lua").read_text(encoding="utf-8"),
+            )
+
+            def run_family(args: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+                rc, recs, _ = run_scribe(scribe_cli, ["--dialect", "sirius", "--script", str(family), "--host", "127.0.0.1", "--port", str(http_srv.port), "--protocol", "tcp", "--args", json.dumps(args)])
+                return rc, recs[0]
+
+            http_srv.reset()
+            for n in (0, 1, 8, 32, 33, 100, 179):
+                rc, rec = run_family({"matched": n})
+                ids = [f["id"] for f in rec["output"].get("findings", [])]
+                check(
+                    f"G15.{n}",
+                    rc == 0 and rec["status"] == "completed" and len(ids) == n == len(set(ids))
+                    and rec["verdict"] == ("vulnerable" if n else "unknown"),
+                    f"{n} matched conditions publish {n} unique findings",
+                )
+            for label, args, needle in (
+                ("over", {"matched": 180}, "findings exceed maximum 179 entries (180 returned); result incomplete"),
+                ("repeat", {"matched": 179, "repeat_last": True}, "duplicate finding id"),
+            ):
+                rc, rec = run_family(args)
+                check(
+                    f"G16.{label}",
+                    rc != 0 and rec["status"] == "error" and needle in rec.get("error", "")
+                    and not rec["output"].get("findings") and rec["verdict"] == "unknown",
+                    f"{label} result fails atomically with no findings and no clean verdict",
+                )
+            rc, rec = run_family({"matched": 1, "field_bytes": 1 << 20})
+            check(
+                "G17",
+                rc == 0 and len(rec["output"]["findings"][0]["title"]) <= 256,
+                "a 1 MiB finding field is bounded to max_string_bytes",
+            )
+            check("G18", http_srv.get_count() == 0, "capacity fixtures send zero requests")
+
             # Verify compose.py CLI end-to-end with --check-with
             spec_file = tmp_dir / "cli-spec.lua"
             out_file = tmp_dir / "cli-composed.lua"
@@ -1048,6 +1087,7 @@ local MODULE_SPEC = {
             cli_proc = subprocess.run(
                 [
                     sys.executable,
+                    "-B",
                     str(AUTHORING_DIR / "compose.py"),
                     "--spec", str(spec_file),
                     "--output", str(out_file),

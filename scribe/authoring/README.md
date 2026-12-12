@@ -64,6 +64,14 @@ host HTTP client's response-size limit governs bytes read from the network.
 Request budgets count calls to the host. Its HTTP transport can replay an
 idempotent request when a reused connection breaks.
 
+`ctx.http_trace(path)` sends one fixed TRACE request with a Host field, a
+`X-Sirius-Trace-Check` probe field and `Connection: close`. It requires
+`tcp.exchange` in the spec's capabilities. Hooks receive a bounded response view
+with `http_version` and `trace_probe`, never the raw exchange. An optional pure
+`request_budget(args)` returns the invocation's budget, at most
+`limits.max_requests`. Use it so that an opt-in request does not raise the
+budget of invocations that leave it unselected.
+
 On hosts that return TLS metadata, `response.certificate_name("subject")` and
 `response.certificate_name("issuer")` expose the negotiated leaf certificate’s
 distinguished names for local classification. The second return value is
