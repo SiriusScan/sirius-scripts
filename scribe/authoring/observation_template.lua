@@ -30,6 +30,7 @@ local VALID_TLS_POLICIES = {
 local READ_ONLY_CAPABILITIES = {
   ["http.get"] = "tcp",
   ["http.head"] = "tcp",
+  ["tls.certificate_chain"] = "tcp",
 }
 
 local VALID_VERDICTS = {
@@ -144,7 +145,9 @@ local HARD_LIMITS = {
   max_path_bytes = 1024,
   max_request_headers = 16,
   max_request_header_bytes = 2048,
-  max_read_bytes = 16384,
+  -- Matches the 512 KiB scan bound of release review rules; the host HTTP
+  -- client still caps bytes read from the network.
+  max_read_bytes = 524288,
   max_string_bytes = 512,
   max_list_items = 64,
   max_signals = 32,
@@ -402,6 +405,10 @@ local function validate_spec(spec)
     error("unsupported tls_policy '" .. tls_policy .. "' for udp transport (must be 'forbidden')")
   end
 
+  local json_query = spec.read_only_json_query
+  if json_query ~= nil and (type(json_query) ~= "string" or #json_query == 0 or #json_query > 4096) then
+    error("observation spec.read_only_json_query must be a fixed JSON string of 1..4096 bytes")
+  end
   local cap_set = {}
   local cap_list = {}
   if spec.capabilities ~= nil then
@@ -417,10 +424,12 @@ local function validate_spec(spec)
     end
     for i = 1, count do
       local cap = spec.capabilities[i]
-      if type(cap) ~= "string" or not READ_ONLY_CAPABILITIES[cap] then
+      local transport = READ_ONLY_CAPABILITIES[cap]
+      if cap == "http.post" and json_query then transport = "tcp" end
+      if not transport then
         error("unsupported or non-read-only capability: " .. tostring(cap))
       end
-      if READ_ONLY_CAPABILITIES[cap] ~= spec.transport then
+      if transport ~= spec.transport then
         error("capability '" .. cap .. "' is incompatible with transport '" .. spec.transport .. "'")
       end
       if not cap_set[cap] then
@@ -536,6 +545,7 @@ local function validate_spec(spec)
     tls_policy = tls_policy,
     capabilities = cap_set,
     capability_list = cap_list,
+    read_only_json_query = json_query,
     default_mode = default_mode,
     allowed_modes = allowed_modes,
     identity = {
@@ -882,6 +892,7 @@ local function validate_request_headers(headers, limits)
 end
 
 local function build_http_view(response, limits)
+  local origin = type(response.origin) == "table" and response.origin or {}
   local raw_headers = type(response.headers) == "table" and response.headers or {}
   local raw_body = type(response.body) == "string" and response.body or ""
   local body_bytes = #raw_body
@@ -897,7 +908,15 @@ local function build_http_view(response, limits)
   return {
     ok = true,
     status = response.status,
+    origin_scheme = origin.scheme == "http" and "http" or origin.scheme == "https" and "https" or nil,
+    origin_class = origin.host_class == "dns" and "dns" or origin.host_class == "ip" and "ip" or nil,
+    headers_complete = type(response.headers) == "table" and origin.headers_complete == true,
+    observed_at = type(response.observed_at) == "string" and response.observed_at
+      or (type(origin.observed_at) == "string" and origin.observed_at or nil),
     body_bytes = body_bytes,
+    password_form_action = response.password_form_action == "http" and "http"
+      or response.password_form_action == "absent" and "absent" or nil,
+    body_available = type(response.body) == "string",
     body_truncated = body_truncated,
     body_slice = body_slice,
     certificate_name = function(field)
@@ -942,6 +961,257 @@ local function build_http_view(response, limits)
   }
 end
 
+local function validate_tls_chain_options(options)
+  if options == nil then
+    return nil
+  end
+  if type(options) ~= "table" then
+    error("tls.certificate_chain options must be a table")
+  end
+  local clean = {}
+  local count = 0
+  for k, v in pairs(options) do
+    count = count + 1
+    if k == "sni" or k == "expected_name" then
+      if type(v) ~= "string" or #v < 1 or #v > 253 or v:find("[%c%s/%?#@\\%[%]%%]") then
+        error("invalid tls.certificate_chain option '" .. k .. "'")
+      end
+      clean[k] = v
+    elseif k == "trust_store_id" or k == "known_shared_key_record_id" then
+      if type(v) ~= "string" or #v < 1 or #v > 64 or not v:match("^[A-Za-z0-9%._:%-%/]+$") then
+        error("invalid tls.certificate_chain option '" .. k .. "'")
+      end
+      clean[k] = v
+    elseif k == "trust_store_mode" then
+      if v ~= "system" and v ~= "custom" and v ~= "none" then
+        error("tls.certificate_chain trust_store_mode must be 'system', 'custom', or 'none'")
+      end
+      clean[k] = v
+    elseif k == "trust_anchors_pem" then
+      if type(v) ~= "string" or #v < 1 or #v > 65536 then
+        error("tls.certificate_chain trust_anchors_pem must be a nonempty string up to 65536 bytes")
+      end
+      clean[k] = v
+    else
+      error("unsupported tls.certificate_chain option '" .. tostring(k) .. "'")
+    end
+  end
+  if clean.trust_anchors_pem and clean.trust_store_mode and clean.trust_store_mode ~= "custom" then
+    error("trust_anchors_pem requires trust_store_mode 'custom'")
+  end
+  if clean.trust_store_mode == "custom" and not clean.trust_anchors_pem then
+    error("trust_store_mode 'custom' requires trust_anchors_pem")
+  end
+  if count == 0 then
+    return nil
+  end
+  return clean
+end
+
+local function is_hex64(value)
+  return type(value) == "string" and #value == 64 and value:match("^[0-9a-f]+$") ~= nil
+end
+
+local function normalize_cert_entry(raw, expected_pos)
+  if type(raw) ~= "table" then return nil end
+  if not is_integer(raw.chain_position) or raw.chain_position ~= expected_pos then return nil end
+  if not is_hex64(raw.sha256) or not is_hex64(raw.spki_sha256) then return nil end
+  if not is_integer(raw.not_before_unix) or not is_integer(raw.not_after_unix) then return nil end
+  if type(raw.subject_dn) ~= "string" or type(raw.issuer_dn) ~= "string" then return nil end
+  local key_bits = is_integer(raw.key_bits) and raw.key_bits or 0
+  local dns_sans = is_integer(raw.dns_san_count) and raw.dns_san_count or 0
+  local ip_sans = is_integer(raw.ip_san_count) and raw.ip_san_count or 0
+  return {
+    chain_position = raw.chain_position,
+    subject_dn = sanitize_text(raw.subject_dn, 256),
+    issuer_dn = sanitize_text(raw.issuer_dn, 256),
+    sha256 = raw.sha256,
+    spki_sha256 = raw.spki_sha256,
+    serial_hex = type(raw.serial_hex) == "string" and sanitize_text(raw.serial_hex, 64) or "",
+    not_before_unix = raw.not_before_unix,
+    not_after_unix = raw.not_after_unix,
+    key_algorithm = type(raw.key_algorithm) == "string" and sanitize_text(raw.key_algorithm, 32) or "unknown",
+    key_bits = key_bits,
+    signature_algorithm = type(raw.signature_algorithm) == "string" and sanitize_text(raw.signature_algorithm, 64) or "unknown",
+    weak_signature_hash = type(raw.weak_signature_hash) == "string" and sanitize_text(raw.weak_signature_hash, 16) or "",
+    is_ca = raw.is_ca == true,
+    basic_constraints_valid = raw.basic_constraints_valid == true,
+    self_issued = raw.self_issued == true,
+    self_signed = raw.self_signed == true,
+    is_trust_anchor = raw.is_trust_anchor == true,
+    has_eku = raw.has_eku == true,
+    eku_allows_server_auth = raw.eku_allows_server_auth == true,
+    dns_san_count = dns_sans,
+    ip_san_count = ip_sans,
+    embedded_nul_in_cn = raw.embedded_nul_in_cn == true,
+    roca_vulnerable = raw.roca_vulnerable == true,
+  }
+end
+
+local function build_certificate_chain_view(response)
+  local certs = {}
+  local raw_certs = type(response.certificates) == "table" and response.certificates or {}
+  local valid_certs = true
+  local raw_count = 0
+  for k in pairs(raw_certs) do
+    if not is_integer(k) or k < 1 then
+      valid_certs = false
+      break
+    end
+    raw_count = raw_count + 1
+  end
+  if valid_certs and raw_count > 0 then
+    local cap = math.min(raw_count, 16)
+    for i = 1, cap do
+      local entry = normalize_cert_entry(raw_certs[i], i - 1)
+      if not entry then
+        valid_certs = false
+        break
+      end
+      certs[i] = entry
+    end
+  else
+    valid_certs = false
+  end
+
+  local observed_at = is_integer(response.observed_at_unix) and response.observed_at_unix > 0 and response.observed_at_unix or nil
+  local chain_truncated = response.chain_truncated == true
+  local complete = response.observation_complete == true and valid_certs and #certs > 0 and observed_at ~= nil and not chain_truncated
+
+  local function normalize_issuer_list(raw_list, cap)
+    local out = {}
+    if type(raw_list) ~= "table" then return out end
+    for i = 1, math.min(#raw_list, cap) do
+      local item = raw_list[i]
+      if type(item) == "table" and is_integer(item.chain_position) and is_hex64(item.sha256) and is_hex64(item.spki_sha256) then
+        out[#out + 1] = {
+          chain_position = item.chain_position,
+          sha256 = item.sha256,
+          spki_sha256 = item.spki_sha256,
+        }
+      end
+    end
+    return out
+  end
+
+  local raw_trust = type(response.trust) == "table" and response.trust or {}
+  local verified_paths = {}
+  if type(raw_trust.verified_paths) == "table" then
+    for i = 1, math.min(#raw_trust.verified_paths, 8) do
+      local p = raw_trust.verified_paths[i]
+      if type(p) == "table" and is_hex64(p.anchor_sha256) and is_hex64(p.anchor_spki_sha256) then
+        verified_paths[#verified_paths + 1] = {
+          anchor_sha256 = p.anchor_sha256,
+          anchor_spki_sha256 = p.anchor_spki_sha256,
+          issuers = normalize_issuer_list(p.issuers, 16),
+        }
+      end
+    end
+  end
+  local trust = {
+    store_id = type(raw_trust.store_id) == "string" and sanitize_text(raw_trust.store_id, 64) or "",
+    store_available = raw_trust.store_available == true,
+    evaluated = raw_trust.evaluated == true,
+    verified = raw_trust.verified == true,
+    path_trusted = raw_trust.path_trusted == true,
+    untrusted_reason = type(raw_trust.untrusted_reason) == "string" and sanitize_text(raw_trust.untrusted_reason, 64) or "",
+    leaf_is_trust_anchor = raw_trust.leaf_is_trust_anchor == true,
+    verified_anchor_sha256 = is_hex64(raw_trust.verified_anchor_sha256) and raw_trust.verified_anchor_sha256 or "",
+    verified_anchor_spki_sha256 = is_hex64(raw_trust.verified_anchor_spki_sha256) and raw_trust.verified_anchor_spki_sha256 or "",
+    verified_paths = verified_paths,
+    presented_issuer_path = normalize_issuer_list(raw_trust.presented_issuer_path, 16),
+    presented_path_ambiguous = raw_trust.presented_path_ambiguous == true,
+  }
+
+  local raw_ksk = type(response.known_shared_key) == "table" and response.known_shared_key or {}
+  local known_shared_key = {
+    evaluated = raw_ksk.evaluated == true,
+    matched = raw_ksk.matched == true,
+    status = type(raw_ksk.status) == "string" and sanitize_text(raw_ksk.status, 32) or "no_trusted_records",
+    record_id = type(raw_ksk.record_id) == "string" and sanitize_text(raw_ksk.record_id, 64) or "",
+    provenance_source = type(raw_ksk.provenance_source) == "string" and sanitize_text(raw_ksk.provenance_source, 128) or "",
+    list_revision = type(raw_ksk.list_revision) == "string" and sanitize_text(raw_ksk.list_revision, 64) or "",
+    matched_digest = is_hex64(raw_ksk.matched_digest) and raw_ksk.matched_digest or "",
+    match_target = type(raw_ksk.match_target) == "string" and sanitize_text(raw_ksk.match_target, 32) or "",
+  }
+
+  local raw_name = type(response.name_check) == "table" and response.name_check or {}
+  local name_check = {
+    evaluated = raw_name.evaluated == true,
+    matched = raw_name.matched == true,
+    error = type(raw_name.error) == "string" and sanitize_text(raw_name.error, 64) or "",
+  }
+
+  local raw_order = type(response.chain_order) == "table" and response.chain_order or {}
+  local chain_order = {
+    ordered = raw_order.ordered == true,
+    first_bad_position = is_integer(raw_order.first_bad_position) and raw_order.first_bad_position or -1,
+  }
+
+  local raw_extra = type(response.extra_certs) == "table" and response.extra_certs or {}
+  local extra_certs = {
+    evaluated = raw_extra.evaluated == true,
+    has_extra = raw_extra.has_extra == true,
+    first_extra_position = is_integer(raw_extra.first_extra_position) and raw_extra.first_extra_position or -1,
+    extra_count = is_integer(raw_extra.extra_count) and raw_extra.extra_count or 0,
+  }
+
+  local raw_constraints = type(response.constraints) == "table" and response.constraints or {}
+  local constraint_reasons = {}
+  if type(raw_constraints.reasons) == "table" then
+    for i = 1, math.min(#raw_constraints.reasons, 12) do
+      if type(raw_constraints.reasons[i]) == "string" then
+        constraint_reasons[#constraint_reasons + 1] = sanitize_text(raw_constraints.reasons[i], 64)
+      end
+    end
+  end
+  local constraints = {
+    violated = raw_constraints.violated == true,
+    first_position = is_integer(raw_constraints.first_position) and raw_constraints.first_position or -1,
+    reasons = constraint_reasons,
+  }
+
+  local raw_ocsp = type(response.ocsp) == "table" and response.ocsp or {}
+  local ocsp = {
+    must_staple_required = raw_ocsp.must_staple_required == true,
+    staple_present = raw_ocsp.staple_present == true,
+    staple_verified = raw_ocsp.staple_verified == true,
+    staple_fresh = raw_ocsp.staple_fresh == true,
+    staple_status = type(raw_ocsp.staple_status) == "string" and sanitize_text(raw_ocsp.staple_status, 32) or "none",
+    revocation_time_unix = is_integer(raw_ocsp.revocation_time_unix) and raw_ocsp.revocation_time_unix or 0,
+  }
+
+  local exp_type = response.expected_name_type
+  if exp_type ~= "dns" and exp_type ~= "ip" then exp_type = "none" end
+
+  return {
+    ok = true,
+    complete = complete,
+    observed_at_unix = observed_at,
+    tls_version = type(response.tls_version) == "string" and sanitize_text(response.tls_version, 32) or "",
+    tls_version_code = is_integer(response.tls_version_code) and response.tls_version_code or nil,
+    cipher_suite = type(response.cipher_suite) == "string" and sanitize_text(response.cipher_suite, 128) or "",
+    sni = type(response.sni) == "string" and sanitize_text(response.sni, 253) or "",
+    expected_name = type(response.expected_name) == "string" and sanitize_text(response.expected_name, 253) or "",
+    expected_name_type = exp_type,
+    chain_length = is_integer(response.chain_length) and response.chain_length or #certs,
+    chain_truncated = chain_truncated,
+    trust = trust,
+    name_check = name_check,
+    chain_order = chain_order,
+    extra_certs = extra_certs,
+    constraints = constraints,
+    known_shared_key = known_shared_key,
+    ocsp = ocsp,
+    certificate_count = function() return #certs end,
+    leaf = function() return certs[1] end,
+    certificate = function(index)
+      if not is_integer(index) or index < 1 or index > #certs then return nil end
+      return certs[index]
+    end,
+  }
+end
+
 local function make_context(cfg, target, args, mode)
   local limits = cfg.limits
   local io_state = {
@@ -966,7 +1236,7 @@ local function make_context(cfg, target, args, mode)
     return true
   end
 
-  local function do_http(cap_name, path, headers)
+  local function do_http(cap_name, path, headers, selected_origin, json_body)
     require_cap(cap_name)
     if target.protocol ~= "tcp" or not is_integer(target.port) or target.port < 1 then
       error(cap_name .. " requires an explicit TCP endpoint")
@@ -981,7 +1251,11 @@ local function make_context(cfg, target, args, mode)
       }
     end
     local ok, response
-    if clean_headers then
+    if json_body then
+      ok, response = pcall(sirius.call, cap_name, path, json_body, "selected-origin-json")
+    elseif selected_origin then
+      ok, response = pcall(sirius.call, cap_name, path, selected_origin)
+    elseif clean_headers then
       ok, response = pcall(sirius.call, cap_name, path, clean_headers)
     else
       ok, response = pcall(sirius.call, cap_name, path)
@@ -999,6 +1273,45 @@ local function make_context(cfg, target, args, mode)
     local raw_body = type(response.body) == "string" and response.body or ""
     io_state.bytes_received = io_state.bytes_received + #raw_body
     return build_http_view(response, limits)
+  end
+
+  local function do_tls_certificate_chain(options)
+    require_cap("tls.certificate_chain")
+    if target.protocol ~= "tcp" or not is_integer(target.port) or target.port < 1 then
+      error("tls.certificate_chain requires an explicit TCP endpoint")
+    end
+    local clean_opts = validate_tls_chain_options(options)
+    if not consume_budget() then
+      return {
+        ok = false,
+        error_code = "request_budget_exceeded",
+        error = "Invocation exceeded max_requests (" .. tostring(limits.max_requests) .. ").",
+      }
+    end
+    local ok, response
+    if clean_opts then
+      ok, response = pcall(sirius.call, "tls.certificate_chain", clean_opts)
+    else
+      ok, response = pcall(sirius.call, "tls.certificate_chain")
+    end
+    if not ok or type(response) ~= "table" then
+      io_state.requests_failed = io_state.requests_failed + 1
+      local msg = (not ok and response ~= nil) and tostring(response) or "no TLS certificate-chain observation received"
+      local lower = msg:lower()
+      local code = "tls_handshake_failed"
+      if lower:find("unregistered", 1, true) or lower:find("not registered", 1, true)
+        or lower:find("not allowed", 1, true) or lower:find("unknown capability", 1, true)
+        or lower:find("not granted", 1, true) then
+        code = "capability_unavailable"
+      end
+      return {
+        ok = false,
+        error_code = code,
+        error = sanitize_text(msg, 160),
+      }
+    end
+    io_state.requests_succeeded = io_state.requests_succeeded + 1
+    return build_certificate_chain_view(response)
   end
 
   local target_copy = {
@@ -1027,8 +1340,19 @@ local function make_context(cfg, target, args, mode)
     http_get = function(path, headers)
       return do_http("http.get", path, headers)
     end,
+    http_get_selected_origin = function(path, analysis)
+      local mode_arg = analysis == "password-form" and "selected-origin-password-form" or "selected-origin"
+      return do_http("http.get", path, nil, mode_arg)
+    end,
+    http_post_selected_json = function(path)
+      if not cfg.read_only_json_query then error("a fixed read-only JSON query is required") end
+      return do_http("http.post", path, nil, nil, cfg.read_only_json_query)
+    end,
     http_head = function(path, headers)
       return do_http("http.head", path, headers)
+    end,
+    tls_certificate_chain = function(options)
+      return do_tls_certificate_chain(options)
     end,
     sanitize_text = function(raw, max_len)
       local cap = max_len or limits.max_string_bytes

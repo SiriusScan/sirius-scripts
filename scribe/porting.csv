@@ -1,7 +1,7 @@
 legacy_id,legacy_path,native_port_status,native_path,scope
 afp-ls,retained/nse/afp-ls.nse,protocol review,,Review AFP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 afp-showmount,retained/nse/afp-showmount.nse,protocol review,,Review AFP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
-ajp-auth,nse/ajp-auth.nse,protocol review,,Review AJP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+ajp-auth,nse/ajp-auth.nse,native policy,scribe/debug-protocol-policy.lua,"Opt-in cleartext AJP13 servlet connector exposure policy (check=ajp) via END_RESPONSE-framed GET /; reports unauthenticated 2xx access or Basic/MD5-Digest challenge weakness while omitting cookies, tokens, nonces, opaque values, and bodies."
 asn-query,retained/nse/asn-query.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 auth-owners,retained/nse/auth-owners.nse,separate profile,,"Operator, application, account or session enumeration belongs in a separate scoped profile."
 auth-spoof,nse/auth-spoof.nse,protocol review,,Review Ident evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
@@ -50,7 +50,7 @@ cups-info,nse/cups-info.nse,removed (zero-risk inventory),,Counts queue states d
 cups-queue-info,retained/nse/cups-queue-info.nse,protocol review,,Review IPP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 db2-das-info,nse/db2-das-info.nse,protocol review,,Review DB2 DAS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 dhcp-discover,retained/nse/dhcp-discover.nse,segment discovery,,Use a single DHCPINFORM query. Other request types and address-selection overrides require separate network scope.
-dicom-ping,nse/dicom-ping.nse,protocol review,,Review DICOM evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+dicom-ping,nse/dicom-ping.nse,native policy,scribe/ot-clinical-exposure-policy.lua,"Opt-in cleartext DICOM A-ASSOCIATE-RQ acceptance exposure policy (check=dicom, validated calling_aet and called_aet); sends no C-ECHO and omits AE titles, UIDs, and presentation contexts."
 dns-blacklist,retained/nse/dns-blacklist.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 dns-cache-snoop,retained/nse/dns-cache-snoop.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 dns-check-zone,retained/nse/dns-check-zone.nse,protocol review,,Review DNS evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
@@ -78,7 +78,7 @@ hadoop-jobtracker-info,retained/nse/hadoop-jobtracker-info.nse,removed (zero-ris
 hadoop-namenode-info,retained/nse/hadoop-namenode-info.nse,removed (superseded),,"Legacy NameNode health summary, omitting peer addresses."
 hadoop-secondary-namenode-info,retained/nse/hadoop-secondary-namenode-info.nse,removed (zero-risk inventory),,Secondary role and checkpoint statistics from /status.jsp. Directory paths and peer addresses are omitted.
 hadoop-tasktracker-info,nse/hadoop-tasktracker-info.nse,removed (zero-risk inventory),,"Legacy TaskTracker version and section indicators, omitting job contents."
-hartip-info,retained/nse/hartip-info.nse,protocol review,,Review HART-IP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+hartip-info,retained/nse/hartip-info.nse,native policy,scribe/ot-clinical-exposure-policy.lua,"Opt-in cleartext HART-IP Session Initiate and Command 0 exposure policy (check=hartip) with full ACK and XOR checksum validation; omits device unique ID, tags, and hardware codes."
 hbase-master-info,retained/nse/hbase-master-info.nse,removed (superseded),,Legacy Master role and public versions on /master.jsp.
 hbase-region-info,retained/nse/hbase-region-info.nse,removed (zero-risk inventory),,RegionServer role and aggregate metrics from /rs-status. Region names and peer addresses are omitted.
 hostmap-bfk,retained/nse/hostmap-bfk.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
@@ -142,14 +142,14 @@ ipv6-multicast-mld-list,retained/nse/ipv6-multicast-mld-list.nse,segment discove
 ipv6-node-info,nse/ipv6-node-info.nse,protocol review,,Review ICMPv6 evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 irc-botnet-channels,retained/nse/irc-botnet-channels.nse,separate profile,,Reads IRC channel metadata with an IRC registration exchange. Retain for scoped incident response.
 iscsi-info,retained/nse/iscsi-info.nse,separate profile,,Attempts an iSCSI login after discovery. Retain the original separately from discovery-only checks.
-jdwp-version,nse/jdwp-version.nse,protocol review,,Review JDWP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+jdwp-version,nse/jdwp-version.nse,native policy,scribe/debug-protocol-policy.lua,"Opt-in cleartext JDWP remote debugger exposure policy (check=jdwp) via JDWP-Handshake and VirtualMachine.Version with echo rejection; omits VM description and version banners."
 knx-gateway-discover,retained/nse/knx-gateway-discover.nse,protocol review,,Review KNXnet/IP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 ldap-search,retained/nse/ldap-search.nse,protocol review,,Review LDAP evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 lexmark-config,retained/nse/lexmark-config.nse,scope review,,Useful exposure metadata. Scope collection and minimize returned management or filesystem detail; verify the uncredentialed transport before inclusion.
 llmnr-resolve,retained/nse/llmnr-resolve.nse,scope review,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
 lltd-discovery,retained/nse/lltd-discovery.nse,segment discovery,,"Constrain discovery to the approved target or segment. This collector can use discovery rules, secondary destinations or topology beyond one listener."
 metasploit-info,retained/nse/metasploit-info.nse,separate profile,,"Uses a login or identity-bearing session, authenticated query, or privileged management operation."
-modbus-discover,retained/nse/modbus-discover.nse,protocol review,,Review Modbus evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+modbus-discover,retained/nse/modbus-discover.nse,native policy,scribe/ot-clinical-exposure-policy.lua,"Opt-in cleartext Modbus TCP MEI Read Device Identification exposure policy (check=modbus, unit_id 1..246); omits vendor, product, firmware, and extended object strings."
 mongodb-databases,retained/nse/mongodb-databases.nse,protocol review,,Review MongoDB evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 mongodb-info,retained/nse/mongodb-info.nse,protocol review,,Review MongoDB evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 mqtt-subscribe,retained/nse/mqtt-subscribe.nse,protocol review,,Review MQTT evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
@@ -242,7 +242,7 @@ upnp-info,retained/nse/upnp-info.nse,scope review,,Original combines SSDP and a 
 uptime-agent-info,retained/nse/uptime-agent-info.nse,scope review,,Useful exposure metadata. Scope collection and minimize returned management or filesystem detail; verify the uncredentialed transport before inclusion.
 vulners,retained/nse/vulners.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 vuze-dht-info,nse/vuze-dht-info.nse,protocol review,,Review Vuze DHT evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
-wdb-version,retained/nse/wdb-version.nse,protocol review,,Review WDB evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
+wdb-version,retained/nse/wdb-version.nse,native policy,scribe/debug-protocol-policy.lua,"Opt-in cleartext UDP VxWorks WDB target debug agent exposure policy (check=wdb) via ONC RPC WDB_TARGET_CONNECT on unicast IPs; omits bootline, BSP, CPU, MTU, memory layout, and version strings."
 weblogic-t3-info,nse/weblogic-t3-info.nse,protocol review,,Review T3 evidence and transport support. The shared template currently exposes HTTP GET and HEAD.
 whois-domain,retained/nse/whois-domain.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.
 whois-ip,retained/nse/whois-ip.nse,separate profile,,External intelligence or geolocation lookup. Keep separate from direct unauthenticated target evidence; verify provider availability.

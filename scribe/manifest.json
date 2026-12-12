@@ -3,6 +3,42 @@
   "name": "sirius-scripts",
   "version": "1.0.0",
   "modules": {
+    "jenkins-release": {
+      "id": "jenkins-release",
+      "path": "scribe/jenkins-release.lua",
+      "sha256": "7a480e0b7991db9bb3f298945c1eec55933d694ddc4a126fcd1b8a923a518b66",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Jenkins Core Affected-Release Patch Review",
+      "description": "Identifies corroborated upstream Jenkins core releases from X-Jenkins and compares 2-part Weekly vs 3-part LTS tracks separately against 32 cataloged CVE bounds to emit informational SIRIUS-REVIEW patch-review findings without claiming exploitability.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.jenkins.io/security/advisories/",
+        "https://www.jenkins.io/security/advisory/2026-10-28/#SECURITY-4122",
+        "https://www.jenkins.io/security/advisory/2024-01-24/#SECURITY-3314"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "management-read-policy": {
       "id": "management-read-policy",
       "path": "scribe/management-read-policy.lua",
@@ -538,6 +574,119 @@
         ]
       }
     },
+    "debug-protocol-policy": {
+      "id": "debug-protocol-policy",
+      "path": "scribe/debug-protocol-policy.lua",
+      "sha256": "abd2b1e49ee94ad01bf8bba3261dee5438a671abe9a1cd741a83a0fba4661fc6",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Debug and Servlet Wire Protocol Exposure Policy",
+      "description": "Evaluates cleartext JDWP debugger (TCP), VxWorks WDB target debug agent (UDP), and AJP13 servlet connector (TCP) exposure without retaining VM descriptions, bootlines, BSPs, cookies, auth tokens, or response bodies.",
+      "capabilities": [
+        "tcp.exchange",
+        "udp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "jdwp",
+            "wdb",
+            "ajp"
+          ]
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_exposure": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp",
+          "udp"
+        ]
+      }
+    },
+    "ot-clinical-exposure-policy": {
+      "id": "ot-clinical-exposure-policy",
+      "path": "scribe/ot-clinical-exposure-policy.lua",
+      "sha256": "d37606199e50ddcd513f326a6a75ce8532cf2125f961c01bad6973dd9b4b46e4",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "OT and Clinical Binary Protocol Exposure Policy",
+      "description": "Evaluates unauthenticated cleartext Modbus TCP MEI Read Device Identification, HART-IP Session Initiate + Command 0, and DICOM A-ASSOCIATE-RQ acceptance exposure without retaining device strings, serial IDs, AE titles, or implementation UIDs.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "check": {
+          "type": "enum",
+          "values": [
+            "modbus",
+            "hartip",
+            "dicom"
+          ]
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "disallow_exposure": {
+          "type": "boolean"
+        },
+        "unit_id": {
+          "type": "integer",
+          "min": 1,
+          "max": 246
+        },
+        "calling_aet": {
+          "type": "identifier"
+        },
+        "called_aet": {
+          "type": "identifier"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
     "rfb-security": {
       "id": "rfb-security",
       "path": "scribe/rfb-security.lua",
@@ -569,6 +718,1068 @@
       "target_hints": {
         "protocols": [
           "tcp"
+        ]
+      }
+    },
+    "http-cross-domain": {
+      "id": "http-cross-domain",
+      "path": "scribe/http-cross-domain.lua",
+      "sha256": "05fc799cf52cf43fa6ce76202e6a82bbe44edf9af4080f30a0494ac304974c0a",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Cross-Domain Policy Assessment",
+      "description": "Legacy Flash and Silverlight cross-domain policies from /crossdomain.xml and /clientaccesspolicy.xml. Emits SCRIBE-HTTP-CROSS-DOMAIN-FLASH-WILDCARD and SCRIBE-HTTP-CROSS-DOMAIN-SILVERLIGHT-WILDCARD only under an explicit restrictive policy (policy_args) for a valid effective wildcard grant; otherwise inventory only.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        },
+        "require_no_wildcard_origins": {
+          "type": "boolean"
+        }
+      }
+    },
+    "http-proxy-policy": {
+      "id": "http-proxy-policy",
+      "path": "scribe/http-proxy-policy.lua",
+      "sha256": "c4b30b069103c460463bdd1ad860e8b3bc6f54b2e1ae400bc248eec83b2f700a",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP proxy requests Basic credentials on a cleartext client connection",
+      "description": "Checks one response from the selected listener for HTTP 407 with a valid Basic challenge on a cleartext client connection.",
+      "severity": "medium",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc7617.html"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "web-origin-policy": {
+      "id": "web-origin-policy",
+      "path": "scribe/web-origin-policy.lua",
+      "sha256": "19c7171f0a4611da0ee9a2c5301d33f8dc71785c24d3bb91b514c891ddc0ce37",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Protected Resource CORS Policy",
+      "description": "Records null-origin with credentials and wildcard CORS declarations from one credential-free GET of an explicitly scoped private resource.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://fetch.spec.whatwg.org/"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "identifier"
+        },
+        "resource_class": {
+          "type": "enum",
+          "values": [
+            "private",
+            "public"
+          ]
+        },
+        "resource_host": {
+          "type": "host"
+        },
+        "resource_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "resource_scheme": {
+          "type": "enum",
+          "values": [
+            "http",
+            "https"
+          ]
+        },
+        "resource_path": {
+          "type": "path"
+        }
+      }
+    },
+    "database-transport": {
+      "id": "database-transport",
+      "path": "scribe/database-transport.lua",
+      "sha256": "a02797fc82779bb51bd29c9d7011c4a67e631ff65b2eb98a519202e49196859b",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Database Transport Policy",
+      "description": "Compares a selected MySQL greeting or TDS PRELOGIN exchange with an explicit TLS policy.",
+      "capabilities": [
+        "tcp.exchange",
+        "tds.prelogin"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "database_protocol": {
+          "type": "enum",
+          "values": [
+            "mysql",
+            "tds"
+          ]
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "require_tls": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "certificate-chain": {
+      "id": "certificate-chain",
+      "path": "scribe/certificate-chain.lua",
+      "sha256": "84556b6c6698d21c20fa327e37c47cc7339f5a3c8cf645839e5f78acc3f6bab6",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "TLS Certificate Chain Observer",
+      "description": "Performs one ordinary TLS handshake to the selected TCP endpoint and evaluates local X.509 certificate-chain conditions without remote trust lookups or inventory fallbacks.",
+      "severity": "medium",
+      "capabilities": [
+        "tls.certificate_chain"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc5280.html",
+        "https://www.rfc-editor.org/rfc/rfc9525.html",
+        "https://www.rfc-editor.org/rfc/rfc6960.html",
+        "https://www.rfc-editor.org/rfc/rfc7633.html",
+        "https://crocs.fi.muni.cz/public/papers/rsa_ccs17"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "external",
+            "internal",
+            "scanner"
+          ]
+        },
+        "sni": {
+          "type": "host"
+        },
+        "expected_name": {
+          "type": "host"
+        },
+        "trust_store_id": {
+          "type": "identifier"
+        },
+        "trust_store_mode": {
+          "type": "enum",
+          "values": [
+            "system",
+            "custom",
+            "none"
+          ]
+        },
+        "renewal_window_days": {
+          "type": "integer",
+          "min": 1,
+          "max": 3650
+        },
+        "forbid_ca_leaf": {
+          "type": "boolean"
+        },
+        "max_validity_days": {
+          "type": "integer",
+          "min": 1,
+          "max": 36500
+        },
+        "validity_rule_revision": {
+          "type": "identifier"
+        },
+        "require_ordered_chain": {
+          "type": "boolean"
+        },
+        "forbid_extra_certificates": {
+          "type": "boolean"
+        },
+        "require_dns_san": {
+          "type": "boolean"
+        },
+        "blocked_leaf_spki_sha256": {
+          "type": "identifier"
+        },
+        "blocked_leaf_spki_revision": {
+          "type": "identifier"
+        },
+        "distrusted_anchor_sha256": {
+          "type": "identifier"
+        },
+        "distrusted_anchor_revision": {
+          "type": "identifier"
+        },
+        "distrusted_anchor_effective_after_unix": {
+          "type": "integer",
+          "min": 0,
+          "max": 2147483647
+        },
+        "known_shared_key_record_id": {
+          "type": "identifier"
+        }
+      }
+    },
+    "http-auth-policy": {
+      "id": "http-auth-policy",
+      "path": "scribe/http-auth-policy.lua",
+      "sha256": "ab55f4bfff033fcf2762cd1a5b08de70df90682438238cd43a13329144c87632",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Origin Authentication Policy",
+      "description": "Evaluates origin authentication and static password-form transport on one credentialless HTTP response.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "path": {
+          "type": "path"
+        },
+        "disallow_digest_md5": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "internal",
+            "external",
+            "loopback"
+          ]
+        }
+      }
+    },
+    "mail-capabilities": {
+      "id": "mail-capabilities",
+      "path": "scribe/mail-capabilities.lua",
+      "sha256": "8339ca860781460d4cde48685e57f9cf143fde77737fa98c1e5c9703b0add216",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Mail Transport Capabilities Observer",
+      "description": "Evaluates pre-TLS password authentication and mandatory STARTTLS/STLS upgrade policy from live SMTP EHLO, IMAP CAPABILITY, or POP3 CAPA replies without logging in or sending mail.",
+      "severity": "medium",
+      "capabilities": [
+        "mail.capabilities"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc4954.html",
+        "https://www.rfc-editor.org/rfc/rfc2449.html",
+        "https://www.rfc-editor.org/rfc/rfc9051.html",
+        "https://www.rfc-editor.org/rfc/rfc8314.html"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          25,
+          110,
+          143,
+          465,
+          587,
+          993,
+          995
+        ]
+      },
+      "policy_args": {
+        "require_starttls": {
+          "type": "boolean"
+        },
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "external",
+            "internal",
+            "dmz",
+            "partner",
+            "loopback"
+          ]
+        },
+        "service_role": {
+          "type": "enum",
+          "values": [
+            "submission",
+            "relay",
+            "mx",
+            "imap",
+            "pop3",
+            "unknown"
+          ]
+        }
+      }
+    },
+    "ssh-algorithms": {
+      "id": "ssh-algorithms",
+      "path": "scribe/ssh-algorithms.lua",
+      "sha256": "0c5b6329ea104f57756a018702f1e15bdc0bfab504f18479a43cc0d5e63377b1",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "SSH Transport Algorithm and Host-Key Observation",
+      "description": "Initiates one bounded, zero-authentication SSHv2 transport handshake and evaluates the live server algorithm offer, strict KEX negotiation state, negotiated transport algorithms, and exchanged host public key size.",
+      "severity": "medium",
+      "capabilities": [
+        "ssh.handshake"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc4344.html",
+        "https://www.rfc-editor.org/rfc/rfc6668.html",
+        "https://www.rfc-editor.org/rfc/rfc8332.html",
+        "https://www.rfc-editor.org/rfc/rfc8758.html",
+        "https://www.rfc-editor.org/rfc/rfc9142.html",
+        "https://terrapin-attack.com/"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "amqp-negotiation": {
+      "id": "amqp-negotiation",
+      "path": "scribe/amqp-negotiation.lua",
+      "sha256": "f29cc13021d5906828ed122124bdcd583f0016fb8beceb0173c1f81934d429fb",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "AMQP Transport Policy Observer",
+      "description": "Observe AMQP 0-9-1 Connection.Start on the selected broker and check whether plaintext TCP advertises SASL PLAIN under a named transport policy.",
+      "capabilities": [
+        "amqp.negotiate"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "require_transport_protection": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "amqp-server-properties": {
+      "id": "amqp-server-properties",
+      "path": "scribe/amqp-server-properties.lua",
+      "sha256": "aaad776a30aa10b6af4526abbdc217950b68becaa6b41ebdd503cd07a001351e",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "RabbitMQ Upstream Community Support Lifecycle",
+      "description": "Evaluates the RabbitMQ release reported in the selected AMQP listener\u2019s initial Connection.Start against RabbitMQ\u2019s upstream Community support calendar.",
+      "severity": "info",
+      "capabilities": [
+        "amqp.negotiate"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rabbitmq.com/release-information"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "services": [
+          "amqp",
+          "amqps",
+          "ssl/amqp"
+        ]
+      }
+    },
+    "tds-prelogin-build": {
+      "id": "tds-prelogin-build",
+      "path": "scribe/tds-prelogin-build.lua",
+      "sha256": "c99c6ffbe3d18661608b69dfc0f4ff6f3e82b1cbc543715d2b0823ddf2fceeac",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Microsoft SQL Server Upstream Lifecycle (TDS PRELOGIN)",
+      "description": "Evaluates upstream Microsoft Fixed Lifecycle security support from a live MS-TDS PRELOGIN build declaration without Login7 or authentication.",
+      "severity": "info",
+      "capabilities": [
+        "tds.prelogin"
+      ],
+      "enabled_by_default": false,
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "virtualization-public-build": {
+      "id": "virtualization-public-build",
+      "path": "scribe/virtualization-public-build.lua",
+      "sha256": "c47e473befc9cd0fb6a1e5ee91c72b9c06a9b5ed68af15e86c2b68bee6949792",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "VMware ESXi Upstream Lifecycle (RetrieveServiceContent)",
+      "description": "Evaluates VMware ESXi upstream General/Security Support lifecycle from one credential-free read-only vSphere SOAP RetrieveServiceContent observation on an operator-selected host management endpoint under an explicit role.",
+      "severity": "info",
+      "capabilities": [
+        "vmware.about"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://knowledge.broadcom.com/external/article/316595",
+        "https://knowledge.broadcom.com/external/article/415405",
+        "https://knowledge.broadcom.com/external/article/459135",
+        "https://support.broadcom.com/group/ecx/productlifecycle"
+      ],
+      "policy_args": {
+        "service_role": {
+          "type": "enum",
+          "values": [
+            "esxi-host-management"
+          ]
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "ftp-greeting": {
+      "id": "ftp-greeting",
+      "path": "scribe/ftp-greeting.lua",
+      "sha256": "ab6b35a8aac1a052721351f63890e32ec7cea4f9b65f51263decbb759a29b91f",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "ProFTPD Greeting Banner Release Review",
+      "description": "Reads an FTP endpoint's pre-login 220 greeting banner and closes cleanly with QUIT, rejects downstream/distro backport banners, and evaluates strict upstream ProFTPD releases against CVE-2016-3125 as non-canonical patch-review records.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
+      "references": [
+        "https://nvd.nist.gov/vuln/detail/CVE-2016-3125"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "ssh-identification": {
+      "id": "ssh-identification",
+      "path": "scribe/ssh-identification.lua",
+      "sha256": "44ac96a97e2b842281e5f8285de8da1393133b0348c84e9803f8ee64a20cdb47",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "OpenSSH Identification Banner Release Review",
+      "description": "Reads an endpoint's SSH identification banner without authentication, rejects downstream/distro backport banners, and evaluates strict upstream OpenSSH releases against 18 Wave 3 advisory ranges as non-canonical patch-review records.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
+      "references": [
+        "https://www.openssh.com/txt/release-9.8",
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-6387",
+        "https://nvd.nist.gov/vuln/detail/CVE-2023-25136",
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-60000",
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-60001",
+        "https://nvd.nist.gov/vuln/detail/CVE-2025-26466",
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-123158",
+        "https://nvd.nist.gov/vuln/detail/CVE-2016-10708",
+        "https://nvd.nist.gov/vuln/detail/CVE-2018-15473",
+        "https://nvd.nist.gov/vuln/detail/CVE-2016-6210",
+        "https://nvd.nist.gov/vuln/detail/CVE-2016-1907",
+        "https://nvd.nist.gov/vuln/detail/CVE-2016-6515",
+        "https://nvd.nist.gov/vuln/detail/CVE-2015-5600",
+        "https://nvd.nist.gov/vuln/detail/CVE-2014-1692",
+        "https://nvd.nist.gov/vuln/detail/CVE-2010-5107",
+        "https://nvd.nist.gov/vuln/detail/CVE-2010-4478",
+        "https://nvd.nist.gov/vuln/detail/CVE-2002-0639",
+        "https://nvd.nist.gov/vuln/detail/CVE-2006-5051",
+        "https://nvd.nist.gov/vuln/detail/CVE-2008-5161"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "smtp-greeting": {
+      "id": "smtp-greeting",
+      "path": "scribe/smtp-greeting.lua",
+      "sha256": "fbb64f18ebdcc10da8df27b4f7b5032f8bbb7f277318ddaf1721ad1b90f45412",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Exim SMTP Greeting Release Review",
+      "description": "Evaluates a single credential-free SMTP 220 greeting for strict upstream Exim release attribution, suppresses downstream distribution packaging or backport indicators, and emits informational SIRIUS-REVIEW-CVE-* items for matching advisory ranges.",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
+      "references": [
+        "https://www.exim.org/static/doc/security/",
+        "https://github.com/Exim/exim/wiki/EximSecurity",
+        "https://www.rfc-editor.org/rfc/rfc5321"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "atlassian-release": {
+      "id": "atlassian-release",
+      "path": "scribe/atlassian-release.lua",
+      "sha256": "39986785ed5f81e7f877acd124c5a06590d02598c6e4c980aa12e0d377fe4431",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Atlassian Jira and Confluence Release Review",
+      "description": "Evaluates unauthenticated HTTP version declarations from self-managed Atlassian Jira (/rest/api/2/serverInfo JSON or HTML metadata) and Confluence (HTML metadata or footer) against 47 audited release rules, emitting zero-risk SIRIUS-REVIEW-CVE-* records without confirming patch backports or exploitation.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://confluence.atlassian.com/doc/confluence-security-advisory-2021-08-25-1077906215.html",
+        "https://confluence.atlassian.com/doc/confluence-security-advisory-2022-06-02-1130377146.html",
+        "https://confluence.atlassian.com/security/cve-2023-22515-broken-access-control-vulnerability-in-confluence-data-center-and-server-1295682276.html",
+        "https://confluence.atlassian.com/display/JIRA/Jira+Security+Advisory+2022-04-20"
+      ],
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "product": {
+          "type": "enum",
+          "values": [
+            "jira",
+            "confluence"
+          ]
+        },
+        "path": {
+          "type": "path"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "ats-squid-release": {
+      "id": "ats-squid-release",
+      "path": "scribe/ats-squid-release.lua",
+      "sha256": "d512c6b5bfd4d19d0c8a2f61985e9b93bbbbdde5f39ead0129aee8c2e3c6655b",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Apache Traffic Server and Squid Proxy Release Review",
+      "description": "Evaluates Apache Traffic Server Server banners and opt-in operator-attested Squid custom release headers against audited affected-release review ranges without sending exploit payloads; fails closed with zero dials on unattested Squid listeners.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "product": {
+          "type": "enum",
+          "values": [
+            "ats",
+            "squid"
+          ]
+        },
+        "path": {
+          "type": "path"
+        },
+        "proxy_release_header": {
+          "type": "identifier"
+        },
+        "attest_proxy_release_header": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-server-release": {
+      "id": "http-server-release",
+      "path": "scribe/http-server-release.lua",
+      "sha256": "34995d55cb964d220ca6841499208eb1c856a7fc796a5216c6843e4f3546058f",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Server Release Advisory and Lifecycle Observer",
+      "description": "Sends one bounded HEAD or GET to derive live HTTP Server identity and release, then evaluates upstream Apache HTTP Server and NGINX Open Source lifecycle rules and Apache HTTP Server affected-release review signals locally via Scribe's pure Go release library; affected_release_review=all additionally evaluates NGINX Open Source and lighttpd affected-release review rules against the same response.",
+      "cve": [
+        "CVE-2021-41773",
+        "CVE-2021-42013",
+        "CVE-2022-22720",
+        "CVE-2023-38709",
+        "CVE-2024-38476",
+        "CVE-2024-40725",
+        "CVE-2024-42516",
+        "CVE-2026-59685",
+        "CVE-2026-113425",
+        "CVE-2026-15176",
+        "CVE-2026-42055",
+        "CVE-2026-42530",
+        "CVE-2026-42533",
+        "CVE-2026-42945",
+        "CVE-2026-48142",
+        "CVE-2026-56434",
+        "CVE-2026-60005",
+        "CVE-2025-53859",
+        "CVE-2026-123007",
+        "CVE-2026-123633",
+        "CVE-2026-123634",
+        "CVE-2026-1642",
+        "CVE-2026-121810",
+        "CVE-2026-27651",
+        "CVE-2026-27654",
+        "CVE-2026-28753",
+        "CVE-2024-24989",
+        "CVE-2024-24990",
+        "CVE-2021-23017",
+        "CVE-2018-19052",
+        "CVE-2015-3200",
+        "CVE-2014-2323",
+        "CVE-2013-4508"
+      ],
+      "severity": "info",
+      "capabilities": [
+        "http.head",
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://httpd.apache.org/security/vulnerabilities_24.html",
+        "https://httpd.apache.org/dev/release.html",
+        "https://endoflife.date/apache-http-server",
+        "https://nginx.org/en/download.html",
+        "https://nginx.org/en/CHANGES",
+        "https://nginx.org/en/security_advisories.html",
+        "https://www.lighttpd.net/security/"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          80,
+          443,
+          8080,
+          8443
+        ]
+      },
+      "runtime_requirements": {
+        "libraries": [
+          "release"
+        ],
+        "scribe_revision": "8a106978bbf3"
+      },
+      "policy_args": {
+        "path": {
+          "type": "path",
+          "default": "/",
+          "description": "Origin-form HTTP path for the single read-only observation request."
+        },
+        "method": {
+          "type": "enum",
+          "values": [
+            "HEAD",
+            "GET"
+          ],
+          "default": "HEAD",
+          "description": "Ordinary read-only HTTP method for the single observation request."
+        },
+        "affected_release_review": {
+          "type": "enum",
+          "values": [
+            "apache",
+            "all"
+          ],
+          "default": "apache",
+          "description": "Affected-release review scope: 'apache' (default) keeps Apache HTTP Server review only; 'all' also evaluates NGINX Open Source and lighttpd affected-release review rules against the same single response."
+        },
+        "dispatch_mode": {
+          "type": "enum",
+          "values": [
+            "permissive",
+            "identity-filtered",
+            "disabled"
+          ],
+          "default": "permissive",
+          "description": "Module dispatch mode."
+        }
+      }
+    },
+    "http-container-release": {
+      "id": "http-container-release",
+      "path": "scribe/http-container-release.lua",
+      "sha256": "388a9383f0eeae332291ae2672487a98ea6b8895b8ca63b5bbf76ac0da039bdf",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Container Release",
+      "description": "Evaluates dated upstream Tomcat and Jetty lifecycle rules from one selected HTTP resource. With review_affected_releases, the same response is also checked for an explicit upstream Apache Tomcat release and matched against 73 affected-release advisories as informational SIRIUS-REVIEW patch-review findings, pinned to one endpoint and without an extra request.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "path": {
+          "type": "path",
+          "description": "Origin-form resource path. Defaults to /."
+        },
+        "review_affected_releases": {
+          "type": "boolean",
+          "description": "Also review the observed Apache Tomcat release against affected-release advisories. Requires endpoint_ip and endpoint_port."
+        },
+        "endpoint_ip": {
+          "type": "host",
+          "description": "Endpoint IP the affected-release review is pinned to. Only with review_affected_releases."
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535,
+          "description": "Endpoint port the affected-release review is pinned to. Only with review_affected_releases."
+        },
+        "platform": {
+          "type": "enum",
+          "values": [
+            "windows",
+            "linux",
+            "unknown"
+          ],
+          "description": "Operator-asserted host platform for platform-gated advisories. Defaults to unknown. Only with review_affected_releases."
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "mysql-greeting": {
+      "id": "mysql-greeting",
+      "path": "scribe/mysql-greeting.lua",
+      "sha256": "42e6fb10253b02cf8d54d8314cd55131989c2082e565bb409209d7bef2dd0f0a",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "MySQL and MariaDB Server Upstream Lifecycle and Affected-Release Review",
+      "description": "Evaluates upstream security maintenance for an attributable MySQL or MariaDB Server release train from one live classic protocol v10 greeting. With review_affected_releases, the same greeting is also evaluated against 30 audited Oracle MySQL Server affected-release review ranges (5.5.x through 26.7.x), rejecting MariaDB and other forks, distributor backports, and prereleases without an extra request.",
+      "severity": "info",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "review_affected_releases": {
+          "type": "boolean"
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "http-runtime-release": {
+      "id": "http-runtime-release",
+      "path": "scribe/http-runtime-release.lua",
+      "sha256": "bbd4aad35078c3ab9d1e7b86d3783710fd9e22041868f651b2f9cd50ef936cef",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP runtime release declarations and lifecycle",
+      "description": "Compares declared PHP releases with the upstream security calendar and treats Node.js runtime attribution as inconclusive. Opt-in review_affected_releases matches the same response's exact upstream PHP release against 38 PHP advisories as zero-risk review records.",
+      "severity": "medium",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.php.net/eol.php",
+        "https://www.php.net/supported-versions.php",
+        "https://www.php.net/ChangeLog-8.php",
+        "https://github.com/php/php-src/security/advisories"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "services": [
+          "http",
+          "https",
+          "ssl/http"
+        ]
+      },
+      "policy_args": {
+        "path": {
+          "type": "path"
+        },
+        "runtime_role": {
+          "type": "enum",
+          "values": [
+            "php-application",
+            "nodejs-application"
+          ]
+        },
+        "review_affected_releases": {
+          "type": "boolean"
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      }
+    },
+    "http-app-release": {
+      "id": "http-app-release",
+      "path": "scribe/http-app-release.lua",
+      "sha256": "f72b2b533834628716876aa909b371ee7489e6e0344ae8d5d39dae873259f89f",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "HTTP Application Release Lifecycle",
+      "description": "Evaluates Elasticsearch upstream security maintenance from one selected-origin root response. Optionally reviews one pinned endpoint's Elasticsearch, Apache CouchDB, Apache Solr, Grafana, Kibana or Apache OFBiz release against advisory ranges as prerequisite-only SIRIUS-REVIEW findings, rejecting distro backports, prereleases and authentication-gated responses.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "review_product": {
+          "type": "enum",
+          "values": [
+            "elasticsearch",
+            "couchdb",
+            "solr",
+            "grafana",
+            "kibana",
+            "ofbiz"
+          ]
+        },
+        "review_path": {
+          "type": "path"
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "web-published-release": {
+      "id": "web-published-release",
+      "path": "scribe/web-published-release.lua",
+      "sha256": "d1619f5cb8d75a57a4c9ba640a8144346b884128f941166c9b1f7c8de5a29fca",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Web-published Release Lifecycle",
+      "description": "Evaluates upstream security support using a runtime declaration from one selected public resource, and optionally reviews WordPress, Drupal, Joomla and phpMyAdmin core releases against cataloged affected ranges as zero-risk SIRIUS-REVIEW records.",
+      "capabilities": [
+        "http.get",
+        "http.post"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "zabbix_api_path": {
+          "type": "path"
+        },
+        "drupal_path": {
+          "type": "path"
+        },
+        "siteinfo_path": {
+          "type": "path"
+        },
+        "wordpress_path": {
+          "type": "path"
+        },
+        "joomla_manifest_path": {
+          "type": "path"
+        },
+        "phpmyadmin_path": {
+          "type": "path"
+        },
+        "review_affected_releases": {
+          "type": "boolean"
+        },
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
+    },
+    "published-server-info": {
+      "id": "published-server-info",
+      "path": "scribe/published-server-info.lua",
+      "sha256": "beb905823d178eaf34b82ccfe960dbae6f9ccaa0c38d11deac3667c27a61a300",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Declared Redis Upstream Security Lifecycle",
+      "description": "Checks whether an exact Redis HELLO declaration names a Redis Open Source release outside upstream security support. With review_affected_releases it also reviews the declared Redis release against upstream advisories (reusing the HELLO declaration, or one INFO server exchange when HELLO is unanswered) and records MongoDB Server release review as evidence-limited without dialing.",
+      "severity": "info",
+      "capabilities": [
+        "tcp.exchange"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://github.com/redis/redis/blob/7a89999232676fe7d661ddc1d2cd122d9cbade3a/SECURITY.md",
+        "https://redis.io/docs/latest/commands/hello/",
+        "https://www.mongodb.com/docs/manual/reference/command/buildInfo/"
+      ],
+      "policy_args": {
+        "review_affected_releases": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ],
+        "ports": [
+          6379,
+          27017
         ]
       }
     }
