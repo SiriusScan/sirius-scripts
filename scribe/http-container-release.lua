@@ -1101,6 +1101,9 @@ local function parse_raw_http_response(raw, complete)
     else
       body = body:sub(1, length)
     end
+  elseif not complete then
+    -- A close-delimited body has no usable framing until EOF.
+    body = ""
   end
   return {
     status = tonumber(status),
@@ -2247,9 +2250,9 @@ end
 local function observe(ctx)
   local path = ctx.args.path or "/"
   local resp = ctx.http_get_selected_origin(path)
-  local rule, release = observed_release(resp)
+  local rule, version = observed_release(resp)
   local branch, patch
-  if release then branch, patch = release:match("^([0-9]+%.[0-9]+)%.(.+)$") end
+  if version then branch, patch = version:match("^([0-9]+%.[0-9]+)%.(.+)$") end
   local schedule = rule and rule.branches[branch]
   local matched = schedule ~= nil and schedule.releases[patch] == true
   local findings = {}
@@ -2258,12 +2261,12 @@ local function observe(ctx)
       id = rule.id,
       title = rule.product .. " release has reached upstream end of security support",
       severity = "medium",
-      evidence = "The selected HTTP resource reported " .. rule.product .. " " .. release
+      evidence = "The selected HTTP resource reported " .. rule.product .. " " .. version
         .. ". The project lists upstream security EOL as " .. schedule.date
         .. ". Commercial and distribution maintenance were not assessed.",
       metadata = {
         product = rule.product,
-        release = release,
+        release = version,
         branch = branch,
         source_kind = rule.source_kind,
         support_tier = "upstream",
@@ -2282,7 +2285,7 @@ local function observe(ctx)
     identity = {
       service = resp.origin_scheme,
       product = matched and rule.product or nil,
-      version = matched and release or nil,
+      version = matched and version or nil,
       confidence = matched and "high" or "none",
     },
     assessment = {

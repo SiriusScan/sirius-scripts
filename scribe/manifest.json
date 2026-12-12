@@ -761,7 +761,7 @@
     "http-cross-domain": {
       "id": "http-cross-domain",
       "path": "scribe/http-cross-domain.lua",
-      "sha256": "ed57f4fe79d7f691ce2a73a6a609e9921aebd86641cf0372df9c997e89fbbd82",
+      "sha256": "ee42eceb8157f52c6abdad624c8875c7663622cad078e09d1c99ec8cacee2952",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Cross-Domain Policy Assessment",
@@ -795,7 +795,7 @@
     "http-proxy-policy": {
       "id": "http-proxy-policy",
       "path": "scribe/http-proxy-policy.lua",
-      "sha256": "f544843a8523bd4ac9756d1ac775de717bfe8b427ea699c148793c42ea5837b5",
+      "sha256": "122499ab352701136f13736c794901d87df91b42ad7000cf26fce38615a8e563",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP proxy requests Basic credentials on a cleartext client connection",
@@ -817,7 +817,7 @@
     "web-origin-policy": {
       "id": "web-origin-policy",
       "path": "scribe/web-origin-policy.lua",
-      "sha256": "a0d64cd543cc2686f2079d49849a6e977ad8af712459a825a87b57c9b71c2598",
+      "sha256": "209e27ca80fb7439f47b47a3e4733fa863576993cd62937486baffc343133c08",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Protected Resource CORS Policy",
@@ -921,7 +921,7 @@
     "certificate-chain": {
       "id": "certificate-chain",
       "path": "scribe/certificate-chain.lua",
-      "sha256": "e5caea520edbebfc2e643bd4c4dfa990ac3f413503ecda2bd3152a314e561f73",
+      "sha256": "5bdf5ad90e02dcd2f01056e01eb1bb60ab8d2d8f93d8d6ee8966440bb09f7b4c",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "TLS Certificate Chain Observer",
@@ -1021,7 +1021,7 @@
     "http-auth-policy": {
       "id": "http-auth-policy",
       "path": "scribe/http-auth-policy.lua",
-      "sha256": "b6ae8e8a3d6304d98ac6e3acfb9ef8b109091da9523f10482eaf559601f2bc5b",
+      "sha256": "8c2a944b3d5d89a9e3a8829b8999b4a85ef8364891875f6e41a9fda4bcd42471",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Origin Authentication Policy",
@@ -1252,7 +1252,7 @@
     "http-server-release": {
       "id": "http-server-release",
       "path": "scribe/http-server-release.lua",
-      "sha256": "0c3a4eb9d9676c03ac6e6c3ff54ff5e3ffe01387b94be8d192b87d4077dee679",
+      "sha256": "c653ec937938c8a7031f6c349793fddb0cc72d88d854116c935e83d85ea95928",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Server Lifecycle Observer",
@@ -1316,7 +1316,7 @@
     "http-container-release": {
       "id": "http-container-release",
       "path": "scribe/http-container-release.lua",
-      "sha256": "501582984bd94d31ff93540836dd06fe02f87685bc61bde208ff1a49d3f86f39",
+      "sha256": "a1ad137422fdaa5b32e0c37c08e3eb431beffb80519f6252a326fc314c63cc08",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Container Release",
@@ -1359,7 +1359,7 @@
     "http-runtime-release": {
       "id": "http-runtime-release",
       "path": "scribe/http-runtime-release.lua",
-      "sha256": "26ace2e67a4771fc9e781b0b3eae091acc92579b6a4ca0a4e6dba4a1d3723674",
+      "sha256": "96934d9be0e8ece6e307adfd7b709e2ca6afca0d37cc128cd7361dd60453c380",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP runtime release declarations and lifecycle",
@@ -1399,7 +1399,7 @@
     "http-app-release": {
       "id": "http-app-release",
       "path": "scribe/http-app-release.lua",
-      "sha256": "29cd9d4a1fc0db8261a8bce87b2f5c2031526c3a2e8a70c450ed4e2d8549ff7d",
+      "sha256": "a8863c30bb2c64cf0136689d899cead0bc18d9de48e579e7e29f6fb788d612f5",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Application Release Lifecycle",
@@ -1417,7 +1417,7 @@
     "web-published-release": {
       "id": "web-published-release",
       "path": "scribe/web-published-release.lua",
-      "sha256": "4aaa0e8ba697e5e33b264a46c7672721357d6682c27024540193495cb7591e35",
+      "sha256": "d0dc9a454f7d8f23f69c18dd8aa41fe0e39e3c2c160acea0c3f83c9df0addffd",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Web-published Release Lifecycle",
@@ -1830,7 +1830,7 @@
     "http-cookie-policy": {
       "id": "http-cookie-policy",
       "path": "scribe/http-cookie-policy.lua",
-      "sha256": "e49f19fdc014af6b948bb5ee5123016f305631d28cd8cb64e27e533f8b4701dd",
+      "sha256": "9741bac9a7ad4b7464a4c9c9c0a801034cbaba859b938ab75976942243e08a26",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Cookie Policy",
@@ -1867,7 +1867,7 @@
     "http-response-policy": {
       "id": "http-response-policy",
       "path": "scribe/http-response-policy.lua",
-      "sha256": "cbdb46b7956a6f539b2f7d7205cc45903768d223ca5a19c9965f2b93a2f893dd",
+      "sha256": "3566729d7074e13ffa92d2d0c6dd3309b7d6441d5c69ba3dc6478baa0fc7bd2e",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Response Policy",
