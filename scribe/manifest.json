@@ -1416,7 +1416,7 @@
     "http-container-release": {
       "id": "http-container-release",
       "path": "scribe/http-container-release.lua",
-      "sha256": "c303c60e067167b2acc5e72f754ab5d7fd178682cf3d6471021b4bc119796371",
+      "sha256": "95756bff544901e64088772d11129ecd5c54304df1ddb3c89222c264bd1818de",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Container Release",

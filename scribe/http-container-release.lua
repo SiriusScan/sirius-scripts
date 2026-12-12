@@ -3270,10 +3270,10 @@ local function build_references(meta)
   return refs
 end
 
--- The literal require keeps scribe --check able to verify the module name.
+-- The scanner exposes the shared helper as the `release` global (the same
+-- table `require("release")` returns) only when it is pinned.
 local function load_release_helper()
-  local ok_rel, release = pcall(function() return require("release") end)
-  if not ok_rel or type(release) ~= "table" or type(release.match_rules) ~= "function" then
+  if type(release) ~= "table" or type(release.match_rules) ~= "function" then
     return nil
   end
   return release
