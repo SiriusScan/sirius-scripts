@@ -731,6 +731,107 @@
           "tcp"
         ]
       }
+    },
+    "certificate-chain": {
+      "id": "certificate-chain",
+      "path": "scribe/certificate-chain.lua",
+      "sha256": "73eeeea89444cdb0458f942a39e3b3eb7eb92741a34d8e6d7d79c35e5b66e988",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "TLS Certificate Chain Observer",
+      "description": "Performs one ordinary TLS handshake to the selected TCP endpoint and evaluates local X.509 certificate-chain conditions without remote trust lookups or inventory fallbacks.",
+      "severity": "medium",
+      "capabilities": [
+        "tls.certificate_chain"
+      ],
+      "enabled_by_default": false,
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc5280.html",
+        "https://www.rfc-editor.org/rfc/rfc9525.html",
+        "https://www.rfc-editor.org/rfc/rfc6960.html",
+        "https://www.rfc-editor.org/rfc/rfc7633.html",
+        "https://crocs.fi.muni.cz/public/papers/rsa_ccs17"
+      ],
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      },
+      "policy_args": {
+        "policy_id": {
+          "type": "identifier"
+        },
+        "vantage_class": {
+          "type": "enum",
+          "values": [
+            "external",
+            "internal",
+            "scanner"
+          ]
+        },
+        "sni": {
+          "type": "host"
+        },
+        "expected_name": {
+          "type": "host"
+        },
+        "trust_store_id": {
+          "type": "identifier"
+        },
+        "trust_store_mode": {
+          "type": "enum",
+          "values": [
+            "system",
+            "custom",
+            "none"
+          ]
+        },
+        "renewal_window_days": {
+          "type": "integer",
+          "min": 1,
+          "max": 3650
+        },
+        "forbid_ca_leaf": {
+          "type": "boolean"
+        },
+        "max_validity_days": {
+          "type": "integer",
+          "min": 1,
+          "max": 36500
+        },
+        "validity_rule_revision": {
+          "type": "identifier"
+        },
+        "require_ordered_chain": {
+          "type": "boolean"
+        },
+        "forbid_extra_certificates": {
+          "type": "boolean"
+        },
+        "require_dns_san": {
+          "type": "boolean"
+        },
+        "blocked_leaf_spki_sha256": {
+          "type": "identifier"
+        },
+        "blocked_leaf_spki_revision": {
+          "type": "identifier"
+        },
+        "distrusted_anchor_sha256": {
+          "type": "identifier"
+        },
+        "distrusted_anchor_revision": {
+          "type": "identifier"
+        },
+        "distrusted_anchor_effective_after_unix": {
+          "type": "integer",
+          "min": 0,
+          "max": 2147483647
+        },
+        "known_shared_key_record_id": {
+          "type": "identifier"
+        }
+      }
     }
   }
 }
