@@ -8,9 +8,10 @@ local refresh_at = "2027-01-01T00:00:00Z"
 -- Only GA patch ranges evidenced by the upstream release tags are covered.
 local ended = { ["6.0"] = 20, ["7.0"] = 15, ["8.0"] = 6 }
 
--- Affected-release review is opt-in. The helper is resolved once; a runtime
--- without it fails closed before any dial when review is selected.
-local has_release, release = pcall(require, "release")
+-- Affected-release review is opt-in. The scanner exposes the shared helper as
+-- the `release` global (the same table `require("release")` returns) only when
+-- it is pinned; a runtime without it fails closed before any dial when review
+-- is selected.
 
 local function selected(target)
   return target.protocol == "tcp" and target.port == 6379 and target.state == "open"
@@ -532,7 +533,7 @@ return {
     end
 
     -- Review selected: guard on the release helper before any dial.
-    if not has_release or type(release) ~= "table"
+    if type(release) ~= "table"
         or type(release.parse) ~= "function"
         or type(release.match_rules) ~= "function" then
       return unknown("release_helper_unavailable")

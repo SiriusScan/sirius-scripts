@@ -6,7 +6,7 @@
     "published-server-info": {
       "id": "published-server-info",
       "path": "scribe/published-server-info.lua",
-      "sha256": "60a2949b45c1a5028f6070b664f374276f7fc6b0925dc331ccc814fa7742cd58",
+      "sha256": "beb905823d178eaf34b82ccfe960dbae6f9ccaa0c38d11deac3667c27a61a300",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Declared Redis Upstream Security Lifecycle",
