@@ -58,3 +58,50 @@ The executable retention hook ran through Scribe `v1.140.0` with synthetic SDK a
 In an application acceptance test, submit the JSON body emitted by the mapper to a disposable API/database, query the junction with the SQL in the guide, then repeat on a second port. A test that only asserts the CLI JSON cannot detect a database conflict or number conversion at ingestion. [Guide and SQL query](typed-findings.md) · [API precision correction](https://github.com/SiriusScan/Sirius/pull/230)
 
 The Scribe race suite, `go vet ./...`, a CGO-disabled CLI build and the pattern package on Go 1.24.1 passed. The scanner’s `internal/scribe` and `internal/scan` race tests, the API handler race tests, and the authoring core’s fixture suite passed. With disposable PostgreSQL and Valkey, three snapshot integration tests (`TestSnapshotAPIList`, `TestSnapshotAPIGetTrends`, `TestSnapshotAPIGetSpecific`) also failed on the unmodified Community API baseline. They exercise snapshot response/route contracts independently of source-report ingestion.
+
+## Category modules with more than 32 findings
+
+The observation core previously capped `max_findings` at 32 and the shared output budget at 512 nodes and 16,384 bytes. A module whose condition family exceeded the cap could not be configured, and 33 returned findings failed the run. The core now allows up to 256 findings, which matches the native bridge’s `MaxFindings`, with 4,096 nodes and 131,072 budgeted bytes. Defaults are unchanged. Exceeding a bound still fails the whole result. The error now names the returned count and says the result is incomplete. No Scribe, scanner or API change is needed: Scribe `v1.140.0` validates, converts and bounds 256 findings, the scanner maps each one to a record, and source-aware ingestion upserts each VID.
+
+The [condition-family fixture](examples/condition-family.spec.lua) declares 179 neutral predicates and returns the requested number of matches with no network capability. The [Go tests](examples/finding_capacity_test.go) and the shared template suite (`G15`–`G18`) cover every count below, plus 180 and 4,096 matches, a repeated ID among 179, a 1 MiB title, a pre-cancelled context and a deadline sweep. Every incomplete case returns an error with no findings and an `unknown` verdict. The core truncates a 1 MiB title to 256 bytes. With 179 1 MiB titles the VM’s 32 MiB memory limit fails the run atomically. A declared `max_findings = 257` fails module initialization.
+
+Apple M1 Max, darwin/arm64, Go 1.27.0, median of seven samples with `-cpu=1 -benchtime=350ms -benchmem`. A fresh VM is created per invocation. "Output" is the encoded SDK output.
+
+| Matched | Scribe v1.140.0 ms/op | main `047164a` ms/op | v1.140.0 MiB/op | main MiB/op | main allocs/op | Output bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.49 | 0.48 | 0.32 | 0.27 | 3,156 | 618 |
+| 1 | 0.85 | 0.77 | 0.55 | 0.46 | 5,376 | 805 |
+| 8 | 3.21 | 3.11 | 2.21 | 1.78 | 20,840 | 1,988 |
+| 32 | 11.88 | 10.29 | 7.91 | 6.33 | 73,810 | 6,114 |
+| 33 | 11.42 | 10.56 | 8.15 | 6.52 | 76,020 | 6,286 |
+| 100 | 32.31 | 30.19 | 24.04 | 19.21 | 223,800 | 17,814 |
+| 179 | 62.29 | 55.00 | 42.80 | 34.18 | 398,100 | 31,639 |
+
+On counts that both cores accept (0, 1, 8 and 32), the old and new cores showed identical bytes, allocations and output, and wall-time differences were not significant. Cost is linear at about 0.3 ms and 190–240 KiB of Go allocation per finding, mostly from the core sanitizing strings with Lua patterns. On `v1.140.0`, `patternBuilder.emit` accounted for 63% of allocated bytes at 179 findings. The 179-finding fixture needed about 1.8 million CPU units of the default 10 million (32 findings needed about 0.37 million). A module that does more work per condition should measure its own headroom. A CPU or memory limit failure is atomic.
+
+| Matched | Records | Mapper µs/result | Scanner body bytes | Body ÷ SDK result | PostgreSQL ingest ms | Active `scribe` rows |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 5.5 | 1,418 | 1.25 | 6.0 | 1 |
+| 32 | 32 | 54 | 40,207 | 6.24 | 27.7 | 32 |
+| 100 | 100 | 166 | 125,446 | 6.91 | 66.0 | 100 |
+| 179 | 179 | 303 | 224,670 | 7.03 | 109.6 | 179 |
+
+Every record repeats the run data, so the request body grows about seven times larger than the SDK result. It is still bounded by the scanner’s 8 KiB slots per record and stays far below the API’s 16 MiB body limit. Reposting the 179-finding body left the 179 rows unchanged. A later 33-finding body did not resolve the other 146, so a smaller or failed run never reads as clean. Scanner `aa0de51`, Community API `14a7766`, go-api `v0.0.38`, PostgreSQL 16.12 with migrations 001–012.
+
+### Reproduce
+
+```sh
+out=$(mktemp -d)
+python3 "$CATALOG/scribe/authoring/compose.py" \
+  --spec "$CATALOG/scribe/authoring/examples/condition-family.spec.lua" \
+  --output "$out/condition-family.lua"
+export SCRIBE_CONDITION_FAMILY="$out/condition-family.lua"
+(cd "$ENGINE" && go test -race -run ConditionFamily -v \
+  "$CATALOG/scribe/authoring/examples/finding_capacity_test.go")
+(cd "$ENGINE" && go test -run '^$' -bench '^BenchmarkConditionFamily$' \
+  -benchmem -benchtime=350ms -count=7 -cpu=1 \
+  "$CATALOG/scribe/authoring/examples/finding_capacity_test.go")
+SCANNER=... COMMUNITY=... PG_BIN=... "$CATALOG/scribe/authoring/examples/capacity/run.sh"
+```
+
+For the baseline, compose the same spec with the parent revision's `observation_template.lua` after lowering its family to 32 conditions, 512 nodes and 16,384 bytes. Then run only the `matched=(0|1|8|32)` benchmarks.
