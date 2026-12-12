@@ -1257,6 +1257,50 @@
           "tcp"
         ]
       }
+    },
+    "ats-squid-release": {
+      "id": "ats-squid-release",
+      "path": "scribe/ats-squid-release.lua",
+      "sha256": "d512c6b5bfd4d19d0c8a2f61985e9b93bbbbdde5f39ead0129aee8c2e3c6655b",
+      "dialect": "sirius",
+      "min_api_version": 1,
+      "title": "Apache Traffic Server and Squid Proxy Release Review",
+      "description": "Evaluates Apache Traffic Server Server banners and opt-in operator-attested Squid custom release headers against audited affected-release review ranges without sending exploit payloads; fails closed with zero dials on unattested Squid listeners.",
+      "capabilities": [
+        "http.get"
+      ],
+      "enabled_by_default": false,
+      "policy_args": {
+        "endpoint_ip": {
+          "type": "host"
+        },
+        "endpoint_port": {
+          "type": "integer",
+          "min": 1,
+          "max": 65535
+        },
+        "product": {
+          "type": "enum",
+          "values": [
+            "ats",
+            "squid"
+          ]
+        },
+        "path": {
+          "type": "path"
+        },
+        "proxy_release_header": {
+          "type": "identifier"
+        },
+        "attest_proxy_release_header": {
+          "type": "boolean"
+        }
+      },
+      "target_hints": {
+        "protocols": [
+          "tcp"
+        ]
+      }
     }
   }
 }
