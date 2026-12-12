@@ -8,6 +8,7 @@ All 12 published modules on `main` set `enabled_by_default: false`. The catalog 
 
 | Module | Capabilities | Scope and evidence |
 | --- | --- | --- |
+| [cleartext-services](cleartext-services.lua) | `net.legacy_probe` | Evaluates unencrypted Telnet, rexecd, and XDMCP posture with bounded zero-credential probes without retaining banners, usernames, or hostnames. |
 | [cve-2026-142748](cve-2026-142748.lua) | `http.get`, `tcp.exchange` | Active marker probe and passive classic ASP.NET triage for NemesIIS (`CVE-2026-142748`) on IIS endpoints. |
 | [data-service-policy](data-service-policy.lua) | `http.get`, `tcp.exchange`, `udp.exchange` | Evaluates credential-free Redis `INFO`, MongoDB REST, Elasticsearch `_cat/indices`, CouchDB `_all_dbs`, Memcached TCP stats, and Memcached UDP transport exposure without retaining database names, index names, UUIDs, or file paths. |
 | [directory-policy](directory-policy.lua) | `ldap.rootdse` | Checks the selected cleartext LDAP Root DSE for a SASL `PLAIN` advertisement disallowed by policy. |
@@ -18,8 +19,9 @@ All 12 published modules on `main` set `enabled_by_default: false`. The catalog 
 | [http-response-extras](http-response-extras.lua) | `http.get`, `http.head`, `tcp.exchange` | Evaluates server-generated HTTP response headers for internal RFC1918 IPv4 disclosure and verifies whether HTTP `TRACE` returns an affirmative `message/http` echo of the request. |
 | [management-read-policy](management-read-policy.lua) | `http.get` | Evaluates unauthenticated management API read exposure across Kubernetes, Kubelet, Docker, etcd, Prometheus, Consul, RabbitMQ, Spring Boot Actuator, HDFS NameNode, and HBase Master without retaining resource names, secrets, or hostnames. |
 | [mqtt-policy](mqtt-policy.lua) | `tcp.exchange` | Checks an MQTT endpoint for credentialless `CONNECT` acceptance when deployment policy requires client authentication. |
+| [ntp-control](ntp-control.lua) | `net.legacy_probe` | Checks a cleartext UDP NTP endpoint for an unauthenticated mode 6 (control) reply, recording the reply class only. |
 | [rfb-security](rfb-security.lua) | `tcp.exchange` | Evaluates pre-auth RFB 3.7/3.8 security-type offers for `None` authentication and unencrypted security types on non-TLS transports. |
-| [service-exposure](service-exposure.lua) | `tcp.exchange`, `udp.exchange` | Checks cleartext TCP or UDP endpoints for legacy echo (RFC 862) and bounded QOTD (RFC 865) exposure under operator policy. |
+| [service-exposure](service-exposure.lua) | `tcp.exchange`, `udp.exchange`, `net.legacy_probe` | Checks cleartext TCP or UDP endpoints for legacy echo (RFC 862) and bounded QOTD (RFC 865) exposure under operator policy, and (`check=mdns-routed`, needs `net.legacy_probe`) for unicast mDNS replies from an endpoint the operator declares outside the local segment. |
 
 Each policy module's fixtures and verification harness live under [tests/](tests/), and shared authoring conventions are documented in [authoring/README.md](authoring/README.md).
 

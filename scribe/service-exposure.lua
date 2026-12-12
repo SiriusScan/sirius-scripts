@@ -8,11 +8,13 @@ local allowed_args = {
   vantage_class = true,
   policy_id = true,
   disallow_legacy_small_services = true,
+  outside_local_segment = true,
 }
 
 local valid_checks = {
   echo = true,
   qotd = true,
+  ["mdns-routed"] = true,
 }
 
 local valid_vantages = {
@@ -23,6 +25,15 @@ local valid_vantages = {
 
 local ECHO_PROBE_1 = "sirius-rfc862-probe-alpha\r\n"
 local ECHO_PROBE_2 = "sirius-rfc862-probe-bravo\r\n"
+
+local ALLOWED_MDNS_RCODES = {
+  NOERROR = true,
+  FORMERR = true,
+  SERVFAIL = true,
+  NXDOMAIN = true,
+  NOTIMP = true,
+  REFUSED = true,
+}
 
 local function valid_policy_id(value)
   return type(value) == "string"
@@ -201,6 +212,111 @@ local function check_qotd(target, args)
   }
 end
 
+local function mdns_unknown(reason, vantage_class)
+  return {
+    verdict = "unknown",
+    data = {
+      outcome = "inconclusive",
+      reason = reason,
+      check = "mdns-routed",
+      protocol = "mdns",
+      vantage_class = vantage_class,
+      observation_complete = false,
+    },
+  }
+end
+
+-- mdns-routed: unicast mDNS (RFC 6762) reply from an endpoint the operator has
+-- declared to be outside the scanner's local segment. Requires the
+-- net.legacy_probe capability; record names and hostnames are never retained.
+-- disallow_legacy_small_services and policy_id do not apply to this check.
+local function check_mdns_routed(target, args)
+  if target.protocol ~= "udp" then
+    return {}
+  end
+  -- Pre-dial gate: the routed vantage must be confirmed before any dial.
+  if args.outside_local_segment ~= true then
+    return mdns_unknown("routed_vantage_unconfirmed", args.vantage_class)
+  end
+
+  local vantage_class = args.vantage_class
+  local ok, res = pcall(sirius.call, "net.legacy_probe", { protocol = "mdns_unicast" })
+  if not ok or type(res) ~= "table" then
+    return mdns_unknown("net_legacy_probe_unavailable", vantage_class)
+  end
+  if res.complete ~= true then
+    return mdns_unknown("probe_incomplete", vantage_class)
+  end
+  if type(res.recognized) ~= "boolean" then
+    return mdns_unknown("invalid_probe_result", vantage_class)
+  end
+
+  if res.recognized == false then
+    return {
+      verdict = "not_vulnerable",
+      data = {
+        outcome = "not_matched",
+        check = "mdns-routed",
+        protocol = "mdns",
+        reply_class = "unrecognized",
+        vantage_class = vantage_class,
+        outside_local_segment = true,
+        observation_complete = true,
+      },
+    }
+  end
+
+  local reply_class = "recognized"
+  if type(res.rcode) == "string" and ALLOWED_MDNS_RCODES[res.rcode] then
+    reply_class = res.rcode
+  end
+  local authoritative = res.authoritative == true
+  local answer_count = 0
+  if type(res.answer_count) == "number" and math.floor(res.answer_count) == res.answer_count then
+    answer_count = res.answer_count
+  end
+
+  return {
+    verdict = "vulnerable",
+    data = {
+      outcome = "matched",
+      check = "mdns-routed",
+      protocol = "mdns",
+      reply_class = reply_class,
+      vantage_class = vantage_class,
+      outside_local_segment = true,
+      observation_complete = true,
+    },
+    findings = {{
+      id = "mdns-routed",
+      title = "Multicast DNS service responds across a routed boundary",
+      severity = "low",
+      evidence = string.format(
+        "Valid unicast mDNS reply observed from routed vantage %s (reply_class=%s, authoritative=%s, answer_count=%d); record names were omitted.",
+        vantage_class,
+        reply_class,
+        authoritative and "true" or "false",
+        answer_count
+      ),
+      metadata = {
+        condition_id = "SCRIBE-SERVICE-EXPOSURE-MDNS-ROUTED",
+        evidence_class = "observed",
+        protocol = "mdns",
+        reply_class = reply_class,
+        vantage_class = vantage_class,
+        outside_local_segment = true,
+        authoritative = authoritative,
+        answer_count = answer_count,
+        observation_complete = true,
+      },
+      references = {
+        "https://www.rfc-editor.org/rfc/rfc6762.html",
+        "https://www.tenable.com/plugins/nessus/12218",
+      },
+    }},
+  }
+end
+
 local function action(target, args)
   if type(args) ~= "table" then return {} end
   for key in pairs(args) do
@@ -221,7 +337,13 @@ local function action(target, args)
   if args.disallow_legacy_small_services ~= nil and type(args.disallow_legacy_small_services) ~= "boolean" then
     return {}
   end
+  if args.outside_local_segment ~= nil and type(args.outside_local_segment) ~= "boolean" then
+    return {}
+  end
 
+  if args.check == "mdns-routed" then
+    return check_mdns_routed(target, args)
+  end
   if args.check == "echo" then
     return check_echo(target, args)
   end

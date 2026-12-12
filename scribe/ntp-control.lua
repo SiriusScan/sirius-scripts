@@ -1,12 +1,15 @@
 -- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
--- scribe: {"match":{"protocols":["udp"]}}
+-- scribe: {"protocols":["udp"]}
+
+-- ntp-control: unauthenticated NTP mode 6 (control) exposure.
+-- Emits finding "mode6" -> SCRIBE-NTP-CONTROL-MODE6. Only the reply class
+-- (mode, opcode, status word, error bit) is retained; control variable
+-- payloads (version strings, hostnames, system details) never leave the probe.
 
 local allowed_args = {
   endpoint_ip = true,
   endpoint_port = true,
-  service = true,
   vantage_class = true,
-  outside_local_segment = true,
 }
 
 local ALLOWED_STATES = {
@@ -16,24 +19,10 @@ local ALLOWED_STATES = {
   ["open|filtered"] = true,
 }
 
-local ALLOWED_SERVICES = {
-  ntp_mode6 = true,
-  mdns_routed = true,
-}
-
 local ALLOWED_VANTAGES = {
   internal = true,
   external = true,
   loopback = true,
-}
-
-local ALLOWED_MDNS_RCODES = {
-  NOERROR = true,
-  FORMERR = true,
-  SERVFAIL = true,
-  NXDOMAIN = true,
-  NOTIMP = true,
-  REFUSED = true,
 }
 
 local function is_tls(target)
@@ -56,9 +45,6 @@ local function validate_target_and_args(target, args)
       return false
     end
   end
-  if not ALLOWED_SERVICES[args.service] then
-    return false
-  end
   if target.protocol ~= "udp" or is_tls(target) then
     return false
   end
@@ -76,9 +62,6 @@ local function validate_target_and_args(target, args)
     return false
   end
   if args.vantage_class ~= nil and not ALLOWED_VANTAGES[args.vantage_class] then
-    return false
-  end
-  if args.outside_local_segment ~= nil and type(args.outside_local_segment) ~= "boolean" then
     return false
   end
   return true
@@ -108,33 +91,26 @@ local function safe_integer(value, fallback)
   return fallback
 end
 
-local function sanitize_rcode(value)
-  if type(value) == "string" and ALLOWED_MDNS_RCODES[value] then
-    return value
-  end
-  return "recognized"
-end
-
-local function check_ntp_mode6(args)
+local function check_mode6(args)
   local vantage_class = type(args.vantage_class) == "string" and args.vantage_class or "unspecified"
   local ok, res = pcall(sirius.call, "net.legacy_probe", { protocol = "ntp_mode6" })
   if not ok or type(res) ~= "table" then
     return unknown_result("net_legacy_probe_unavailable", {
-      service = "ntp_mode6",
+      check = "mode6",
       vantage_class = vantage_class,
     })
   end
 
   if res.complete ~= true then
     return unknown_result("probe_incomplete", {
-      service = "ntp_mode6",
+      check = "mode6",
       vantage_class = vantage_class,
     })
   end
 
   if type(res.recognized) ~= "boolean" then
     return unknown_result("invalid_probe_result", {
-      service = "ntp_mode6",
+      check = "mode6",
       vantage_class = vantage_class,
     })
   end
@@ -146,7 +122,7 @@ local function check_ntp_mode6(args)
 
   if res.recognized == true and mode == 6 and not is_error then
     local finding = {
-      id = "ntp-mode6",
+      id = "mode6",
       title = "NTP control information exposed",
       severity = "medium",
       evidence = string.format(
@@ -175,7 +151,7 @@ local function check_ntp_mode6(args)
       verdict = "vulnerable",
       data = {
         outcome = "matched",
-        service = "ntp_mode6",
+        check = "mode6",
         response_mode = mode,
         control_visible = true,
         vantage_class = vantage_class,
@@ -194,7 +170,7 @@ local function check_ntp_mode6(args)
       verdict = "not_vulnerable",
       data = {
         outcome = "not_matched",
-        service = "ntp_mode6",
+        check = "mode6",
         response_mode = mode,
         control_visible = false,
         vantage_class = vantage_class,
@@ -208,115 +184,10 @@ local function check_ntp_mode6(args)
   end
 
   return unknown_result("unexpected_ntp_response", {
-    service = "ntp_mode6",
+    check = "mode6",
     response_mode = mode,
     vantage_class = vantage_class,
   })
-end
-
-local function check_mdns_routed(args)
-  -- PRE-DIAL GATE: require explicit confirmation of routed vantage before any network dial.
-  if args.outside_local_segment ~= true or type(args.vantage_class) ~= "string" or args.vantage_class == "" then
-    return {
-      verdict = "unknown",
-      data = {
-        outcome = "inconclusive",
-        reason = "routed_vantage_unconfirmed",
-        observation_complete = false,
-      },
-    }
-  end
-
-  local vantage_class = args.vantage_class
-  local ok, res = pcall(sirius.call, "net.legacy_probe", { protocol = "mdns_unicast" })
-  if not ok or type(res) ~= "table" then
-    return unknown_result("net_legacy_probe_unavailable", {
-      service = "mdns_routed",
-      protocol = "mdns",
-      vantage_class = vantage_class,
-    })
-  end
-
-  if res.complete ~= true then
-    return unknown_result("probe_incomplete", {
-      service = "mdns_routed",
-      protocol = "mdns",
-      vantage_class = vantage_class,
-    })
-  end
-
-  if type(res.recognized) ~= "boolean" then
-    return unknown_result("invalid_probe_result", {
-      service = "mdns_routed",
-      protocol = "mdns",
-      vantage_class = vantage_class,
-    })
-  end
-
-  if res.recognized == false then
-    return {
-      verdict = "not_vulnerable",
-      data = {
-        outcome = "not_matched",
-        service = "mdns_routed",
-        protocol = "mdns",
-        reply_class = "unrecognized",
-        vantage_class = vantage_class,
-        outside_local_segment = true,
-        observation_complete = true,
-        finding_count = 0,
-      },
-    }
-  end
-
-  local reply_class = sanitize_rcode(res.rcode)
-  local authoritative = res.authoritative == true
-  local answer_count = safe_integer(res.answer_count, 0)
-
-  local finding = {
-    id = "mdns-routed",
-    title = "Multicast DNS service responds across a routed boundary",
-    severity = "low",
-    evidence = string.format(
-      "Valid unicast mDNS reply observed from routed vantage %s (reply_class=%s, authoritative=%s, answer_count=%d).",
-      vantage_class,
-      reply_class,
-      authoritative and "true" or "false",
-      answer_count
-    ),
-    references = {
-      "https://www.rfc-editor.org/rfc/rfc6762.html",
-      "https://www.tenable.com/plugins/nessus/12218",
-    },
-    metadata = {
-      condition_id = "SCRIBE-SERVICE-EXPOSURE-MDNS-ROUTED",
-      evidence_class = "observed",
-      protocol = "mdns",
-      reply_class = reply_class,
-      vantage_class = vantage_class,
-      outside_local_segment = true,
-      authoritative = authoritative,
-      answer_count = answer_count,
-      observation_complete = true,
-    },
-  }
-
-  return {
-    verdict = "vulnerable",
-    data = {
-      outcome = "matched",
-      service = "mdns_routed",
-      protocol = "mdns",
-      reply_class = reply_class,
-      vantage_class = vantage_class,
-      outside_local_segment = true,
-      authoritative = authoritative,
-      answer_count = answer_count,
-      observation_complete = true,
-      finding_count = 1,
-    },
-    findings = { finding },
-  }
 end
 
 local function rule(target, args)
@@ -327,12 +198,7 @@ local function action(target, args)
   if not validate_target_and_args(target, args) then
     return unknown_result("invalid_target_or_args")
   end
-
-  if args.service == "ntp_mode6" then
-    return check_ntp_mode6(args)
-  end
-
-  return check_mdns_routed(args)
+  return check_mode6(args)
 end
 
 return {

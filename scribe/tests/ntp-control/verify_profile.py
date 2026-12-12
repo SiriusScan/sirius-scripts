@@ -1,4 +1,4 @@
-"""Verify ntp-mdns-exposure against a Community scanner checkout."""
+"""Verify ntp-control against a Community scanner checkout."""
 
 import argparse
 import hashlib
@@ -21,25 +21,25 @@ def main():
     scanner = args.scanner.resolve()
     fixture = Path(__file__).resolve().parent
     catalog = fixture.parents[2]
-    source = catalog / "scribe/ntp-mdns-exposure.lua"
+    source = catalog / "scribe/ntp-control.lua"
     entry = json.loads((catalog / "scribe/manifest.json").read_text())["modules"][source.stem]
     if entry["sha256"] != hashlib.sha256(source.read_bytes()).hexdigest():
-        parser.error("ntp-mdns-exposure manifest digest is stale")
+        parser.error("ntp-control manifest digest is stale")
     test_pattern = (
-        "^TestNTPMDNSExposureFailClosed$"
+        "^TestNTPControlFailClosed$"
         if args.fail_closed
-        else "^TestNTPMDNSExposureSavedProfile$"
+        else "^TestNTPControlSavedProfile$"
     )
     with tempfile.TemporaryDirectory() as temp:
         overlay = Path(temp) / "overlay.json"
         overlay.write_text(json.dumps({"Replace": {
-            str(scanner / "internal/scan/ntp_mdns_exposure_profile_test.go"):
-                str(fixture / "ntp_mdns_exposure_profile_test.go"),
+            str(scanner / "internal/scan/ntp_control_profile_test.go"):
+                str(fixture / "ntp_control_profile_test.go"),
         }}))
         subprocess.run(
             ["go", "test", "-short", "-race", "-mod=readonly", "-overlay", str(overlay),
              "-count=1", "-run", test_pattern, "-v", "./internal/scan"],
-            cwd=scanner, env={**os.environ, "NTP_MDNS_EXPOSURE_REPO": str(catalog), "DB_HOST": temp},
+            cwd=scanner, env={**os.environ, "NTP_CONTROL_REPO": str(catalog), "DB_HOST": temp},
             check=True,
         )
 
