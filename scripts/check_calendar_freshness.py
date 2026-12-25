@@ -17,6 +17,8 @@ from pathlib import Path
 SCRIBE_DIR = Path(__file__).resolve().parent.parent / "scribe"
 FIELDS = {"reviewed_on", "valid_through", "recheck_by", "next_cutoffs", "sources"}
 DATE = re.compile(r"\b[0-9]{4}-[0-9]{2}-[0-9]{2}")
+# A module may hold only month dates. They count when quoted, as in "2027-07".
+MONTH = re.compile(r"""["'](?:19|20)[0-9]{2}-(?:0[1-9]|1[0-2])["']""")
 SHARED_CORE = re.compile(
     r"^-- === BEGIN SCRIBE OBSERVATION CORE ===$.*?"
     r"^-- === END SCRIBE OBSERVATION CORE ===$", re.S | re.M)
@@ -79,6 +81,15 @@ def check_record(entry, code):
         if found != expected:
             errors.append(f"{constant} in the Lua is {', '.join(found) or 'missing'}, "
                           f"but {field} is {entry[field]}")
+    readable = len(re.findall(r'\brecheck_by\s*=\s*"[0-9-]+"', code))
+    # Reads such as entry.recheck_by have no assignment; every assignment must be readable.
+    if len(re.findall(r"""\brecheck_by\b["']?\s*\]?\s*=(?!=)""", code)) != readable:
+        errors.append('write every recheck_by as recheck_by = "YYYY-MM-DD"')
+    if entry["valid_through"] is None:
+        late = [day for day in re.findall(r"""\b(?:date|cutoff|ends_on|end_date)\s*=\s*["']([0-9-]+)["']""", code)
+                if day > entry["reviewed_on"][:len(day)]]
+        if late:
+            errors.append(f"valid_through is null, but the Lua has later end dates: {', '.join(late)}")
     in_lua = set(re.findall(r'\brecheck_by\s*=\s*"([^"]*)"', code))
     recorded = set(entry["recheck_by"].values())
     if in_lua != recorded:
@@ -120,7 +131,7 @@ def main(argv=None):
     records = json.loads((args.scribe_dir / "calendars.json").read_text("utf-8"))["modules"]
     code = {path.stem: module_code(path.read_text("utf-8"))
             for path in args.scribe_dir.glob("*.lua")}
-    dated = {name for name, text in code.items() if DATE.search(text)}
+    dated = {name for name, text in code.items() if DATE.search(text) or MONTH.search(text)}
 
     seen = set()
     for name in sorted(dated | set(records)):

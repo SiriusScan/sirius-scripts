@@ -112,6 +112,25 @@ class FreshnessTest(unittest.TestCase):
         undated = "\n".join(LUA.splitlines()[:3]) + "\n-- as of 2026-12-24\n--[[\n2026-12-24\n]]\n"
         self.assertEqual(self.run_check("2026-12-24", lua=undated, records={})[0], 0)
 
+    def test_month_only_module_is_dated(self):
+        code, output = self.run_check("2026-12-24", lua='local t = { cutoff = "2027-07" }\n', records={})
+        self.assertEqual(code, 1)
+        self.assertIn("no record", output)
+
+    def test_unreadable_recheck_by(self):
+        for row in ("recheck_by = '2026-12-20'", '["recheck_by"] = "2026-12-20"', "recheck_by = SOON"):
+            code, output = self.run_check("2026-12-24", lua=LUA + "local more = { " + row + " }\n")
+            self.assertEqual(code, 1)
+            self.assertIn("write every recheck_by", output)
+        read = "local day = row.recheck_by or CALENDAR_VALID_THROUGH\nlocal same = row.recheck_by == day\n"
+        self.assertEqual(self.run_check("2026-12-24", lua=LUA + read)[0], 0)
+
+    def test_null_horizon_needs_ended_releases(self):
+        entry = record(valid_through=None, recheck_by={}, next_cutoffs={})
+        lua = 'local CALENDAR_REVIEWED_ON = "2026-12-24"\nlocal t = { date = "%s" }\n'
+        for date, code in (("2024-03-31", 0), ("2025-01", 0), ("2027-03-31", 1), ("2027-01", 1)):
+            self.assertEqual(self.run_check("2026-12-24", lua=lua % date, records={"demo": entry})[0], code, date)
+
     def test_record_without_module(self):
         code, output = self.run_check(
             "2026-12-24", records={"demo": record(), "gone": record()})

@@ -107,7 +107,7 @@ Some modules hold vendor support dates in their Lua. [calendars.json](calendars.
 python3 scripts/check_calendar_freshness.py [--today YYYY-MM-DD] [--warn-days 45] [--strict]
 ```
 
-It fails when a module with dates is not listed, when the list and the Lua disagree, or when a `valid_through` or `recheck_by` date has passed. It warns 45 days ahead, and `--strict` turns those warnings into failures. A published end date is only a note, because the module applies it by itself.
+It fails when a module with dates is not listed, when the list and the Lua disagree, or when a `valid_through` or `recheck_by` date has passed. It warns 45 days ahead, and `--strict` turns those warnings into failures. It checks that each `next_cutoffs` date occurs in the Lua, not which release it belongs to. A published end date is only a note, because the module applies it by itself.
 
 To renew a calendar, read its vendor pages, change the Lua (for a composed module its `.spec.lua`, then compose) and `calendars.json` together, and update the digest in `manifest.json`.
 

@@ -339,9 +339,14 @@ def run_scripts(result, cli, lua, env):
             skipped = re.findall(r"(?m)\.\.\. skipped (?:'|\")(.*)(?:'|\")$", output)
             for reason in skipped:
                 result.skip(path.name, reason)
-            real = max(0, int(total[1]) - len(skipped)) if total else 0
+            # Output from a test can split a skip's line, so the summary has the real number.
+            summary = re.search(r"(?m)^OK \(.*\bskipped=(\d+)", output)
+            unexplained = (int(summary[1]) if summary else 0) - len(skipped)
+            if unexplained > 0:
+                result.skip(path.name, f"{count(unexplained, 'test')} skipped without a readable reason")
+            real = max(0, int(total[1]) - len(skipped) - max(0, unexplained)) if total else 0
             tests += real
-            if not real and not skipped:
+            if not real and not skipped and unexplained <= 0:
                 result.skip(path.name, "it ran no tests")
         else:
             scripts += 1
