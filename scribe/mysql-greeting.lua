@@ -7,17 +7,24 @@ local maria_policy = "https://mariadb.org/about/#maintenance-policy"
 local maria_model = "https://mariadb.com/docs/release-notes/community-server/about/release-model"
 local mysql_notes = "https://dev.mysql.com/doc/relnotes/mysql/"
 local maria_notes = "https://mariadb.com/docs/release-notes/community-server/"
+local CALENDAR_REVIEWED_ON = "2026-12-24"
+local CALENDAR_VALID_THROUGH = "2027-06-30"
 
 -- Fields are first GA date, first ended date, minimum GA patch, final patch
--- where confirmed, and the vendor notice or successor release notes.
+-- where confirmed, and the vendor notice or successor release notes. A train
+-- that ends when its successor ships has recheck_by, the day before that
+-- release is expected, until the successor's date is known.
 local mysql = {
   ["5.5"] = {"2010-12-03", "2018-12-31", 8, 63, mysql_notices},
   ["5.6"] = {"2013-02-01", "2021-02-01", 10, 51, mysql_notices},
   ["5.7"] = {"2015-10-21", "2023-10-25", 9, 44, mysql_notices},
   ["8.0"] = {"2018-04-19", "2026-04-21", 11, 46, mysql_notices},
+  -- Oracle publishes only a month for the end of Extended Support: April 2032
+  -- for 8.4 and April 2034 for 9.7. The day is added once a notice gives it.
   ["8.4"] = {"2024-04-30"},
   ["9.7"] = {"2026-04-21"},
-  ["26.10"] = {"2026-10-20"},
+  -- Innovation. 27.1 is due with Oracle's 2027-01-19 Critical Patch Update.
+  ["26.10"] = {"2026-10-20", recheck_by = "2027-01-18"},
   ["8.1"] = {"2023-07-18", "2023-10-25", 0, 0, mysql_notes .. "8.4/en/news-8-2-0.html"},
   ["8.2"] = {"2023-10-25", "2024-01-16", 0, 0, mysql_notes .. "8.4/en/news-8-3-0.html"},
   ["8.3"] = {"2024-01-16", "2024-04-30", 0, 0, mysql_notes .. "8.4/en/news-8-4-0.html"},
@@ -52,6 +59,9 @@ local mariadb = {
   ["12.0"] = {"2025-08-07", "2025-11-18", 2, 2, maria_notes .. "old-releases/12.1/12.1.2"},
   ["12.1"] = {"2025-11-18", "2026-02-12", 2, 2, maria_notes .. "old-releases/12.2/12.2.2"},
   ["12.2"] = {"2026-02-12", "2026-05-28", 2, 2, maria_notes .. "12.3/12.3.2"},
+  ["13.0"] = {"2026-09-15", "2026-11-23", 2, 2, maria_notes .. "13.1/13.1.2"},
+  -- Rolling. MariaDB's tracker schedules 13.2.2, the next GA, for 2027-02-04.
+  ["13.1"] = {"2026-11-23", nil, 2, recheck_by = "2027-02-03"},
 }
 
 local function selected(target)
@@ -108,7 +118,7 @@ return {
     end
     local observed_at = greeting.observed_at
     local day = type(observed_at) == "string" and observed_at:match("^(%d%d%d%d%-%d%d%-%d%d)T%d%d:%d%d:%d%dZ$")
-    if not day or day < "2023-01-01" or day >= "2027-01-01" then
+    if not day or day < "2023-01-01" or day >= "2038-01-01" then
       return result("inconclusive", "unsupported_clock")
     end
     local core, product, edition, calendar, id = identify(greeting.server_version)
@@ -150,7 +160,11 @@ return {
       end_of_support_reached = ended,
       prerequisites_verified = true,
       deployment_support_verified = false,
+      policy_reviewed_on = CALENDAR_REVIEWED_ON,
     }
+    if not ended and day > (train.recheck_by or CALENDAR_VALID_THROUGH) then
+      return result("inconclusive", "support_calendar_outdated", evidence)
+    end
     if not ended then
       return result("not_matched", "upstream_end_of_support_not_reached", evidence)
     end
@@ -160,7 +174,8 @@ return {
       title = product .. " release has reached upstream end of security support",
       severity = "info",
       evidence = product .. " " .. parsed.canonical
-        .. " was observed in the server greeting. The upstream security-fix period ended on " .. train[2] .. ".",
+        .. " was observed in the server greeting. The upstream security-fix period ended on " .. train[2]
+        .. ". Support calendar reviewed on " .. CALENDAR_REVIEWED_ON .. ".",
       references = source == model and {source} or {source, model},
       metadata = evidence,
     }}

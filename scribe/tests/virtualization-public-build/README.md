@@ -45,7 +45,9 @@ Recorded pre-auth and public-documentation gaps (narrowed to officially corrobor
    - ESXi `6.0`, `6.5`, `6.7`, `7.0`, and `8.0` EOGS dates are directly corroborated from public Broadcom KBs (`318892`, `326984`, `415405`, `459135`) and `Product_EOTG_Dates.pdf`.
    - ESXi `4.0`, `4.1`, `5.0`, `5.1`, and `5.5` are omitted (`branch_outside_published_catalog`) rather than gap-filled because no live public Broadcom KB states their End of General Support dates.
    - Builds not individually listed in Broadcom KB 316595 or official Broadcom release-notes PDFs (such as recalled releases, unlisted security-only or OEM-custom build numbers, or uncorroborated third-party entries) remain `inconclusive` (`build_not_in_published_catalog`).
-   - ESX `9.0` EOGS (`2027-09-17`) is sourced from Broadcom's public October 13, 2026 VCF 9.1.1 blog; ESX `9.1` EOGS is published only to month precision (`August 2028`) in that public blog, so observations in or after `2028-08-01` remain `inconclusive` (`support_cutoff_imprecise`) unless refreshed with an exact public date.
+   - ESX `9.0` EOGS (`2027-09-17`) is sourced from Broadcom's public October 13, 2026 VCF 9.1.1 blog; ESX `9.1` EOGS is published only to month precision (`August 2028`) in that public blog, so observations during August 2028 are `inconclusive` (`support_cutoff_imprecise`) and the branch counts as ended from `2028-09-01`.
+
+The support dates were reviewed on 2026-12-24. A branch past its end date stays `matched` at any later clock. A branch still in support is `not_matched` through 2027-06-30 and `inconclusive` (`support_calendar_outdated`) after that, with zero findings. Clocks outside `2023-01-01`..`2037-12-31` are `inconclusive` (`unsupported_clock`).
 
 ## Verification
 

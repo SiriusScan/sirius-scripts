@@ -1,7 +1,9 @@
--- Upstream calendar and public stable release indexes checked 2026-12-11.
+-- Upstream calendar and public stable release indexes checked 2026-12-24.
 -- Each entry records the final support day and exact release suffix/publication
 -- pairs (YYYYMMDD). See the module README for the upstream sources.
-local CALENDAR_AS_OF = "2026-12-11"
+local CALENDAR_REVIEWED_ON = "2026-12-24"
+-- Last day a still-supported answer is trusted. An ended branch never expires.
+local CALENDAR_VALID_THROUGH = "2027-06-30"
 local PHP_SUPPORT = {
   ["4.0"] = { end_date = "2001-06-23", published = [[
     0:20000522 1:20000628 2:20000829 3:20001011 4:20001219 5:20010430 6:20010623
@@ -110,30 +112,30 @@ local PHP_SUPPORT = {
     9:20230803 10:20230831 11:20230928 12:20231026 13:20231123 14:20231221 15:20240118 16:20240215
     17:20240314 18:20240411 19:20240509 20:20240606 21:20240704 22:20240801 23:20240829 24:20240926
     25:20241024 26:20241121 27:20241219 28:20250313 29:20250703 30:20251218 31:20260507 32:20260702
-    33:20260730 34:20260924 35:20261021 36:20261119
+    33:20260730 34:20260924 35:20261021 36:20261119 37:20261217
   ]] },
   ["8.3"] = { end_date = "2027-12-31", published = [[
     0:20231123 1:20231221 2:20240118 3:20240215 4:20240314 6:20240411 7:20240509 8:20240606 9:20240704
     10:20240801 11:20240829 12:20240926 13:20241024 14:20241121 15:20241219 16:20250116 17:20250213
     19:20250313 20:20250410 21:20250508 22:20250605 23:20250703 24:20250731 25:20250828 26:20250925
     27:20251023 28:20251120 29:20251218 30:20260115 31:20260507 32:20260702 33:20260730 35:20260924
-    36:20261021 37:20261119
+    36:20261021 37:20261119 38:20261217
   ]] },
   ["8.4"] = { end_date = "2028-12-31", published = [[
     1:20241121 2:20241219 3:20250116 4:20250213 5:20250313 6:20250410 7:20250508 8:20250605 10:20250703
     11:20250731 12:20250828 13:20250925 14:20251023 15:20251120 16:20251218 17:20260115 18:20260212
     19:20260312 20:20260409 21:20260507 22:20260604 23:20260702 24:20260730 25:20260827 26:20260924
-    27:20261021 28:20261119
+    27:20261021 28:20261119 29:20261217
   ]] },
   ["8.5"] = { end_date = "2029-12-31", published = [[
     0:20251120 1:20251218 2:20260115 3:20260212 4:20260312 5:20260409 6:20260507 7:20260604 8:20260702
-    9:20260730 10:20260827 11:20260924 12:20261021 13:20261119
+    9:20260730 10:20260827 11:20260924 12:20261021 13:20261119 14:20261217
   ]] },
   ["8.6"] = { end_date = "2030-12-31", published = [[
-    0:20261119
+    0:20261119 1:20261217
   ]] },
 }
-local function assessment(outcome, summary, observations, findings)
+local function assessment(outcome, summary, observations, findings, reason)
   return {
     assessment = {
       verdict = "unknown",
@@ -143,6 +145,7 @@ local function assessment(outcome, summary, observations, findings)
       observations = observations,
     },
     findings = findings,
+    reason = reason,
   }
 end
 
@@ -201,15 +204,22 @@ local function observe(ctx)
     deployment_support_state = "unknown",
     end_of_support_date = support.end_date,
     evaluated_at = evaluated_at,
-    lifecycle_verified_on = CALENDAR_AS_OF,
+    lifecycle_verified_on = CALENDAR_REVIEWED_ON,
     response_status = resp.status,
     response_scheme = resp.origin_scheme,
   }
-  if date < support.end_date then
-    return assessment("not_matched", "The declared PHP release is within its published upstream security support window at observation time.", obs)
-  end
-  if date == support.end_date or support.end_date >= CALENDAR_AS_OF then
+  if date == support.end_date then
     return assessment("inconclusive", "The upstream cutoff has no verified elapsed support day.", obs)
+  end
+  -- Only a branch still in support depends on how old the calendar is.
+  if date < support.end_date then
+    if date > CALENDAR_VALID_THROUGH then
+      return assessment("inconclusive", "The support calendar was trusted through " .. CALENDAR_VALID_THROUGH .. " and needs a new review.", obs, nil, {
+        code = "support_calendar_outdated",
+        detail = "The response date falls after the last day this calendar can confirm that the release is still supported.",
+      })
+    end
+    return assessment("not_matched", "The declared PHP release is within its published upstream security support window at observation time.", obs)
   end
   obs.upstream_eol = true
   local summary = "The response declares PHP " .. version .. ". The published upstream security support cutoff for this release has passed. Deployment support and patch status are unknown."
@@ -217,7 +227,7 @@ local function observe(ctx)
     id = "php-runtime-eol",
     title = "Declared PHP release is past its upstream security support cutoff",
     severity = "medium",
-    evidence = summary,
+    evidence = summary .. " Support calendar reviewed on " .. CALENDAR_REVIEWED_ON .. ".",
     metadata = obs,
     references = { "https://www.php.net/eol.php", "https://www.php.net/supported-versions.php" },
   }})

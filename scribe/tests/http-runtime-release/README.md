@@ -38,13 +38,16 @@ The Node.js role makes the selected request and returns inconclusive.
 Framework labels, static JavaScript, supplied versions and service or inventory
 facts have no evidentiary role.
 
-The PHP calendar and stable release archive were checked on 2026-12-11.
+The PHP calendar and stable release archive were checked on 2026-12-24.
 The scanner's UTC response timestamp determines the date of comparison.
-A release published after the observation, a missing clock or schedule, a scan
-on the cutoff day or a cutoff that has yet to be verified as elapsed produces
-an inconclusive observation. A lifecycle finding records the declared release,
-publication date, upstream security support cutoff, observation timestamp and
-evidence source.
+A release published after the observation, a missing clock or schedule or a scan
+on the cutoff day produces an inconclusive observation. Every later day matches,
+including for cutoffs that PHP published in advance: PHP 8.2 matches from
+2027-01-01. A branch still in support is trusted through 2027-06-30. After that
+day it is inconclusive with reason `support_calendar_outdated` until the calendar
+is reviewed again. A lifecycle finding records the declared release, publication
+date, upstream security support cutoff, observation timestamp, calendar review
+date and evidence source.
 
 - [PHP supported versions](https://www.php.net/supported-versions.php) · [PHP end of life](https://www.php.net/eol.php) · [PHP release archive](https://www.php.net/releases/)
 

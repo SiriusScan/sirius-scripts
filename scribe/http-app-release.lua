@@ -2110,11 +2110,17 @@ end
 
 local POLICY = "https://www.elastic.co/support/eol"
 local RELEASES = "https://github.com/elastic/elasticsearch/releases"
-local CALENDAR_AS_OF = "2026-12-11"
+local CALENDAR_REVIEWED_ON = "2026-12-24"
+-- Last day a still-maintained answer is trusted.
+local CALENDAR_VALID_THROUGH = "2027-06-30"
 local BUILD_TYPES = { deb = true, rpm = true, docker = true, tar = true, zip = true }
 
 -- Elastic policy sections 2–3. Minor maintenance can end before support for
--- the major. Dates for superseded minors are the replacing GA dates.
+-- the major. Dates for superseded minors are the replacing GA dates: a 9.x minor
+-- ends when the second minor after it ships. Elastic's release API plans the
+-- 9.7.0 and 9.8.0 feature freezes for 2027-02-08 and 2027-05-03, and no 8.x or 9.x
+-- minor has shipped sooner than 23 days after its freeze. recheck_by is the day
+-- before that.
 local TERMS = {
   ["7.17"] = { maintenance = "2025-04-15", support = "2026-01-15" },
   ["8.17"] = { maintenance = "2025-07-29", support = "2027-07-15" },
@@ -2125,11 +2131,11 @@ local TERMS = {
   ["9.2"]  = { maintenance = "2026-05-05" },
   ["9.3"]  = { maintenance = "2026-08-04" },
   ["9.4"]  = { maintenance = "2026-12-07" },
-  ["9.5"]  = {},
-  ["9.6"]  = {},
+  ["9.5"]  = { recheck_by = "2027-03-02" }, -- ends with 9.7
+  ["9.6"]  = { recheck_by = "2027-05-25" }, -- ends with 9.8
 }
 
--- GA builds from Elastic's release tags, frozen on CALENDAR_AS_OF.
+-- GA builds from Elastic's release tags, frozen on CALENDAR_REVIEWED_ON.
 local PUBLICATIONS = {
   ["7.17"] = [[
     0:20220201:bee86328705acaa9a6daede7140defd4d9ec56bd 1:20220228:e5acb99f822233d62d6444ce45a4543dc1c8059a
@@ -2177,7 +2183,7 @@ local PUBLICATIONS = {
     20:20260811:91f5381ece296ddc32b554f997269478b9224af8 21:20260901:4fe44c255c3d0da06779b921e132cdc555ed9aff
     22:20260923:3b2a41103de35e0af4064d647974032fcc1bcde9 23:20261006:6940e499f8a38841809b8e295a20c6421c95d9e4
     24:20261102:908773e3c727faf1e4b109d60b84cdb74484743f 25:20261110:104cb8651ae63460f8147c582dcdbf5c38451712
-    26:20261123:c4a373185f14fffc55d2c04c3def6368addab03b
+    26:20261123:c4a373185f14fffc55d2c04c3def6368addab03b 27:20261222:5d1577a0c2f953c0d874566f035376d893662d3b
   ]],
   ["9.0"] = [[
     0:20250415:112859b85d50de2a7e63f73c8fc70b99eea24291 1:20250506:73f7594ea00db50aa7e941e151a5b3985f01e364
@@ -2221,6 +2227,7 @@ local PUBLICATIONS = {
     2:20260820:b42549c72e6e040825b13e5d8ebf7ff63886b24d 3:20260903:367ec317ec5f668dd864d41be06052a567102fec
     4:20260915:9170df19cae1adb107b7b489b4d82dec66d7a337 5:20261006:48acba663b09e70b115dd879329141506c377890
     6:20261102:fd1e8011342a0988e432b999cea4bf884ca120ed 7:20261123:d16690c781d994379d7d7be885c266543c2f6991
+    8:20261215:2097d40679e90ca9c27e06bbe7f2c831fc68c213 9:20261222:1bafa8e5d61acbf87d126443807d3bf50e694aab
   ]],
   ["9.6"] = [[
     0:20261207:652adcbb4f0ec11fa3948fb0a1a1192149dcc5cf
@@ -2306,7 +2313,7 @@ local function response_release(resp)
   if build_date then return version.number, version.build_hash, build_date end
 end
 
-local function assessment(outcome, summary, observations, findings)
+local function assessment(outcome, summary, observations, findings, reason)
   return {
     assessment = {
       verdict = "unknown",
@@ -2316,6 +2323,7 @@ local function assessment(outcome, summary, observations, findings)
       observations = observations,
     },
     findings = findings,
+    reason = reason,
   }
 end
 
@@ -2348,13 +2356,15 @@ local function observe(ctx)
   if term.support and date ~= term.support then
     support_state = date < term.support and "within_published_term" or "past_published_term"
   elseif major == 9 and date < "2028-04-15" then
-    -- The 9.x maintenance floor is 2027-10-15, plus six months of support.
+    -- The 9.x maintenance floor is 2027-10-15, plus six months of support. The
+    -- 10.0 release can only extend it, so the term is unknown from that day on.
     support_state = "within_published_term"
   end
   local observations = {
     vendor_support_term = support_state,
     vendor_end_of_support_date = term.support,
     deployment_support = "unknown",
+    policy_reviewed_on = CALENDAR_REVIEWED_ON,
   }
 
   local cutoff = term.maintenance
@@ -2364,20 +2374,27 @@ local function observe(ctx)
       id = "elasticsearch-eol",
       title = "Elasticsearch release has reached upstream end of security support",
       severity = "medium",
-      evidence = summary,
+      evidence = summary .. " Support calendar reviewed on " .. CALENDAR_REVIEWED_ON .. ".",
       references = { POLICY, RELEASES },
       metadata = {
         product = "Elasticsearch", release = number, edition = "default", build = build,
         source_kind = "elasticsearch_root_info", support_tier = "upstream_security_maintenance",
         end_of_support_date = cutoff, evaluated_at = evaluated_at,
+        policy_reviewed_on = CALENDAR_REVIEWED_ON,
       },
     }})
   end
-  if (cutoff and date < cutoff) or (not cutoff and date <= CALENDAR_AS_OF) then
+  if date == cutoff then
+    return assessment("inconclusive", "The upstream maintenance cutoff is on the observation day.", observations)
+  end
+  if date <= (term.recheck_by or CALENDAR_VALID_THROUGH) then
     return assessment("not_matched", "The release train was within the published upstream maintenance term.", observations)
   end
-  return assessment("inconclusive", "The maintenance cutoff is on the observation day or the calendar needs updating.",
-    observations)
+  return assessment("inconclusive", "The support calendar is too old to confirm that the release train is still maintained.",
+    observations, nil, {
+      code = "support_calendar_outdated",
+      detail = "The support calendar was reviewed on " .. CALENDAR_REVIEWED_ON .. " and needs updating.",
+    })
 end
 
 local MODULE_SPEC = {
