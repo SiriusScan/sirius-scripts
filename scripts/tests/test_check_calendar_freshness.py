@@ -85,6 +85,7 @@ class FreshnessTest(unittest.TestCase):
         lua = LUA.replace('local CALENDAR_VALID_THROUGH = "2027-06-30"', "").replace(
             'recheck_by = "2027-03-31"', "")
         records = {"demo": record(valid_through=None, recheck_by={}, next_cutoffs={})}
+        lua = lua.replace('cutoff = "2027-04"', 'cutoff = "2026-04"')
         self.assertEqual(self.run_check("2040-01-01", "--strict", lua=lua, records=records)[0], 0)
         self.assertEqual(self.run_check("2026-12-24", records=records)[0], 1)
 
