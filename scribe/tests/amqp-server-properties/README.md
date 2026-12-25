@@ -8,11 +8,14 @@ ends after the greeting, before SASL or channel operations.
 
 The shipped calendar records RabbitMQ’s
 [Release Information](https://www.rabbitmq.com/release-information) as reviewed
-on 2026-12-11. Its Community support column gives the end date for free security
+on 2026-12-24. Its Community support column gives the end date for free security
 updates and bug fixes. The published end date is treated as covered through the
 end of that UTC day. Commercial and distribution support require separate
 deployment evidence. Replace the calendar with a new reviewed snapshot when
-upstream adds releases or updates support dates. Unlisted versions, qualified
+upstream adds releases or updates support dates. A series past its end
+date stays ended however old the calendar is. A series that still has support is
+reported as `supported` through 2027-06-30. After that day its status is
+`support_calendar_outdated`, with no finding. Unlisted versions, qualified
 build labels, absent properties, and incomplete greetings produce unknown.
 
 An ended track yields the informational

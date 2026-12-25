@@ -2,18 +2,21 @@
 -- scribe: {"match":{"protocols":["tcp"],"services":["amqp","amqps","ssl/amqp"]}}
 
 local SOURCE = "https://www.rabbitmq.com/release-information"
-local POLICY_REVIEWED_ON = "2026-12-11"
+local CALENDAR_REVIEWED_ON = "2026-12-24"
+local CALENDAR_VALID_THROUGH = "2027-06-30" -- last day a still-supported answer is trusted
 local SUPPORT_TIER = "upstream-community"
 
--- RabbitMQ Release Information, 2026-12-11 snapshot. Record the public release
+-- RabbitMQ Release Information, 2026-12-24 snapshot. Record the public release
 -- dates to guard against future-dated labels and the published Community end date
 -- for each series. Exact keys preserve holes and exclude unknown builds.
 local POLICY = {
   { ends_on = "2027-07-31", released_on = {
+    ["4.4.2"] = "2026-12-07",
     ["4.4.1"] = "2026-11-16",
     ["4.4.0"] = "2026-10-20",
   }},
   { ends_on = "2027-01-31", released_on = {
+    ["4.3.9"] = "2026-12-07",
     ["4.3.8"] = "2026-11-16",
     ["4.3.7"] = "2026-10-20",
     ["4.3.6"] = "2026-09-16",
@@ -103,6 +106,8 @@ local function evaluate(reply)
       -- The upstream table provides a date without a cutoff time. Treat its
       -- final UTC calendar day as covered.
       local ended = observed_on > policy.ends_on
+      -- An old calendar still proves an ended series, never a supported one.
+      local outdated = not ended and observed_on > CALENDAR_VALID_THROUGH
       local metadata = {
         schema_version = 1,
         product = "RabbitMQ",
@@ -111,12 +116,13 @@ local function evaluate(reply)
         support_tier = SUPPORT_TIER,
         end_of_support_date = policy.ends_on,
         evaluated_at = observed_on,
-        policy_reviewed_on = POLICY_REVIEWED_ON,
+        policy_reviewed_on = CALENDAR_REVIEWED_ON,
         upstream_support_ended = ended,
       }
+      if outdated then metadata.upstream_support_ended = nil end
       local result = {
         verdict = "unknown",
-        data = { lifecycle_status = ended and "ended" or "supported" },
+        data = { lifecycle_status = ended and "ended" or outdated and "support_calendar_outdated" or "supported" },
       }
       if ended then
         result.findings = {{
@@ -124,7 +130,8 @@ local function evaluate(reply)
           title = "RabbitMQ release has reached upstream Community end of support",
           severity = "info",
           evidence = "AMQP Connection.Start reported RabbitMQ " .. reply.release
-            .. ". Upstream Community security updates ended on " .. policy.ends_on .. ".",
+            .. ". Upstream Community security updates ended on " .. policy.ends_on
+            .. ". Support calendar reviewed on " .. CALENDAR_REVIEWED_ON .. ".",
           references = { SOURCE },
           metadata = metadata,
         }}

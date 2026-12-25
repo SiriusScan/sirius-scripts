@@ -91,6 +91,26 @@ From this checkout, run the catalog verification fixture against a Community `ap
 python3 -B scribe/tests/community/verify_profile.py /path/to/app-scanner
 ```
 
+To run the tests of every published module with one command, build the Scribe CLI at the version in the scanner's `go.mod` and run:
+
+```sh
+python3 scripts/run_module_tests.py --scanner /path/to/app-scanner --scribe-cli /path/to/scribe [--only id,id] [--jobs N] [--strict]
+```
+
+It checks each module, recomposes the ones with a spec, and runs the tests in `scribe/tests/<id>/`, the ones app-scanner keeps for that module, and the fixed-clock cases. It prints one line per module, plus `catalog` for the fixture above, and exits 1 if any fails. `SKIP` means that no test ran. A `PASS` line names whatever was skipped, for example because Lua 5.4, Python 3.10 or OpenSSL is missing. `--strict` fails on those too. "Not applicable" tests need an older scanner or CLI, or a live server.
+
+## Vendor support calendars
+
+Some modules hold vendor support dates in their Lua. [calendars.json](calendars.json) is the one reviewed list of them: `reviewed_on`, the last day the calendar is trusted (`valid_through`, `null` if every listed release had already ended), releases that need an earlier look (`recheck_by`), the next published end dates (`next_cutoffs`) and the vendor pages (`sources`). Check it with:
+
+```sh
+python3 scripts/check_calendar_freshness.py [--today YYYY-MM-DD] [--warn-days 45] [--strict]
+```
+
+It fails when a module with dates is not listed, when the list and the Lua disagree, or when a `valid_through` or `recheck_by` date has passed. It warns 45 days ahead, and `--strict` turns those warnings into failures. It checks that each `next_cutoffs` date occurs in the Lua, not which release it belongs to. A published end date is only a note, because the module applies it by itself.
+
+To renew a calendar, read its vendor pages, change the Lua (for a composed module its `.spec.lua`, then compose) and `calendars.json` together, and update the digest in `manifest.json`.
+
 ## AMQP transport policy
 
 Select `scribe:amqp-negotiation` on a profile for a known AMQP broker.

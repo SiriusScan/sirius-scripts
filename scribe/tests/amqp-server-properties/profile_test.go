@@ -163,7 +163,7 @@ func TestAMQPServerPropertiesProfile(t *testing.T) {
 				"schema_version": float64(1), "product": "RabbitMQ", "release": tc.release,
 				"source_kind": "amqp-connection-start", "support_tier": "upstream-community",
 				"end_of_support_date": tc.endsOn, "evaluated_at": day,
-				"policy_reviewed_on": "2026-12-11", "upstream_support_ended": true,
+				"policy_reviewed_on": "2026-12-24", "upstream_support_ended": true,
 			}
 			if !reflect.DeepEqual(mapped["finding_metadata"], want) || mapped["port"] != float64(port) ||
 				mapped["protocol"] != "tcp" || mapped["module_id"] != moduleID ||

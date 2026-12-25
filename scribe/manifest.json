@@ -1177,7 +1177,7 @@
     "amqp-server-properties": {
       "id": "amqp-server-properties",
       "path": "scribe/amqp-server-properties.lua",
-      "sha256": "aaad776a30aa10b6af4526abbdc217950b68becaa6b41ebdd503cd07a001351e",
+      "sha256": "5e5be94ff3d00db77b3e2657d41a76b570ad63804ba3d8fa27ad022e302aab01",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "RabbitMQ Upstream Community Support Lifecycle",
@@ -1320,7 +1320,7 @@
     "http-container-release": {
       "id": "http-container-release",
       "path": "scribe/http-container-release.lua",
-      "sha256": "a1ad137422fdaa5b32e0c37c08e3eb431beffb80519f6252a326fc314c63cc08",
+      "sha256": "f99147c63bcd63b83d7c8ded09494ad7859cf3916cc4065facf40ed9e0d40168",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Container Release",
@@ -1421,7 +1421,7 @@
     "web-published-release": {
       "id": "web-published-release",
       "path": "scribe/web-published-release.lua",
-      "sha256": "d0dc9a454f7d8f23f69c18dd8aa41fe0e39e3c2c160acea0c3f83c9df0addffd",
+      "sha256": "7d1a9025bec449b3dc44c02ed37aac5b17054bf830572e95c8d98148deca04b1",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Web-published Release Lifecycle",
