@@ -1494,6 +1494,27 @@ local function observe_release_response(ctx, path, method, res)
     }
   end
 
+  local evaluated_at = type(res.observed_at) == "string" and res.observed_at or ""
+  local eval_date = parse_utc_date(evaluated_at)
+  if eval_date and eval_date > CALENDAR_VALID_THROUGH then
+    obs.classification = "support_calendar_outdated"
+    obs.evaluated_at = evaluated_at
+    return {
+      identity = observed_identity,
+      assessment = {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = "The endpoint declared Apache HTTP Server " .. parsed.release .. ". The upstream calendar covers this release through " .. CALENDAR_VALID_THROUGH .. ".",
+        observations = obs,
+      },
+      reason = {
+        code = obs.classification,
+        detail = "The receipt date falls after the last day this calendar can confirm that the branch is still supported.",
+      },
+    }
+  end
+
   obs.classification = "no_applicable_match"
   obs.patch_state = "upstream_release_observed"
   return {

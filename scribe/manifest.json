@@ -1256,7 +1256,7 @@
     "http-server-release": {
       "id": "http-server-release",
       "path": "scribe/http-server-release.lua",
-      "sha256": "f0a5b5335a33280c12346c660388ca798678119096f1b501c2ec4e6c611a4e9c",
+      "sha256": "3db9c0871675abf853d02e32b9f01057c50b9d31c4c141e6ffba52f0608b2217",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Server Lifecycle Observer",

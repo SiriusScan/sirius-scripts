@@ -33,7 +33,9 @@ func TestHTTPServerClock(t *testing.T) {
 		{"apache ended, months later", "Apache/2.2.34", "2027-06-01T12:00:00Z", "matched", ended, apache},
 		{"apache ended, years later", "Apache/2.0.65", "2041-06-01T12:00:00Z", "matched", ended, apache},
 		{"apache 2.4, review day", "Apache/2.4.72", "2026-12-24T12:00:00Z", "not_matched", noRule, ""},
-		{"apache 2.4, years later", "Apache/2.4.72", "2031-06-01T12:00:00Z", "not_matched", noRule, ""},
+		{"apache 2.4, horizon day", "Apache/2.4.72", "2027-06-30T23:59:59Z", "not_matched", noRule, ""},
+		{"apache 2.4, after the horizon", "Apache/2.4.72", "2027-07-01T00:00:00Z", "inconclusive", outdated, ""},
+		{"apache 2.4, years later", "Apache/2.4.72", "2031-06-01T12:00:00Z", "inconclusive", outdated, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := runAt(t, "http-server-release", target, nil, map[string]any{
