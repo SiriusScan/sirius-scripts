@@ -1,0 +1,150 @@
+{
+  "modules": {
+    "amqp-server-properties": {
+      "reviewed_on": "2026-12-24",
+      "valid_through": "2027-06-30",
+      "recheck_by": {},
+      "next_cutoffs": {
+        "RabbitMQ 4.3": "2027-01-31",
+        "RabbitMQ 4.4": "2027-07-31"
+      },
+      "sources": ["https://www.rabbitmq.com/release-information"]
+    },
+    "http-app-release": {
+      "reviewed_on": "2026-12-24",
+      "valid_through": "2027-06-30",
+      "recheck_by": {
+        "Elasticsearch 9.5": "2027-03-02",
+        "Elasticsearch 9.6": "2027-05-25"
+      },
+      "next_cutoffs": {
+        "Elasticsearch 8.19 maintenance": "2027-01-15",
+        "Elasticsearch 8.17 to 8.19 support": "2027-07-15"
+      },
+      "sources": [
+        "https://www.elastic.co/support/eol",
+        "https://github.com/elastic/elasticsearch/releases",
+        "https://elastic-release-api.s3.us-west-2.amazonaws.com/public/future-releases.json"
+      ]
+    },
+    "http-container-release": {
+      "reviewed_on": "2026-12-24",
+      "valid_through": null,
+      "recheck_by": {},
+      "next_cutoffs": {},
+      "sources": [
+        "https://tomcat.apache.org/tomcat-70-eol.html",
+        "https://tomcat.apache.org/tomcat-80-eol.html",
+        "https://tomcat.apache.org/tomcat-85-eol.html",
+        "https://tomcat.apache.org/tomcat-10.0-eol.html",
+        "https://github.com/jetty/jetty.project/issues/7958",
+        "https://github.com/jetty/jetty.project/issues/10485"
+      ]
+    },
+    "http-runtime-release": {
+      "reviewed_on": "2026-12-24",
+      "valid_through": "2027-06-30",
+      "recheck_by": {},
+      "next_cutoffs": {
+        "PHP 8.2": "2026-12-31",
+        "PHP 8.3": "2027-12-31",
+        "PHP 8.4": "2028-12-31"
+      },
+      "sources": [
+        "https://www.php.net/supported-versions.php",
+        "https://www.php.net/eol.php"
+      ]
+    },
+    "http-server-release": {
+      "reviewed_on": "2026-12-24",
+      "valid_through": "2027-06-30",
+      "recheck_by": {
+        "nginx 1.30 stable": "2027-04-10",
+        "nginx 1.31 mainline": "2027-04-23"
+      },
+      "next_cutoffs": {},
+      "sources": [
+        "https://nginx.org/en/download.html",
+        "https://nginx.org/en/CHANGES",
+        "https://httpd.apache.org/dev/release.html"
+      ]
+    },
+    "mysql-greeting": {
+      "reviewed_on": "2026-12-24",
+      "valid_through": "2027-06-30",
+      "recheck_by": {
+        "MySQL 26.10": "2027-01-18",
+        "MariaDB 13.1": "2027-02-03"
+      },
+      "next_cutoffs": {
+        "MariaDB 10.11": "2028-02-16",
+        "MariaDB 11.4": "2029-05-29",
+        "MariaDB 11.8": "2030-06-04"
+      },
+      "sources": [
+        "https://www.mysql.com/support/eol-notice.html",
+        "https://dev.mysql.com/doc/refman/26.10/en/mysql-releases.html",
+        "https://mariadb.org/about/#maintenance-policy",
+        "https://mariadb.com/docs/release-notes/community-server/about/release-model"
+      ]
+    },
+    "published-server-info": {
+      "reviewed_on": "2026-12-24",
+      "valid_through": null,
+      "recheck_by": {},
+      "next_cutoffs": {},
+      "sources": [
+        "https://github.com/redis/redis/blob/7a89999232676fe7d661ddc1d2cd122d9cbade3a/SECURITY.md"
+      ]
+    },
+    "tds-prelogin-build": {
+      "reviewed_on": "2026-12-24",
+      "valid_through": "2027-06-30",
+      "recheck_by": {},
+      "next_cutoffs": {
+        "SQL Server 2014 extended security updates": "2027-07-12",
+        "SQL Server 2017": "2027-10-12",
+        "SQL Server 2016 extended security updates": "2029-07-17"
+      },
+      "sources": [
+        "https://learn.microsoft.com/en-us/lifecycle/products/",
+        "https://learn.microsoft.com/en-us/lifecycle/faq/sql-server-extended-security-updates",
+        "https://learn.microsoft.com/en-us/troubleshoot/sql/releases/download-and-install-latest-updates"
+      ]
+    },
+    "virtualization-public-build": {
+      "reviewed_on": "2026-12-24",
+      "valid_through": "2027-06-30",
+      "recheck_by": {},
+      "next_cutoffs": {
+        "ESXi 7.0 technical guidance": "2027-04-02",
+        "ESX 9.0": "2027-09-17",
+        "ESXi 8.0": "2027-10-11",
+        "ESX 9.1": "2028-08"
+      },
+      "sources": [
+        "https://ftpdocs.broadcom.com/cadocs/0/contentimages/Product_EOTG_Dates.pdf",
+        "https://support.broadcom.com/group/ecx/productlifecycle",
+        "https://knowledge.broadcom.com/external/article/415405",
+        "https://knowledge.broadcom.com/external/article/459135",
+        "https://blogs.vmware.com/cloud-foundation/2026/10/13/customer-favorite-capabilities-accelerating-your-path-to-vcf-9-1-1/"
+      ]
+    },
+    "web-published-release": {
+      "reviewed_on": "2026-12-24",
+      "valid_through": "2027-06-30",
+      "recheck_by": {},
+      "next_cutoffs": {
+        "MediaWiki 1.45": "2026-12",
+        "Zabbix 6.0": "2027-02-28",
+        "MediaWiki 1.46": "2027-07",
+        "MediaWiki 1.43": "2027-12"
+      },
+      "sources": [
+        "https://www.mediawiki.org/wiki/Version_lifecycle",
+        "https://www.zabbix.com/life_cycle_and_release_policy",
+        "https://www.drupal.org/about/core/policies/core-release-cycles/schedule#major-eol"
+      ]
+    }
+  }
+}

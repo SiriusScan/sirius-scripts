@@ -1,7 +1,9 @@
 -- Dated upstream EOL branches only. The release lists contain final public
 -- artifacts from the vendors' Maven Central metadata, joined to the observed
 -- branch by exact equality. There are no ordered version ranges to compare.
-local LIFECYCLE_VERIFIED_ON = "2026-12-11"
+-- Every branch here had already ended when it was listed, so no answer depends
+-- on the scanner clock or expires with the calendar.
+local CALENDAR_REVIEWED_ON = "2026-12-24"
 local TOMCAT = {
   ["7.0"] = {
     date = "2021-03-31",
@@ -155,7 +157,8 @@ local function observe(ctx)
       severity = "medium",
       evidence = "The selected HTTP resource reported " .. rule.product .. " " .. version
         .. ". The project lists upstream security EOL as " .. schedule.date
-        .. ". Commercial and distribution maintenance were not assessed.",
+        .. ". Commercial and distribution maintenance were not assessed."
+        .. " Support calendar reviewed on " .. CALENDAR_REVIEWED_ON .. ".",
       metadata = {
         product = rule.product,
         release = version,
@@ -164,7 +167,7 @@ local function observe(ctx)
         support_tier = "upstream",
         end_of_support_date = schedule.date,
         support_date_precision = #schedule.date == 7 and "month" or "day",
-        lifecycle_verified_on = LIFECYCLE_VERIFIED_ON,
+        lifecycle_verified_on = CALENDAR_REVIEWED_ON,
         deployment_support = "unknown",
         upstream_eol = true,
         response_status = resp.status,
@@ -186,7 +189,10 @@ local function observe(ctx)
       confidence = matched and "high" or "none",
       summary = matched and "Observed a public container release on an upstream EOL branch."
         or "Upstream EOL was not established from the selected resource.",
-      observations = { lifecycle_state = matched and "upstream_eol" or "unknown" },
+      observations = {
+        lifecycle_state = matched and "upstream_eol" or "unknown",
+        lifecycle_verified_on = CALENDAR_REVIEWED_ON,
+      },
     },
     findings = findings,
   }

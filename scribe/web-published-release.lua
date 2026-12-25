@@ -2113,6 +2113,10 @@ local ARCHIVE = "https://releases.wikimedia.org/mediawiki/"
 local SITEINFO = "https://www.mediawiki.org/wiki/API:Siteinfo"
 local QUERY = "?action=query&meta=siteinfo&siprop=general&format=json&formatversion=2"
 
+local CALENDAR_REVIEWED_ON = "2026-12-24"
+local CALENDAR_VALID_THROUGH = "2027-06-30" -- last day a still-supported answer is trusted
+local REVIEW_NOTE = " Support calendar reviewed on " .. CALENDAR_REVIEWED_ON .. "."
+
 -- Archive timestamps bound which exact stable releases can be recognized.
 -- The lifecycle table gives end-of-life to day or month precision.
 local CALENDAR = {
@@ -2123,7 +2127,7 @@ local CALENDAR = {
   ["1.43"] = { cutoff = "2027-12", published = { [0] = "2024-12-21",
     "2025-04-10", "2025-06-30", "2025-07-01", "2025-10-02", "2025-10-03",
     "2025-12-10", "2026-03-31", "2026-04-01", "2026-06-29", "2026-10-01",
-    "2026-10-02", "2026-11-19", "2026-11-30",
+    "2026-10-02", "2026-11-19", "2026-11-30", "2026-12-15", "2026-12-23",
   } },
   ["1.44"] = { cutoff = "2026-07-31", published = { [0] = "2025-07-02",
     "2025-10-02", "2025-10-03", "2025-12-10", "2026-03-31", "2026-04-01",
@@ -2131,12 +2135,14 @@ local CALENDAR = {
   } },
   ["1.45"] = { cutoff = "2026-12", published = { [0] = "2025-12-04",
     "2025-12-10", "2026-03-31", "2026-04-01", "2026-06-29", "2026-10-01",
-    "2026-10-02", "2026-11-19", "2026-11-30",
+    "2026-10-02", "2026-11-19", "2026-11-30", "2026-12-15", "2026-12-23",
   } },
   ["1.46"] = { cutoff = "2027-07", published = { [0] = "2026-06-30",
-    "2026-10-01", "2026-10-02", "2026-11-19", "2026-11-30",
+    "2026-10-01", "2026-10-02", "2026-11-19", "2026-11-30", "2026-12-15",
+    "2026-12-23",
   } },
   ["1.47"] = { cutoff = "2029-11", published = { [0] = "2026-11-30",
+    "2026-12-15", "2026-12-23",
   } },
 }
 
@@ -2266,6 +2272,16 @@ local function assessment(outcome, summary, observations, findings)
   }
 end
 
+-- An old calendar still proves an ended release, never a supported one.
+local function outdated_calendar(observations)
+  local result = assessment("inconclusive", "The support calendar is too old to confirm that the release is still supported.", observations)
+  result.reason = {
+    code = "support_calendar_outdated",
+    detail = "A still-supported answer is trusted through " .. CALENDAR_VALID_THROUGH .. "." .. REVIEW_NOTE,
+  }
+  return result
+end
+
 local function receipt_date(resp)
   local observed = resp.observed_at
   return observed and observed:match("^(%d%d%d%d%-%d%d%-%d%d)T%d%d:%d%d:%d%d[.%d]*Z$")
@@ -2293,8 +2309,11 @@ local function observe_mediawiki(resp)
   if evaluation_date == cutoff then
     return assessment("inconclusive", "The observation falls within the published end-of-life day or month.")
   end
-  local observations = { deployment_support = "unknown", end_of_support = cutoff }
+  local observations = {
+    deployment_support = "unknown", end_of_support = cutoff, policy_reviewed_on = CALENDAR_REVIEWED_ON,
+  }
   if evaluation_date < cutoff then
+    if date > CALENDAR_VALID_THROUGH then return outdated_calendar(observations) end
     return assessment("not_matched", "MediaWiki core is within its published upstream security-support term.", observations)
   end
   local summary = "MediaWiki core is past its published upstream security-support term."
@@ -2302,12 +2321,13 @@ local function observe_mediawiki(resp)
     id = "mediawiki-eol",
     title = "MediaWiki release has reached upstream end of security support",
     severity = "medium",
-    evidence = summary,
+    evidence = summary .. REVIEW_NOTE,
     references = { POLICY, ARCHIVE, SITEINFO },
     metadata = {
       product = "MediaWiki", release = version, component = "core",
       source_kind = "mediawiki_action_api_siteinfo", support_tier = "upstream_security_support",
-      end_of_support = cutoff, evaluated_at = evaluated_at, response_status = resp.status,
+      end_of_support = cutoff, policy_reviewed_on = CALENDAR_REVIEWED_ON,
+      evaluated_at = evaluated_at, response_status = resp.status,
       credentialless = true,
     },
   }})
@@ -2334,16 +2354,19 @@ local function observe_drupal(resp)
     return assessment("inconclusive", "The response did not establish a Drupal core major past its whole-major cutoff.")
   end
   local summary = "The declared Drupal core major is past its published upstream security-support term."
-  return assessment("matched", summary, { deployment_support = "unknown" }, {{
+  return assessment("matched", summary, {
+    deployment_support = "unknown", policy_reviewed_on = CALENDAR_REVIEWED_ON,
+  }, {{
     id = "drupal-core-eol",
     title = "Drupal core release has reached upstream end of security support",
     severity = "medium",
-    evidence = summary,
+    evidence = summary .. REVIEW_NOTE,
     references = { term.reference, "https://www.drupal.org/about/core/policies/core-release-cycles/schedule#major-eol" },
     metadata = {
       product = "Drupal", component = "core", release_major = tonumber(major), release_precision = "major",
       source_kind = "drupal_core_x_generator", support_tier = "upstream_security_support",
-      end_of_support = term.cutoff, evaluated_at = resp.observed_at, response_status = resp.status,
+      end_of_support = term.cutoff, policy_reviewed_on = CALENDAR_REVIEWED_ON,
+      evaluated_at = resp.observed_at, response_status = resp.status,
       credentialless = true,
     },
   }})
@@ -2410,8 +2433,11 @@ local function observe_zabbix(resp)
     return assessment("inconclusive", "The Zabbix frontend API release is outside the verified upstream calendar.")
   end
 
-  local observations = { deployment_support = "unknown", server_daemon_release = "unknown" }
+  local observations = {
+    deployment_support = "unknown", server_daemon_release = "unknown", policy_reviewed_on = CALENDAR_REVIEWED_ON,
+  }
   if term.cutoff and date < term.cutoff then
+    if date > CALENDAR_VALID_THROUGH then return outdated_calendar(observations) end
     return assessment("not_matched", "The Zabbix frontend API branch is within its published limited support term.", observations)
   end
   if (term.cutoff and date <= term.cutoff) or (term.unsupported_as_of and date < term.unsupported_as_of) then
@@ -2424,12 +2450,13 @@ local function observe_zabbix(resp)
     id = "zabbix-eol",
     title = "Zabbix web frontend API release has reached upstream end of security support",
     severity = "medium",
-    evidence = summary,
+    evidence = summary .. REVIEW_NOTE,
     references = { docs, ZABBIX_POLICY },
     metadata = {
       product = "Zabbix", component = "web_frontend_api", release = version, release_precision = "exact",
       source_kind = "zabbix_apiinfo_version", support_tier = "upstream_security_support",
       end_of_support = term.cutoff, unsupported_as_of = term.unsupported_as_of,
+      policy_reviewed_on = CALENDAR_REVIEWED_ON,
       evaluated_at = resp.observed_at, response_status = resp.status, credentialless = true,
     },
   }})

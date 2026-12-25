@@ -22,7 +22,8 @@ and distribution-suffixed versions yield unknown. Banner and page attribution
 is limited to what the selected HTTP response advertises.
 
 The module ships a snapshot of historical upstream EOL dates verified on
-2026-12-11. The release sets use final public artifact identifiers from
+2026-12-24. Every listed branch had already ended, so the result does not depend
+on the scanner clock. The release sets use final public artifact identifiers from
 [Maven Central for Tomcat](https://repo.maven.apache.org/maven2/org/apache/tomcat/tomcat-catalina/maven-metadata.xml)
 and [Maven Central for Jetty](https://repo.maven.apache.org/maven2/org/eclipse/jetty/jetty-server/maven-metadata.xml).
 Exact release membership is a local lookup. This module makes no vendor
