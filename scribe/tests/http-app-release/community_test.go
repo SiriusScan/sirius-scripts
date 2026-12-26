@@ -176,7 +176,7 @@ func TestPublishedHTTPAppRelease(t *testing.T) {
 				"source_kind": "elasticsearch_root_info", "support_tier": "upstream_security_maintenance",
 				"end_of_support_date": tc.cutoff,
 			}
-			if len(meta) != len(want)+1 {
+			if len(meta) != len(want)+2 {
 				t.Fatalf("unexpected metadata keys: %#v", meta)
 			}
 			for key, value := range want {
@@ -185,6 +185,9 @@ func TestPublishedHTTPAppRelease(t *testing.T) {
 				}
 			}
 			if _, err := time.Parse(time.RFC3339Nano, fmt.Sprint(meta["evaluated_at"])); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := time.Parse(time.DateOnly, fmt.Sprint(meta["policy_reviewed_on"])); err != nil {
 				t.Fatal(err)
 			}
 			obs := data["assessment"].(map[string]any)["observations"].(map[string]any)

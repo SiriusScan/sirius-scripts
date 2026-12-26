@@ -1,7 +1,8 @@
 -- Copyright (c) 2026 Sirius Scan. SPDX-License-Identifier: MIT
 -- scribe: {"match":{"protocols":["tcp"]}}
 
-local POLICY_REVIEWED_ON = "2026-12-11"
+local CALENDAR_REVIEWED_ON = "2026-12-24"
+local CALENDAR_VALID_THROUGH = "2027-06-30"
 local BUILD_CATALOG_URL = "https://learn.microsoft.com/en-us/troubleshoot/sql/releases/download-and-install-latest-updates"
 local LIFECYCLE_BASE = "https://learn.microsoft.com/en-us/lifecycle/products/"
 local ESU_FAQ_URL = "https://learn.microsoft.com/en-us/lifecycle/faq/sql-server-extended-security-updates"
@@ -42,7 +43,7 @@ local AMBIGUOUS_BUILDS = {
   ["9.0.3077"] = true,
 }
 
--- Official Microsoft Fixed Lifecycle tracks reviewed on 2026-12-11.
+-- Official Microsoft Fixed Lifecycle tracks reviewed on 2026-12-24.
 -- Cutoff timestamps are the first UTC second after 23:59:59 Pacific Time
 -- (Redmond, WA) on the published date. ESU windows enforce both start and end.
 local TRACKS = {
@@ -1050,7 +1051,7 @@ return {
     local observed_at = reply.observed_at
     local day = type(observed_at) == "string"
       and observed_at:match("^(%d%d%d%d%-%d%d%-%d%d)T%d%d:%d%d:%d%dZ$")
-    if not day or observed_at < "2023-01-01T00:00:00Z" or observed_at >= "2027-01-01T00:00:00Z" then
+    if not day or observed_at < "2023-01-01T00:00:00Z" or day >= "2038-01-01" then
       return make_result("inconclusive", "unsupported_clock", {
         build = canonical_build,
         evaluated_at = observed_at,
@@ -1065,7 +1066,7 @@ return {
       transport_encrypted = reply.transport_encrypted == true,
       encryption_mode = reply.encryption_mode,
       evaluated_at = observed_at,
-      policy_reviewed_on = POLICY_REVIEWED_ON,
+      policy_reviewed_on = CALENDAR_REVIEWED_ON,
       edition = "unknown",
     }
 
@@ -1159,7 +1160,7 @@ return {
       transport_encrypted = reply.transport_encrypted == true,
       encryption_mode = reply.encryption_mode,
       evaluated_at = observed_at,
-      policy_reviewed_on = POLICY_REVIEWED_ON,
+      policy_reviewed_on = CALENDAR_REVIEWED_ON,
       prerequisites_verified = true,
       deployment_support_verified = false,
     }
@@ -1169,6 +1170,10 @@ return {
     end
 
     if not track_ended then
+      -- Microsoft can still change the end date of a supported track.
+      if day > CALENDAR_VALID_THROUGH then
+        return make_result("inconclusive", "support_calendar_outdated", evidence)
+      end
       local active_reason = mainstream_ended and "extended_support_active" or "mainstream_support_active"
       return make_result("not_matched", active_reason, evidence)
     end
@@ -1198,7 +1203,8 @@ return {
         .. canonical_build .. ", published " .. published_on
         .. ") was observed in TDS PRELOGIN. Mainstream support ended on "
         .. track.mainstream_end .. " and upstream security support for this track ended on "
-        .. track.track_end .. "." .. esu_note,
+        .. track.track_end .. "." .. esu_note
+        .. " Support calendar reviewed on " .. CALENDAR_REVIEWED_ON .. ".",
       references = refs,
       metadata = evidence,
     }}

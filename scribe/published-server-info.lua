@@ -4,7 +4,9 @@
 local hello = "https://redis.io/docs/latest/commands/hello/"
 local policy = "https://github.com/redis/redis/blob/7a89999232676fe7d661ddc1d2cd122d9cbade3a/SECURITY.md"
 local policy_at = "2026-08-18T03:15:58Z"
-local refresh_at = "2027-01-01T00:00:00Z"
+-- Every listed train had already ended at policy_at, so the table does not go
+-- out of date and needs no CALENDAR_VALID_THROUGH.
+local CALENDAR_REVIEWED_ON = "2026-12-24"
 -- Only GA patch ranges evidenced by the upstream release tags are covered.
 local ended = { ["6.0"] = 20, ["7.0"] = 15, ["8.0"] = 6 }
 
@@ -47,8 +49,11 @@ return {
     local observed_at = greeting.observed_at
     if type(observed_at) ~= "string"
         or not observed_at:match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$")
-        or observed_at < policy_at or observed_at >= refresh_at then
+        or observed_at < policy_at then
       return unknown("policy_snapshot_outside_scan_time")
+    end
+    if observed_at >= "2038-01-01" then
+      return unknown("unsupported_clock")
     end
 
     local evidence = {
@@ -67,6 +72,7 @@ return {
       end_of_support_reached = true,
       running_product_verified = false,
       deployment_support_verified = false,
+      policy_reviewed_on = CALENDAR_REVIEWED_ON,
     }
     return {
       verdict = "unknown",
@@ -77,7 +83,8 @@ return {
         severity = "info",
         evidence = "HELLO declared redis " .. version .. ". Redis Open Source upstream security policy listed "
           .. train .. ".x as unsupported by " .. policy_at .. ". "
-          .. "The running product and any hosted, commercial or downstream support are unverified.",
+          .. "The running product and any hosted, commercial or downstream support are unverified. "
+          .. "Support calendar reviewed on " .. CALENDAR_REVIEWED_ON .. ".",
         references = { policy, hello },
         metadata = evidence,
       }},

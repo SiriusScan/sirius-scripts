@@ -415,11 +415,11 @@ class TestHttpServerReleaseApache(unittest.TestCase):
                 self.assertEqual(meta["impact_verified"], False)
 
     def test_11_nginx_active_branches_never_infer_eol_from_newer_patch(self) -> None:
-        for header, want_tier in [
-            ("nginx/1.30.9", "active_stable"),
-            ("nginx/1.30.0", "active_stable"),
-            ("nginx/1.31.11", "active_mainline"),
-            ("nginx/1.31.0", "active_mainline"),
+        for header, want_tier, horizon in [
+            ("nginx/1.30.9", "active_stable", "2027-04-10"),
+            ("nginx/1.30.0", "active_stable", "2027-04-10"),
+            ("nginx/1.31.11", "active_mainline", "2027-04-23"),
+            ("nginx/1.31.0", "active_mainline", "2027-04-23"),
         ]:
             with self.subTest(header=header), LoopbackFixtureServer(200, [("Server", header)]) as srv:
                 rec = self._exec(srv)
@@ -427,7 +427,7 @@ class TestHttpServerReleaseApache(unittest.TestCase):
                 self.assertEqual(rec["verdict"], "unknown")
                 data = rec["output"]["data"]
                 obs = data["assessment"]["observations"]
-                self.assertEqual(obs["support_calendar_checked_through"], "2026-12-11")
+                self.assertEqual(obs["support_calendar_checked_through"], horizon)
                 if obs["evaluated_at"][:10] > obs["support_calendar_checked_through"]:
                     self.assertEqual(data["assessment"]["outcome"], "inconclusive")
                     self.assertEqual(data["reason"]["code"], "support_calendar_outdated")

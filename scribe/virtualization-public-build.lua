@@ -21,7 +21,8 @@
 --
 -- scribe: {"match":{"protocols":["tcp"]}}
 
-local POLICY_REVIEWED_ON = "2026-12-11"
+local CALENDAR_REVIEWED_ON = "2026-12-24"
+local CALENDAR_VALID_THROUGH = "2027-06-30"
 local BUILD_CATALOG_URL = "https://knowledge.broadcom.com/external/article/316595"
 local EOTG_LIST_URL = "https://ftpdocs.broadcom.com/cadocs/0/contentimages/Product_EOTG_Dates.pdf"
 local LIFECYCLE_PORTAL_URL = "https://support.broadcom.com/group/ecx/productlifecycle"
@@ -497,7 +498,7 @@ return {
       http_status = reply.http_status,
       transport_encrypted = reply.transport_encrypted == true,
       evaluated_at = observed_at,
-      policy_reviewed_on = POLICY_REVIEWED_ON,
+      policy_reviewed_on = CALENDAR_REVIEWED_ON,
       edition = "unknown",
     }
 
@@ -512,7 +513,7 @@ return {
 
     local day = type(observed_at) == "string"
       and observed_at:match("^(%d%d%d%d%-%d%d%-%d%d)T%d%d:%d%d:%d%dZ$")
-    if not day or observed_at < "2023-01-01T00:00:00Z" or observed_at >= "2027-01-01T00:00:00Z" then
+    if not day or observed_at < "2023-01-01T00:00:00Z" or day >= "2038-01-01" then
       return make_result("inconclusive", "unsupported_clock", base_obs)
     end
 
@@ -659,11 +660,12 @@ return {
 
     local general_support_ended = false
     if branch.general_support_end_month_only then
-      local month_start = branch.general_support_end .. "-01"
-      if day >= month_start then
+      -- The day is unknown, so only the end month itself is undecided.
+      local month = day:sub(1, 7)
+      if month == branch.general_support_end then
         return make_result("inconclusive", "support_cutoff_imprecise", base_obs)
       end
-      general_support_ended = false
+      general_support_ended = month > branch.general_support_end
     else
       if day == branch.general_support_end then
         return make_result("inconclusive", "support_cutoff_boundary_day", base_obs)
@@ -721,7 +723,7 @@ return {
       prerequisites_verified = true,
       transport_encrypted = reply.transport_encrypted == true,
       evaluated_at = observed_at,
-      policy_reviewed_on = POLICY_REVIEWED_ON,
+      policy_reviewed_on = CALENDAR_REVIEWED_ON,
       official_date_source = branch.date_source,
     }
     if tg_end ~= nil then
@@ -732,6 +734,10 @@ return {
     end
 
     if not general_support_ended then
+      -- Broadcom can still change the end date of a supported branch.
+      if day > CALENDAR_VALID_THROUGH then
+        return make_result("inconclusive", "support_calendar_outdated", evidence)
+      end
       return make_result("not_matched", "general_support_active", evidence)
     end
 
@@ -768,7 +774,8 @@ return {
         evidence = "VMware ESXi " .. version .. " (branch " .. branch_key .. ", build " .. build
           .. ", published " .. entry.published .. ", productLineId=embeddedEsx, apiType=HostAgent)"
           .. " was observed via RetrieveServiceContent. Upstream General Support (security patches) ended on "
-          .. branch.general_support_end .. "." .. tg_note .. ext_note,
+          .. branch.general_support_end .. "." .. tg_note .. ext_note
+          .. " Support calendar reviewed on " .. CALENDAR_REVIEWED_ON .. ".",
         references = refs,
         metadata = evidence,
       },

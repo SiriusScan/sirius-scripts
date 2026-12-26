@@ -1204,7 +1204,7 @@
     "tds-prelogin-build": {
       "id": "tds-prelogin-build",
       "path": "scribe/tds-prelogin-build.lua",
-      "sha256": "c99c6ffbe3d18661608b69dfc0f4ff6f3e82b1cbc543715d2b0823ddf2fceeac",
+      "sha256": "b63936f68368aa5441527752a262ed03ffbf31f3ea5c176d648627f704d5a439",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Microsoft SQL Server Upstream Lifecycle (TDS PRELOGIN)",
@@ -1223,7 +1223,7 @@
     "virtualization-public-build": {
       "id": "virtualization-public-build",
       "path": "scribe/virtualization-public-build.lua",
-      "sha256": "c47e473befc9cd0fb6a1e5ee91c72b9c06a9b5ed68af15e86c2b68bee6949792",
+      "sha256": "797b5e480d3f9c551c6618c9442c6a4d043664374cb51281c21d91ef81d1e5fa",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "VMware ESXi Upstream Lifecycle (RetrieveServiceContent)",
@@ -1256,7 +1256,7 @@
     "http-server-release": {
       "id": "http-server-release",
       "path": "scribe/http-server-release.lua",
-      "sha256": "c653ec937938c8a7031f6c349793fddb0cc72d88d854116c935e83d85ea95928",
+      "sha256": "3db9c0871675abf853d02e32b9f01057c50b9d31c4c141e6ffba52f0608b2217",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Server Lifecycle Observer",
@@ -1344,7 +1344,7 @@
     "mysql-greeting": {
       "id": "mysql-greeting",
       "path": "scribe/mysql-greeting.lua",
-      "sha256": "6558d4501f7d07d93bbf1ad743ca7758a5d419db10a85d7e4d081a746e446919",
+      "sha256": "79d8774c83a33d791aeb5ca4255a17b5a0401259e4dfdd5f4202b7cd0e681d97",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "MySQL and MariaDB Server Upstream Lifecycle",
@@ -1363,7 +1363,7 @@
     "http-runtime-release": {
       "id": "http-runtime-release",
       "path": "scribe/http-runtime-release.lua",
-      "sha256": "96934d9be0e8ece6e307adfd7b709e2ca6afca0d37cc128cd7361dd60453c380",
+      "sha256": "573d9e84d053c342497b1fb90d0b84d9ac9585e4d01724bf6aeaf360d35baff1",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP runtime release declarations and lifecycle",
@@ -1403,7 +1403,7 @@
     "http-app-release": {
       "id": "http-app-release",
       "path": "scribe/http-app-release.lua",
-      "sha256": "a8863c30bb2c64cf0136689d899cead0bc18d9de48e579e7e29f6fb788d612f5",
+      "sha256": "1d9315c9617cdc42984337b69bf53daba2f45cfaffe19e26d79e7804fdc371a8",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "HTTP Application Release Lifecycle",
@@ -1451,7 +1451,7 @@
     "published-server-info": {
       "id": "published-server-info",
       "path": "scribe/published-server-info.lua",
-      "sha256": "4e682faa6711a9699fb893e2b60c1ef60c6984ee287b0d1bbed0215b66afc011",
+      "sha256": "68d5010b9a210845414151cb9e8e14c8db1e74a57f846044b4e34d4202ae0c46",
       "dialect": "sirius",
       "min_api_version": 1,
       "title": "Declared Redis Upstream Security Lifecycle",

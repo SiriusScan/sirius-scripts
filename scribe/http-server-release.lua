@@ -2158,7 +2158,7 @@ local APACHE_EOL_DATES = {
 
 -- First-party NGINX Open Source 1.x upstream support calendar reconciled
 -- directly against https://nginx.org/en/download.html, https://nginx.org/en/CHANGES,
--- and https://nginx.org/en/CHANGES-1.* (verified 2026-12-11).
+-- and https://nginx.org/en/CHANGES-1.* (verified 2026-12-24).
 --
 -- Upstream policy:
 --   - 1.<even>.x = Stable branch (supported until next stable branch 1.<even+2>.0
@@ -2166,15 +2166,20 @@ local APACHE_EOL_DATES = {
 --     e.g. 1.2.9 on 2013-05-13).
 --   - 1.<odd>.x  = Mainline branch (supported until next mainline branch
 --     1.<odd+2>.0 starts).
---   - Active branches as of 2026-12-11: 1.31 (active_mainline) and 1.30
+--   - Active branches as of 2026-12-24: 1.31 (active_mainline) and 1.30
 --     (active_stable). Neither has a dated end_of_support_date; older patches
 --     on active branches are NOT EOL.
+--   - An active branch ends when its successor ships, so its `recheck_by` is the
+--     day before the earliest calendar day on which a past successor shipped:
+--     11 April for stable (1.24.0, 2023) and 24 April for mainline (1.7.0, 2014).
 --   - Pre-1.0 branches (0.x) and future/unlisted branches have no dated policy
 --     in this snapshot and return unknown.
-local NGINX_SUPPORT_CHECKED_THROUGH = "2026-12-11"
+local CALENDAR_REVIEWED_ON = "2026-12-24"
+-- Last day a still-supported answer is trusted. An ended branch never expires.
+local CALENDAR_VALID_THROUGH = "2027-06-30"
 local NGINX_OSS_BRANCHES = {
-  ["1.31"] = { tier = "active_mainline", max_patch = 11, end_of_support_date = nil, published = " 0:2026-05-13 1:2026-05-22 2:2026-06-17 3:2026-07-15 4:2026-08-19 5:2026-09-02 6:2026-09-15 7:2026-10-14 8:2026-10-21 9:2026-11-18 10:2026-11-23 11:2026-12-09 " },
-  ["1.30"] = { tier = "active_stable", max_patch = 9, end_of_support_date = nil, published = " 0:2026-04-14 1:2026-05-13 2:2026-05-22 3:2026-06-17 4:2026-07-15 5:2026-09-15 6:2026-10-14 7:2026-11-18 8:2026-11-23 9:2026-12-09 " },
+  ["1.31"] = { tier = "active_mainline", max_patch = 11, end_of_support_date = nil, recheck_by = "2027-04-23", published = " 0:2026-05-13 1:2026-05-22 2:2026-06-17 3:2026-07-15 4:2026-08-19 5:2026-09-02 6:2026-09-15 7:2026-10-14 8:2026-10-21 9:2026-11-18 10:2026-11-23 11:2026-12-09 " },
+  ["1.30"] = { tier = "active_stable", max_patch = 9, end_of_support_date = nil, recheck_by = "2027-04-10", published = " 0:2026-04-14 1:2026-05-13 2:2026-05-22 3:2026-06-17 4:2026-07-15 5:2026-09-15 6:2026-10-14 7:2026-11-18 8:2026-11-23 9:2026-12-09 " },
   ["1.29"] = { tier = "historical_mainline_eol", max_patch = 8, end_of_support_date = "2026-05-13", published = " 0:2025-06-24 1:2025-08-13 2:2025-10-07 3:2025-10-28 4:2025-12-09 5:2026-02-04 6:2026-03-10 7:2026-03-24 8:2026-04-07 " },
   ["1.28"] = { tier = "historical_stable_eol", max_patch = 3, end_of_support_date = "2026-04-14", published = " 0:2025-04-23 1:2025-12-23 2:2026-02-04 3:2026-03-24 " },
   ["1.27"] = { tier = "historical_mainline_eol", max_patch = 5, end_of_support_date = "2025-06-24", published = " 0:2024-05-29 1:2024-08-14 2:2024-10-02 3:2024-11-26 4:2025-02-05 5:2025-04-16 " },
@@ -2865,7 +2870,8 @@ local function observe_nginx(parsed, res, service_name, path, method)
     branch_class = batch.release.branch_class or "unknown",
     source_kind = "http_server_header",
     matcher_engine = engine_used,
-    support_calendar_checked_through = NGINX_SUPPORT_CHECKED_THROUGH,
+    support_calendar_checked_through = CALENDAR_REVIEWED_ON,
+    policy_reviewed_on = CALENDAR_REVIEWED_ON,
     rules_evaluated = #batch.results,
     backport_risk = false,
     deployment_source = "unknown",
@@ -2978,7 +2984,9 @@ local function observe_nginx(parsed, res, service_name, path, method)
   -- Active upstream branches (1.31 mainline, 1.30 stable) have no dated EOL
   -- cutoff; never infer EOL from the existence of a newer patch release alone.
   if not branch_info.end_of_support_date then
-    if eval_date > NGINX_SUPPORT_CHECKED_THROUGH then
+    local horizon = branch_info.recheck_by or CALENDAR_VALID_THROUGH
+    obs.support_calendar_checked_through = horizon
+    if eval_date > horizon then
       obs.classification = "support_calendar_outdated"
       return {
         identity = observed_identity,
@@ -2986,12 +2994,12 @@ local function observe_nginx(parsed, res, service_name, path, method)
           verdict = "unknown",
           outcome = "inconclusive",
           confidence = "none",
-          summary = "The endpoint declared nginx " .. parsed.release .. ". The upstream calendar covers branch " .. obs.branch .. " through " .. NGINX_SUPPORT_CHECKED_THROUGH .. ".",
+          summary = "The endpoint declared nginx " .. parsed.release .. ". The upstream calendar covers branch " .. obs.branch .. " through " .. horizon .. ".",
           observations = obs,
         },
         reason = {
           code = obs.classification,
-          detail = "The receipt date falls after the last verified support date for this open-ended branch.",
+          detail = "The receipt date falls after the last day this calendar can confirm support for this open-ended branch.",
         },
       }
     end
@@ -3094,7 +3102,7 @@ local function observe_nginx(parsed, res, service_name, path, method)
       id = "nginx-eol",
       title = "nginx release has reached upstream end of security support",
       severity = "info",
-      evidence = "Live HTTP " .. method .. " " .. path .. " declared nginx " .. parsed.release .. " (branch " .. obs.branch .. ", " .. branch_info.tier .. "), whose upstream NGINX Open Source security support ended on " .. branch_info.end_of_support_date .. " (evaluated " .. eval_date .. " UTC). Deployment source, edition, patch state, and vendor entitlement are unknown.",
+      evidence = "Live HTTP " .. method .. " " .. path .. " declared nginx " .. parsed.release .. " (branch " .. obs.branch .. ", " .. branch_info.tier .. "), whose upstream NGINX Open Source security support ended on " .. branch_info.end_of_support_date .. " (evaluated " .. eval_date .. " UTC). Deployment source, edition, patch state, and vendor entitlement are unknown. Support calendar reviewed on " .. CALENDAR_REVIEWED_ON .. ".",
       references = { NGINX_DOWNLOAD_URL, NGINX_VERSIONING_URL, NGINX_CHANGES_URL },
       metadata = {
         schema_version = 1,
@@ -3118,6 +3126,7 @@ local function observe_nginx(parsed, res, service_name, path, method)
         end_of_support_date = branch_info.end_of_support_date,
         release_published_date = pub_date,
         evaluated_at = evaluated_at,
+        policy_reviewed_on = CALENDAR_REVIEWED_ON,
         exploitation_verified = false,
         impact_verified = false,
       },
@@ -3465,6 +3474,7 @@ local function observe_release_response(ctx, path, method, res)
     matched_count = batch.matched_count,
     unknown_count = batch.unknown_count,
     backport_risk = parsed.backport_risk,
+    policy_reviewed_on = CALENDAR_REVIEWED_ON,
   }
   if parsed.vendor_qualifier then
     obs.vendor_qualifier = parsed.vendor_qualifier
@@ -3522,7 +3532,7 @@ local function observe_release_response(ctx, path, method, res)
           id = rule.id,
           title = rule.title,
           severity = "info",
-          evidence = "Live HTTP " .. method .. " " .. path .. " reported upstream Apache HTTP Server " .. parsed.release .. " (branch " .. obs.branch .. "), which reached upstream end of security support on " .. eol_date .. ". Downstream or extended support is not evaluated.",
+          evidence = "Live HTTP " .. method .. " " .. path .. " reported upstream Apache HTTP Server " .. parsed.release .. " (branch " .. obs.branch .. "), which reached upstream end of security support on " .. eol_date .. ". Downstream or extended support is not evaluated. Support calendar reviewed on " .. CALENDAR_REVIEWED_ON .. ".",
           references = { APACHE_RELEASE_URL, APACHE_EOL_REF_URL },
           metadata = {
             schema_version = 1,
@@ -3540,6 +3550,7 @@ local function observe_release_response(ctx, path, method, res)
             applicability_state = "upstream_eol_observed",
             support_tier = "upstream_eol",
             end_of_support_date = eol_date,
+            policy_reviewed_on = CALENDAR_REVIEWED_ON,
             exploitation_verified = false,
             impact_verified = false,
           },
@@ -3587,6 +3598,27 @@ local function observe_release_response(ctx, path, method, res)
       reason = {
         code = "prerequisites_unverified",
         detail = "No unconditional core advisory or EOL rule matched; conditional module/platform/configuration prerequisites cannot be verified from one ordinary HTTP response.",
+      },
+    }
+  end
+
+  local evaluated_at = type(res.observed_at) == "string" and res.observed_at or ""
+  local eval_date = parse_utc_date(evaluated_at)
+  if eval_date and eval_date > CALENDAR_VALID_THROUGH then
+    obs.classification = "support_calendar_outdated"
+    obs.evaluated_at = evaluated_at
+    return {
+      identity = observed_identity,
+      assessment = {
+        verdict = "unknown",
+        outcome = "inconclusive",
+        confidence = "none",
+        summary = "The endpoint declared Apache HTTP Server " .. parsed.release .. ". The upstream calendar covers this release through " .. CALENDAR_VALID_THROUGH .. ".",
+        observations = obs,
+      },
+      reason = {
+        code = obs.classification,
+        detail = "The receipt date falls after the last day this calendar can confirm that the branch is still supported.",
       },
     }
   end

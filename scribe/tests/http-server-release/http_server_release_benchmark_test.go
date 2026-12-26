@@ -74,8 +74,8 @@ func TestNGINXSupportSnapshot(t *testing.T) {
 		header, observedAt, reason, outcome, tier string
 		findings                                  int
 	}{
-		{"nginx/1.30.0", "2026-12-11T23:59:59Z", "active_upstream_branch_supported", "not_matched", "active_stable", 0},
-		{"nginx/1.30.0", "2026-12-12T00:00:00Z", "support_calendar_outdated", "inconclusive", "unknown", 0},
+		{"nginx/1.30.0", "2027-04-10T23:59:59Z", "active_upstream_branch_supported", "not_matched", "active_stable", 0},
+		{"nginx/1.30.0", "2027-04-11T00:00:00Z", "support_calendar_outdated", "inconclusive", "unknown", 0},
 		{"nginx/1.31.0", "2027-12-11T12:00:00Z", "support_calendar_outdated", "inconclusive", "unknown", 0},
 		{"nginx/1.28.3", "2027-12-11T12:00:00Z", "upstream_eol_observed", "matched", "historical_stable_eol", 1},
 	} {
